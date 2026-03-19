@@ -1,56 +1,32 @@
-# TODO: Parallel Implementation — Tool-Log + Compaction
+# TODO: Ed25519 / Key-Pair Encryption Gaps
 
-## Tool-Log Bot (other bot)
-See `bot-docs/future-plans/tool-log.yaml`
+## Gap 1: Agent key generation on creation — COMPLETE (code already in place)
+- [x] agent-controller.mjs already generates key pair on create (lines 61-66)
+- [ ] Write tests verifying controller-created agents have publicKey + encryptedPrivateKey
+  - File: spec/server/controllers/agent-controller-spec.mjs (new)
+- [ ] Run tests + commit: "fix(ed25519): add agent key-gen controller tests [gap 1]"
 
-## Compaction Bot (this bot)
-See `bot-docs/future-plans/compaction.yaml`
+## Gap 2: User private key passed to InteractionLoop for frame signing — PENDING
+- [ ] interaction-controller.mjs sendMessage() no-agent path: decrypt user private key, pass to postMessage()
+- [ ] interaction-controller.mjs sendMessage() agent path: decrypt user private key, pass userPrivateKey to startInteraction()
+- [ ] Handle gracefully: user has no encryptedPrivateKey -> pass null (best-effort)
+- [ ] Write tests verifying user-authored frames have signature set
+- [ ] Run tests + commit: "fix(ed25519): pass userPrivateKey to interaction loop [gap 2]"
 
----
+## Gap 3: Frame model signingKeyFingerprint field — PENDING
+- [ ] Add signingKeyFingerprint: { type: Types.STRING(64), allowNull: true } to frame-model.mjs
+- [ ] Bump frame model version 2 -> 3
+- [ ] Update _signFrame() in interaction/index.mjs to compute and return { signature, fingerprint }
+- [ ] Update _createFrame() in interaction/index.mjs to set signingKeyFingerprint on frameData
+- [ ] Write tests for signingKeyFingerprint field
+- [ ] Run tests + commit: "fix(ed25519): add signingKeyFingerprint to frame model [gap 3]"
 
-# Rolling Compaction — Implementation TODO
+## Gap 4: Danger-level permissions — ALREADY COMPLETE
+- [x] _resolveRiskLevel() already in permission-engine.mjs
+- [x] Tests already exist in permission-engine-risklevel-spec.mjs (all passing)
 
-## Phase 1: Core Infrastructure — COMPLETE
-- [x] Plugin interface on base-plugin-class.mjs (20/20 tests)
-- [x] CompactionRunner module (41/41 tests)
-- [x] Frame list API null-out (7/7 tests)
+## Gap 5: Risk level signing — SKIPPED (lower priority)
 
-## Phase 2: Claude Plugin — COMPLETE
-- [x] shouldCompact, getMaxCompactionTokens, _createSingleTurn (24/24 tests)
-
-## Phase 3: Client UI — COMPLETE
-- [x] Create kikx-compaction-frame directory
-- [x] Create kikx-compaction-frame web component
-- [x] Add `getFrame()` to api.mjs
-- [x] Add GET /sessions/:sessionID/frames/:frameID endpoint (controller + route)
-- [x] Register 'compaction' in RENDERABLE_TYPES
-- [x] Add compaction handler in createFrameElement()
-- [x] Handle compaction frame:updated in session-page
-- [x] Add i18n strings for compaction
-- [x] Write tests (spec/client/compaction-frame-spec.mjs) — 59/59 pass
-- [x] Existing createFrameElement tests still pass — 65/65 pass
-
-## Phase 4: Integration (git pull first!)
-- [x] InteractionLoop trigger — add CompactionRunner, fire-and-forget in startInteraction()
-- [x] Message filter — buildMessages() compaction-aware filtering via options.activeCompaction
-- [x] Pass activeCompaction state from startInteraction() to buildMessages()
-- [x] Startup cleanup — cleanupStaleCompactions() delegation method
-- [x] Integration tests — 17/17 pass (trigger, filter, cleanup, fire-and-forget error handling)
-- [x] /compact command — 19/19 tests pass
-  - [x] Fix CompactionRunner to pass agent.apiKey to _createSingleTurn
-  - [x] Create compaction command plugin (registerCapability pattern)
-  - [x] Write tests (spec/core/compaction/compact-command-spec.mjs)
-
-## Phase 5: Wrap-up — COMPLETE
-- [x] Polled for tool-log bot completion — tool-log finished (3 commits)
-- [x] Full test suite: 3653/3654 pass (1 pre-existing failure only)
-
----
-
-## Tool-Log Summary (tool-log bot)
-- e6a61ff: ValueStore note+type columns (8 new tests)
-- 6c439a9: ToolLogService + tool_log:get/search tools (75 new tests)
-- a7bfa2f: InteractionLoop tool output interception (wiring)
-- Total: 83 new tests
-
-## STATUS: BOTH BOTS COMPLETE — 3653/3654 tests passing
+## Final
+- [ ] Run full npm test
+- [ ] commit: "fix(ed25519): finished"
