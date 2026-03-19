@@ -1,10 +1,15 @@
 'use strict';
 
+import { truncateContent, truncateConversation } from '../interaction/context-truncation.mjs';
+
 // =============================================================================
 // Constants
 // =============================================================================
 
 const DEFAULT_COMPACTION_PROMPT = `Your job is to compact/compress the following memories/conversation. It is VITALLY IMPORTANT that you identify things of importance, and that these survive compaction/compression, things such as file paths, secrets, keys, how to execute commands, tool run ids, other important ids, and any other context-related important items that are vital, and ensure they SURVIVE your compression. Beyond that, I would like you to take an approach where the older the content the more aggressively you compress. Think of this as a gradient of resolution: recent memories/conversations have high resolution, and won't be compressed quite as much, whereas older things will be more aggressively compressed. Useless or unimportant things should undergo more compression, or be stripped altogether, regardless of where they are in the history. It is VITAL that the essence of the memory remains intact, such that agents can continue with their current tasks uninterrupted and without being confused. The context you need to compact/compress is as follows:`;
+
+// Default context window used when no model info is available
+const DEFAULT_CONTEXT_WINDOW = 200000;
 
 // =============================================================================
 // BasePluginClass — Base class for all routing plugins
