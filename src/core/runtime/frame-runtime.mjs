@@ -87,6 +87,7 @@ export class FrameRuntime extends EventEmitter {
       updatedAt: input.updatedAt || now,
       createdClock: input.createdClock || stamp.clock,
       updatedClock: input.updatedClock || stamp.clock,
+      deletedAt: input.deletedAt || null,
     };
 
     if (!session.id || typeof session.id !== 'string')
@@ -139,10 +140,44 @@ export class FrameRuntime extends EventEmitter {
     if (Object.hasOwn(input, 'compactionAgentID'))
       session.compactionAgentID = normalizeDesignationAgentID(input.compactionAgentID, participantAgentIDs, 'compactionAgentID');
 
+    // Restore-from-deleted (the future "show deleted" filter's undo). Only
+    // written when the caller supplies the field, so ordinary edits never
+    // disturb it.
+    if (Object.hasOwn(input, 'deletedAt'))
+      session.deletedAt = input.deletedAt || null;
+
     let stamp = this.nextClockStamp();
     let now = stamp.at;
     session.updatedAt = input.updatedAt || now;
     session.updatedClock = input.updatedClock || stamp.clock;
+
+    await this.frameStore.saveSession(session);
+    this.emitRuntimeEvent('session.saved', { sessionID: session.id, session });
+
+    if (entry)
+      entry.session = session;
+
+    return session;
+  }
+
+  // Soft delete only: stamp the manifest and nothing else. Frames, tool
+  // outputs, and the session record itself are never removed — a later "show
+  // deleted sessions" filter (and an undo) reads this field. Hard deletion of a
+  // session is deliberately unsupported.
+  async deleteSession(sessionID, input = {}) {
+    let entry = this.sessions.get(sessionID);
+    let session = entry?.session || await this.frameStore.loadSession(sessionID);
+    if (!session?.id) {
+      let error = new Error(`Unknown session: ${sessionID}`);
+      error.status = 404;
+      throw error;
+    }
+
+    let stamp = this.nextClockStamp();
+    let now = stamp.at;
+    session.deletedAt = input.deletedAt || now;
+    session.updatedAt = now;
+    session.updatedClock = stamp.clock;
 
     await this.frameStore.saveSession(session);
     this.emitRuntimeEvent('session.saved', { sessionID: session.id, session });
