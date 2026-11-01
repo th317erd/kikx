@@ -1,0 +1,433 @@
+/*
+ * Unified top toolbar + sidebar session objects (owner spec points 1-4).
+ *
+ * WHY THIS FILE EXISTS rather than editing app.css:
+ * app.css is 4035 lines. AGENTS.md:69-72 sets a 800-line HARD cap, so app.css is
+ * 5x over hard limit; "refactoring is mandatory before adding more code". Every
+ * rule the merge needs is therefore additive and lives here.
+ *
+ * This file is NOT inert only because index.html links it -- see
+ * spec/client/stylesheet-links-spec.mjs, which fails the build when a stylesheet
+ * on disk is unlinked (:139-156) and when a component emits a kikx-* class with
+ * no rule in a LINKED stylesheet (:158-172). Both halves are satisfied by the
+ * <link> added at index.html:20 plus the rules below.
+ *
+ * Selection strategy: the merged bar carries both `kikx-topbar` and
+ * `kikx-window__header` (see kikx-topbar.mjs), so everything here is scoped by
+ * the compound `.kikx-topbar.kikx-window__header` and wins on specificity over
+ * the two legacy single-class rule sets without touching either of them.
+ */
+
+/* ---------------------------------------------------------------------------
+ * Owner point 1 -- one bar. The legacy pair stacked a 64px topbar above a
+ * second full-width header, so the app lost ~120px of vertical space before any
+ * content. One bar, one border.
+ *
+ * Owner item 1 (2026-10-27): "Breadcrumb should move to the right, to line up
+ * with the right side of the sidebar."
+ *
+ * The sidebar's right edge is the FIRST TRACK of `.kikx-main` (app.css:177-181),
+ * which is a fluid `minmax(220px, 280px)` -- so a hardcoded padding-left would
+ * drift at every width, and drift differently above and below the track's max.
+ * Declaring the identical track definition here makes column 2 begin exactly
+ * where the sidebar ends, at any width, with no magic number to keep in sync.
+ *
+ * THE GAP IS COPIED TOO, AND `.kikx-main` HAS NONE. It declares no `column-gap`,
+ * so adding one here would shift every column after the first by that amount and
+ * leave the crumb that many pixels to the right of the sidebar edge. That is a
+ * measured property, not a stylistic choice: the alignment test asserts the two
+ * edges agree within 1px.
+ *
+ * The bar has no horizontal padding for the same reason: padding shifts the grid
+ * inside the element's box, so each column pads itself instead.
+ * ------------------------------------------------------------------------ */
+.kikx-topbar.kikx-window__header {
+  min-height: 56px;
+  align-items: center;
+  border-bottom: 1px solid #2f3439;
+  background: #171a1d;
+  display: grid;
+  grid-template-columns: minmax(220px, 280px) minmax(360px, 1fr);
+  column-gap: 0;
+  padding: 8px 0;
+}
+
+/* The brand block is the fixed left anchor, alone in column 1. It must not
+ * shrink or the crumb trail starts jumping as session titles change length. */
+.kikx-topbar.kikx-window__header .kikx-brand {
+  grid-column: 1;
+  padding-left: 16px;
+  min-width: 0;
+}
+
+/* Everything that is not the brand shares column 2 as ONE flex row.
+ *
+ * This wrapper is load-bearing, not tidiness. As direct grid children, the
+ * crumb, the search and the trailing actions would each take the next free
+ * cell -- so the search would land in column 1 of a SECOND ROW, under the brand,
+ * and the owner's two-row bar would be back. Wrapping them keeps the bar one row
+ * at every width. */
+.kikx-topbar.kikx-window__header .kikx-topbar__rest {
+  grid-column: 2;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+  padding-right: 16px;
+}
+
+/* Owner point 3 -- back + breadcrumb as ONE control. The chevron and the crumb
+ * trail are siblings inside `.kikx-window__lead`, so they read as one unit and
+ * never wrap apart from each other. */
+.kikx-topbar.kikx-window__header .kikx-window__lead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 0 1 auto;
+  padding: 0;
+}
+
+/* Owner point 4 -- the freed centre. `order` puts the search between the lead
+ * and the trailing actions regardless of DOM order, and the auto margins centre
+ * it in the leftover space. max-width stops it sprawling on wide monitors.
+ *
+ * Owner item 3 (2026-10-27): the centring moved OUT of the field and INTO the
+ * search group, because the eye now sits beside the field. Centring the field
+ * alone would have split the pair across the bar again -- the group is the thing
+ * that must be centred, so the two controls always travel together. */
+.kikx-topbar.kikx-window__header .kikx-topbar__search-group {
+  order: 2;
+  display: flex;
+  align-items: center;
+  /* "hugged up next to": one hairline gap. Deliberately much smaller than the
+   * bar's own 16px rhythm -- the point is that these two read as one control
+   * pair, not as two neighbours. */
+  gap: 4px;
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 600px;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.kikx-topbar.kikx-window__header .kikx-session-search {
+  flex: 1 1 auto;
+  min-width: 120px;
+  max-width: 560px;
+}
+
+/* The eye is an accessory of the search field, so it is sized to the field's
+ * height and never allowed to shrink out of reach at narrow widths. */
+.kikx-topbar.kikx-window__header .kikx-topbar__search-group > kikx-frame-filter-popup {
+  flex: 0 0 auto;
+}
+
+/* Trailing cluster: preview status, participants, eyeball, + Add. Pinned right
+ * and never wrapped -- a wrapped `+ Add Project` reads as a second bar. */
+.kikx-topbar.kikx-window__header .kikx-window__actions {
+  order: 3;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+
+/* ---------------------------------------------------------------------------
+ * Rename entry is a GESTURE (owner change of mind, 2026-10-27):
+ *
+ *   "let's please instead have a double-click or long-press enter edit mode.
+ *    Blur, or Esc leaves edit mode."
+ *
+ * So there is no pencil to hide, size or reveal on hover, and every rule that
+ * existed to make one visible is gone with it. What replaces those rules is the
+ * affordance problem a gesture has and a button does not: a button announces
+ * itself, a gesture does not. Three hints, in increasing order of intrusiveness,
+ * and all three are cheap because they cost no layout:
+ *
+ *   `cursor: text`  -- the pointer itself says "this is an editable name", which
+ *                      is the standard convention for an inline-editable label;
+ *   a hover underline, so the target is identifiable before you commit to a
+ *                      double-click;
+ *   the `title` tooltip, set by the builder, which spells the gesture out.
+ *
+ * `user-select: none` is load-bearing, not cosmetic: a double-click on a text
+ * node selects a word by default, and the selection highlight would sit behind
+ * the input the first click opens. `touch-action: manipulation` removes the
+ * ~300ms tap delay on touch so a long-press begins at the moment the owner
+ * expects, and suppresses the double-tap-to-zoom that would otherwise steal the
+ * second click of a double-click on a phone.
+ * ------------------------------------------------------------------------ */
+.kikx-breadcrumb .kikx-breadcrumb__crumb[tabindex],
+.kikx-breadcrumb .kikx-breadcrumb__crumb--active {
+  cursor: text;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+}
+
+/* Hover and keyboard focus both reveal the same hint. `:focus-visible` rather
+ * than `:focus`, so a mouse click that leaves the crumb focused after a rename
+ * does not keep an underline painted under the title forever. */
+.kikx-breadcrumb .kikx-breadcrumb__crumb[tabindex]:hover,
+.kikx-breadcrumb .kikx-breadcrumb__crumb[tabindex]:focus-visible,
+.kikx-breadcrumb .kikx-breadcrumb__crumb--active:hover {
+  text-decoration: underline;
+  text-decoration-style: dotted;
+  text-underline-offset: 3px;
+}
+
+/* The inline rename, grouped so the field, Save and Cancel read as one control
+ * (owner item 2b: there must be a VISIBLE way out without knowing a key). */
+.kikx-breadcrumb__editor {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+/* The editor's own buttons are always visible.
+ *
+ * HISTORICAL NOTE, because the arithmetic in the old comment here was wrong and
+ * three agents caught it: this override used to be fighting a
+ * `.kikx-breadcrumb .kikx-icon-button { visibility: hidden }` rule that hover-
+ * gated the pencil. That hide rule is GONE with the pencil (owner change of
+ * mind, 2026-10-27), so nothing hides these buttons now and this declaration is
+ * belt-and-braces rather than a specificity duel. It is kept deliberately: it is
+ * the one line that guarantees a way out of rename mode stays on screen if a
+ * future rule ever reintroduces hover-gating inside the crumb.
+ *
+ * The related `:hover`/`:focus-within`/`@media (hover: none)` reveal rules were
+ * removed with the hide rule they existed to override -- they had no remaining
+ * subject, and dead CSS that looks load-bearing is how the next reader is
+ * misled. */
+.kikx-breadcrumb .kikx-breadcrumb__editor .kikx-icon-button,
+.kikx-breadcrumb .kikx-breadcrumb__editor .kikx-breadcrumb__editor-action {
+  visibility: visible;
+  opacity: 1;
+}
+
+.kikx-breadcrumb__editor .kikx-breadcrumb__editor-action {
+  color: #8f9aa6;
+}
+
+.kikx-breadcrumb__editor .kikx-breadcrumb__editor-action:hover {
+  color: #f5f7fa;
+  background: #22272d;
+}
+
+/* Save reads as the affirmative action; Cancel stays neutral so a mis-click on
+ * the way out cannot destroy the typed name. */
+.kikx-breadcrumb__editor .kikx-breadcrumb__editor-action[aria-label="Save name"] {
+  color: #7fd1a0;
+}
+
+/* The active crumb is the current location, not a destination: it stays
+ * unclickable (matching buildBreadcrumbCrumb's span) but it is the bar's title,
+ * so it is allowed to be the widest item before the trail ellipsises. */
+.kikx-topbar.kikx-window__header .kikx-breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.kikx-topbar.kikx-window__header .kikx-breadcrumb__crumb--active {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---------------------------------------------------------------------------
+ * Owner point 2 -- User / Account / Agents / Teams / Sign out moved OUT of the
+ * top-right and INTO the session-tree overview pane.
+ *
+ * Owner item 2 (2026-10-27) then split that cluster in two: "Agents and Teams
+ * should go up into the 'Session View' items." So there are two clusters, and
+ * BOTH carry the base class `kikx-session-objects`:
+ *
+ *   --view    Agents, Teams. Rendered beside the Inbox, above the
+ *             tree, because they are views into the tree rather than identity.
+ *   --footer  the account chip, Account, Sign out. Pinned to the foot.
+ *
+ * The modifier is deliberately NOT a rename. Seven stagehand specs select
+ * `.kikx-session-objects button` and then click by button text; keeping the base
+ * class on both clusters is what lets them keep matching across the split
+ * without being edited, and the only browser proof that Agents/Teams open stays
+ * intact.
+ *
+ * `margin-top: auto` on the footer is what makes it sit at the FOOT: the session
+ * tree above grows downward and pushes the identity controls to the bottom,
+ * which is where they belong -- they act on the whole scope, not on one row.
+ * ------------------------------------------------------------------------ */
+.kikx-session-objects {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  flex-wrap: nowrap;
+}
+
+/* Owner item 1 (2026-10-27): "grouped WITH" the Inbox.
+ *
+ * This cluster used to open with a `border-top` divider and its own margin, which
+ * drew a visual boundary right between Activities and Agents -- the opposite of
+ * grouping them. The divider is gone and the cluster's own gap is zeroed so the
+ * four view rows are spaced ONLY by the row margin they share with Inbox and
+ * Activities. That is what makes them read as one list rather than as two lists
+ * with a rule between them.
+ *
+ * The footer cluster keeps its divider and its `margin-top: auto`: identity
+ * controls genuinely are a separate block, pinned to the foot. */
+.kikx-session-objects--view {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+  gap: 0;
+}
+
+.kikx-session-objects--footer {
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid #2f3439;
+}
+
+.kikx-session-objects .kikx-account-chip {
+  padding: 6px 8px 10px;
+  color: #aab4bf;
+  font-size: calc(12px * 1.25);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Sidebar rows, not toolbar buttons: full width, left aligned, flat until
+ * hover. The existing `.kikx-sign-out-button` rule is a pill meant for a
+ * horizontal bar; it is overridden here rather than in app.css. */
+.kikx-session-objects .kikx-sign-out-button {
+  width: 100%;
+  text-align: left;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #d7dde4;
+  font: inherit;
+  font-size: calc(12px * 1.25);
+  cursor: pointer;
+}
+
+.kikx-session-objects .kikx-sign-out-button:hover,
+.kikx-session-objects .kikx-sign-out-button:focus-visible {
+  background: #22272d;
+}
+
+/* The sidebar is a column so `margin-top: auto` on the footer cluster has slack
+ * to consume. Without this the cluster cannot be pushed to the foot at all. */
+.kikx-sessions {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+
+/* ---------------------------------------------------------------------------
+ * Below the sidebar stacking breakpoint the sidebar spans the full width, so
+ * "line up with the sidebar's right edge" stops meaning anything and the crumb
+ * returns to the left.
+ *
+ * The breakpoint is 960px because that is where `.kikx-main` itself stacks
+ * (app.css:2308). Matching it exactly is what keeps the two layouts from
+ * disagreeing in the 901-960px band; a 900px query here would leave that band
+ * with a one-column sidebar under a still-two-column bar.
+ *
+ * This reverts to `display: flex`, NOT to a single-column grid: one column would
+ * stack the brand above the crumb, make the bar two rows tall, and reintroduce
+ * the exact defect this change removes.
+ * ------------------------------------------------------------------------ */
+@media (max-width: 960px) {
+  .kikx-topbar.kikx-window__header {
+    display: flex;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    gap: 16px;
+    padding: 8px 16px;
+  }
+
+  .kikx-topbar.kikx-window__header .kikx-brand {
+    padding-left: 0;
+    flex: 0 0 auto;
+  }
+
+  .kikx-topbar.kikx-window__header .kikx-topbar__rest {
+    flex: 1 1 auto;
+    padding-right: 0;
+  }
+}
+
+/* ==========================================================================
+ * The thinking dock's grid track (owner item 4, 2026-10-27)
+ * ==========================================================================
+ * The owner's report: "the little brain that shows an agent is thinking is
+ * buried behind / underneath the message box."
+ *
+ * Measured before this rule, on the real authed app at 1280x900 and 1280x620
+ * (geometry identical at both heights, so it is not a viewport accident):
+ *
+ *   .kikx-thread gridTemplateRows = "697.625px 0px 104px 0px"
+ *   .kikx-thinking-dock  y=767 h=54   position:static
+ *   .kikx-composer       y=767 h=104  position:relative
+ *   dockBottomOverlapsComposerTopBy = 54
+ *   realClippingAncestors = []        clipped: false
+ *   elementFromPoint(dock centre) -> button.kikx-composer-history-button
+ *
+ * The cause is a track/child mismatch, not clipping and not a z-index fight.
+ * `app.css:436` declares FOUR rows (`auto minmax(0,1fr) auto auto`) but
+ * `buildThreadSection` (kikx-shell-builders.mjs:460-468) emits THREE children:
+ * body, dock, composer. So the body's tall max-content claimed the `auto`
+ * track (697px), the `minmax(0,1fr)` track resolved to 0px, and the dock
+ * overflows that zero-height row onto the composer, which -- being
+ * `position:relative` -- paints on top of the static dock.
+ *
+ * The fix is to move the flexible row onto the element that should flex: the
+ * BODY. Deleting the 4th track alone would give `auto minmax(0,1fr) auto`,
+ * which still hands the dock the 0px row -- the assignment, not the count, is
+ * what was wrong.
+ *
+ * Deliberately here and not in app.css: this sheet is linked AFTER app.css
+ * (index.html:17 vs :20), so an equal-specificity (0,1,0) `.kikx-thread` rule
+ * wins on source order alone and the 4021-line sheet does not grow.
+ * `.kikx-workspace` is untouched -- it shares only the base 3-track rule at
+ * app.css:422-427 and has its own correct one.
+ * ------------------------------------------------------------------------ */
+.kikx-thread {
+  grid-template-rows: minmax(0, 1fr) auto auto;
+}
+
+/* Raw Markdown is a view toggle, not a document action. It gets the same
+ * compact, low-key chrome as the debug toggle so it cannot be mistaken for a
+ * destructive control; the active state is the only thing that gets colour. */
+.kikx-raw-toggle {
+  flex: 0 0 auto;
+  min-height: 28px;
+  padding: 0 9px;
+  border: 1px solid #39444e;
+  border-radius: 6px;
+  background: transparent;
+  color: #8b97a3;
+  cursor: pointer;
+  font: inherit;
+  font-size: calc(10px * 1.25);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.kikx-raw-toggle:hover,
+.kikx-raw-toggle:focus-visible,
+.kikx-raw-toggle.is-on {
+  border-color: #8fc7e8;
+  color: #c9e8fb;
+  outline: none;
+}
