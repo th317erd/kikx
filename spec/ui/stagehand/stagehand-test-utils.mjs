@@ -1,0 +1,1019 @@
+'use strict';
+
+import fs from 'node:fs/promises';
+import fsSync from 'node:fs';
+import path from 'node:path';
+import { EventEmitter } from 'node:events';
+
+import { AppContext } from '../../../src/core/app/app-context.mjs';
+import { AeorDBClient } from '../../../src/core/aeordb/aeordb-client.mjs';
+import {
+  parseMentionReferences,
+  resolveMentionActors,
+} from '../../../src/core/mentions/index.mjs';
+import { createServer } from '../../../src/server/create-server.mjs';
+import { CORE_TAG_DEFINITIONS } from '../../../src/core/tags/tag-definitions.mjs';
+import { frameMatchesWindowFilters } from '../../../src/shared/frame-window-filters.mjs';
+
+let cachedOpenAIAPIKey = null;
+
+export async function loadStagehandOpenAIAPIKey(options = {}) {
+  let envKey = firstNonEmpty(
+    process.env.KIKX_STAGEHAND_OPENAI_API_KEY,
+    process.env.OPENAI_API_KEY,
+  );
+  if (envKey)
+    return envKey;
+
+  // Memoize across tests in one process: exchanging the AeorDB root key on every
+  // test trips AeorDB auth rate limiting when many UI tests run together.
+  if (cachedOpenAIAPIKey != null && !options.force)
+    return cachedOpenAIAPIKey;
+
+  cachedOpenAIAPIKey = await resolveStagehandOpenAIAPIKey(options);
+  return cachedOpenAIAPIKey;
+}
+
+async function resolveStagehandOpenAIAPIKey(options = {}) {
+  let env = await readEnvFile(options.envPath || '.env.dev');
+  let rootKey = firstNonEmpty(process.env.AEORDB_ROOT_KEY, env.AEORDB_ROOT_KEY);
+  if (!rootKey)
+    return '';
+
+  let baseURL = firstNonEmpty(process.env.AEORDB_URL, env.AEORDB_URL, 'http://127.0.0.1:6830');
+  let agentName = firstNonEmpty(options.agentName, process.env.KIKX_STAGEHAND_AGENT_NAME, 'Test 1');
+  // Reuse an existing JWT when one is provided (the test runner exchanges the
+  // root key once and passes AEORDB_TOKEN to every child process). AeorDB JWTs
+  // are valid for days, so re-exchanging per process is both wasteful and the
+  // cause of auth-token rate limiting under parallel test runs.
+  let token = firstNonEmpty(process.env.AEORDB_TOKEN);
+  if (!token) {
+    let bootstrapClient = new AeorDBClient({ baseURL, fetchImpl: globalThis.fetch });
+    let tokenResult = await bootstrapClient.exchangeAPIKey(rootKey);
+    token = tokenResult.token;
+  }
+
+  let aeordb = new AeorDBClient({
+    baseURL,
+    token,
+    fetchImpl: globalThis.fetch,
+  });
+
+  let listing;
+  try {
+    listing = await aeordb.listDirectory('/kikx/agents', {
+      depth: -1,
+      glob: '**/agent.json',
+      limit: 500,
+    });
+  } catch (error) {
+    if (error?.status === 404)
+      return '';
+
+    throw error;
+  }
+
+  let paths = [];
+  for (let item of listing?.items || []) {
+    if (item?.path)
+      paths.push(item.path);
+  }
+
+  if (paths.length === 0)
+    return '';
+
+  let files = await aeordb.fetchFiles(paths);
+  let fallbackAPIKey = '';
+  for (let path of paths) {
+    let agent = parseAgentFile(files?.[path]);
+    if (agent?.name === agentName)
+      return firstNonEmpty(agent.secrets?.apiKey, agent.secrets?.openaiApiKey, agent.secrets?.openAIAPIKey);
+
+    fallbackAPIKey ||= firstNonEmpty(agent?.secrets?.apiKey, agent?.secrets?.openaiApiKey, agent?.secrets?.openAIAPIKey);
+  }
+
+  return fallbackAPIKey;
+}
+
+// Where a browser actually lives on this machine, in order: an explicit override,
+// then PATH-installed builds, then the download caches.
+//
+// The caches were missing, and that made this resolver lie. Playwright and
+// Puppeteer both install a working Chrome under `~/.cache`; neither puts it on
+// PATH. So a machine that ran `npx playwright install` HAD a browser while this
+// function reported none, and two specs (`aeor-framework-playwright.mjs`,
+// `inbox-frame-visual-parity-playwright.mjs`) launched with no `executablePath`
+// and hard-failed instead of running or skipping like the other ten. That is
+// worse than a missing check: it turns a coverage gap into a red lane, and a red
+// lane everybody knows is bogus is a red lane nobody reads.
+function listCachedChromes() {
+  let found = [];
+  let seen = new Set();
+
+  let probe = (dir) => {
+    let entries;
+    try {
+      entries = fsSync.readdirSync(dir, { withFileTypes: true });
+    } catch (_error) {
+      return;
+    }
+
+    for (let entry of entries) {
+      if (!entry.isDirectory())
+        continue;
+
+      // Puppeteer: chrome/linux-<version>/chrome-linux64/chrome
+      // Playwright: chromium-<rev>/chrome-linux/chrome
+      for (let relative of [
+        'chrome-linux64/chrome',
+        'chrome-linux/chrome',
+        'chrome-linux/headless_shell',
+      ]) {
+        let candidate = path.join(dir, entry.name, relative);
+        if (!seen.has(candidate) && fsSync.existsSync(candidate)) {
+          seen.add(candidate);
+          found.push({ candidate, version: entry.name });
+        }
+      }
+    }
+  };
+
+  let home = process.env.HOME || "";
+  if (home) {
+    probe(path.join(home, '.cache', 'puppeteer', 'chrome'));
+    probe(path.join(home, '.cache', 'ms-playwright'));
+  }
+
+  // Newest cache directory first, compared NUMERICALLY. A plain string sort is
+  // wrong here and was visibly wrong on this machine: 'linux-146.0.7680.153'
+  // sorts before 'linux-146.0.7680.76' because '1' < '7', so the resolver
+  // returned the older browser while claiming to pick the newest.
+  let versionKey = (name) => (name.match(/\d+/g) || []).map(Number);
+  let compare = (left, right) => {
+    let a = versionKey(left);
+    let b = versionKey(right);
+    for (let index = 0; index < Math.max(a.length, b.length); index++) {
+      let delta = (a[index] ?? -1) - (b[index] ?? -1);
+      if (delta !== 0)
+        return delta;
+    }
+    return 0;
+  };
+  found.sort((left, right) => compare(right.version, left.version));
+  return found.map((item) => item.candidate);
+}
+
+export function findChromeExecutable() {
+  for (let candidate of [
+    process.env.KIKX_STAGEHAND_CHROME_PATH,
+    process.env.CHROME_PATH,
+    '/opt/google/chrome/chrome',
+    '/usr/bin/google-chrome',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+    ...listCachedChromes(),
+  ]) {
+    if (candidate && fsSync.existsSync(candidate))
+      return candidate;
+  }
+
+  return '';
+}
+
+export async function startStagehandUIServer(options = {}) {
+  let agents = Array.isArray(options.agents) ? options.agents : [];
+  let teams = Array.isArray(options.teams) ? options.teams : [];
+  let providers = Array.isArray(options.providers) ? options.providers : [];
+  let tokenUsage = options.tokenUsage || createTokenUsageStub(options.tokenUsageSnapshot || {});
+  let frameRuntime = options.frameRuntime || new StagehandFrameRuntime({
+    sessions: options.sessions || [],
+    agents,
+  });
+  let agentManager = createAgentManagerStub(agents, providers);
+  let context = new AppContext({
+    // The stub below is an auth-SERVICE double (requestMagicLink /
+    // verifyMagicLink / exchangeAPIKey / refreshToken), not a database. It must
+    // be injected under `authService`, otherwise create-server builds the real
+    // auth service on top of it, `magicLinks.consume()` throws, and every spec
+    // dies on a 401 sign-in screen instead of reaching an authenticated session.
+    // It stays under `aeordb` as well so the legacy db alias keeps resolving.
+    authService: createAuthStub(),
+    aeordb: createAuthStub(),
+    agentManager,
+    teamManager: createTeamManagerStub(teams),
+    frameRuntime,
+    tokenUsage,
+    ...(options.toolOutputStore ? { toolOutputStore: options.toolOutputStore } : {}),
+    ...(options.compactionService ? { compactionService: options.compactionService } : {}),
+    ...(options.pluginPaths ? {} : { pluginLoadPromise: Promise.resolve() }),
+  });
+  let server = await createServer({
+    context,
+    ...(options.pluginPaths ? { pluginPaths: options.pluginPaths } : {}),
+  });
+  let baseURL = await listen(server);
+
+  return {
+    baseURL,
+    context,
+    frameRuntime,
+    tokenUsage,
+    agentManager,
+    async close() {
+      await closeServer(server);
+    },
+  };
+}
+
+class StagehandFrameRuntime extends EventEmitter {
+  constructor(options = {}) {
+    super();
+    let sessions = Array.isArray(options) ? options : options.sessions || [];
+    this.agents = Array.isArray(options.agents) ? options.agents : [];
+    this.sessions = sessions.length > 0
+      ? sessions.map((session) => normalizeSession(session))
+      : [ normalizeSession({ id: 'session_1', title: 'Session 1' }) ];
+    this.framesBySessionID = new Map();
+    this.nextSessionNumber = this.sessions.length + 1;
+  }
+
+  async listSessions(options = {}) {
+    let offset = options.offset || 0;
+    let limit = options.limit || this.sessions.length;
+    let listed = options.includeDeleted === true
+      ? this.sessions.slice()
+      : this.sessions.filter((session) => !session.deletedAt);
+    return listed.slice(offset, offset + limit);
+  }
+
+  async createSession(input = {}) {
+    let session = normalizeSession({
+      id: `session_${this.nextSessionNumber}`,
+      title: input.title || `Session ${this.nextSessionNumber}`,
+      parentSessionID: input.parentSessionID || null,
+      generation: input.generation,
+    });
+    this.nextSessionNumber++;
+    this.sessions.push(session);
+    this.emitEvent('session.saved', {
+      sessionID: session.id,
+      session,
+    });
+    return session;
+  }
+
+  async listFrames(sessionID) {
+    return this.framesBySessionID.get(sessionID) || [];
+  }
+
+  // Minimal live-entry access for the compaction retry route: it resolves the
+  // session and a frame-engine-like reader over the in-memory frames so an
+  // unknown frame is a 404 just like production.
+  requireSessionEntry(sessionID) {
+    let session = this.sessions.find((candidate) => candidate.id === sessionID) || null;
+    if (!session) {
+      let error = new Error(`Unknown session: ${sessionID}`);
+      error.status = 404;
+      throw error;
+    }
+
+    let frames = this.framesBySessionID.get(sessionID) || [];
+    return {
+      session,
+      frameEngine: {
+        get: (frameID) => frames.find((frame) => frame.id === frameID) || null,
+      },
+    };
+  }
+
+  async listFrameWindow(sessionID, options = {}) {
+    let limit = Number.isInteger(options.limit) ? options.limit : 100;
+    let before = options.before;
+    // Use the production predicate, including the Hidden gate. A hand-copied
+    // `hidden !== true` filter is how this fixture drifted from the server
+    // before; the browser lane must exercise the same visibility policy.
+    let filters = options.filters ?? null;
+    // Query matching remains covered by the production/store specs; this
+    // fixture models the visibility gate without reimplementing fuzzy search.
+    let frames = (this.framesBySessionID.get(sessionID) || [])
+      .filter((frame) => frameMatchesWindowFilters(frame, filters, ''));
+    let eligible = before == null
+      ? frames
+      : frames.filter((frame) => frame.order == null || frame.order < before);
+    let windowFrames = eligible.slice(-limit);
+    return {
+      frames: windowFrames,
+      total: frames.length,
+      hasMore: eligible.length > windowFrames.length,
+      oldestOrder: windowFrames[0]?.order ?? null,
+      newestOrder: windowFrames[windowFrames.length - 1]?.order ?? null,
+    };
+  }
+
+  async listFramePageIndex(sessionID, options = {}) {
+    let pageSize = Math.max(1, Number(options.pageSize) || 120);
+    let frames = this.framesBySessionID.get(sessionID) || [];
+    return {
+      pageSize,
+      totalRawFrames: frames.length,
+      totalPages: frames.length > 0 ? Math.ceil(frames.length / pageSize) : 0,
+      oldestOrder: frames[0]?.order ?? null,
+      newestOrder: frames[frames.length - 1]?.order ?? null,
+    };
+  }
+
+  async listFramePage(sessionID, options = {}) {
+    let pageIndex = Math.max(0, Math.trunc(Number(options.pageIndex) || 0));
+    let index = await this.listFramePageIndex(sessionID, options);
+    let start = pageIndex * index.pageSize;
+    let frames = (this.framesBySessionID.get(sessionID) || []).slice(start, start + index.pageSize);
+    return {
+      ...index,
+      pageIndex,
+      frames,
+      hasMoreBefore: pageIndex > 0,
+      hasMoreAfter: pageIndex + 1 < index.totalPages,
+      oldestOrder: frames[0]?.order ?? null,
+      newestOrder: frames[frames.length - 1]?.order ?? null,
+    };
+  }
+
+  // Whole-session frame counts, the server answer behind the filter popup's
+  // badges. The real runtime derives these from frame PATHS without reading
+  // bodies; the fixture has the frames in memory, so it can tally them
+  // directly. It must exist here at all: without it the route 500s and the
+  // client renders a null badge for every row, which looks identical to "the
+  // counts are broken" rather than "the fixture is incomplete".
+  //
+  // Deleted is deliberately null: in production it is a body field, and the
+  // popup renders no badge rather than a confidently wrong one. The fixture
+  // mirrors that shape so the popup's null handling is exercised.
+  async countSessionFrames(sessionID) {
+    let frames = this.framesBySessionID.get(sessionID) || [];
+    let counts = { user: 0, agent: 0, question: 0, session: 0, tools: 0, commands: 0, compaction: 0, deleted: null };
+    for (let frame of frames) {
+      if (!frame || frame.hidden === true || frame.phantom === true)
+        continue;
+
+      let type = typeof frame.type === 'string' ? frame.type : '';
+      if (type === 'UserMessage' || type === 'UserDraft')
+        counts.user += 1;
+      else if (type === 'AgentMessage' || type === 'AgentProgress')
+        counts.agent += 1;
+      else if (type === 'Question')
+        counts.question += 1;
+      else if (type === 'CompactionFrame')
+        counts.compaction += 1;
+      else if (type === 'SessionFrame' || type === 'SessionCreatedFrame')
+        counts.session += 1;
+
+      // Tools by shape, matching the shared taxonomy: any *ToolFrame plus the
+      // two generic names. Commands are a subset of tools.
+      let isTool = type === 'ToolCall' || type === 'ToolResult' || type.endsWith('ToolFrame');
+      if (isTool)
+        counts.tools += 1;
+      if (type === 'ShellToolFrame' || type === 'CommandResult')
+        counts.commands += 1;
+    }
+
+    return { counts, total: frames.length, scanned: frames.length, truncated: false };
+  }
+
+  async listSessionPreviews(sessionIDs = [], options = {}) {
+    let previewCount = Number.isInteger(options.previewCount) ? options.previewCount : 5;
+    return sessionIDs.map((sessionID) => {
+      let session = this.sessions.find((candidate) => candidate.id === sessionID) || null;
+      let frames = (this.framesBySessionID.get(sessionID) || [])
+        .filter((frame) => frame && frame.hidden !== true && frame.deleted !== true && frame.phantom !== true);
+      let heads = frames.slice(-previewCount);
+      return {
+        sessionID,
+        session,
+        heads,
+        truncated: frames.length > previewCount,
+        error: session ? null : 'session not found',
+      };
+    });
+  }
+
+  async updateSession(sessionID, input = {}) {
+    let session = this.sessions.find((candidate) => candidate.id === sessionID);
+    if (!session) {
+      let error = new Error(`Unknown session: ${sessionID}`);
+      error.status = 404;
+      throw error;
+    }
+
+    if (Object.hasOwn(input, 'title'))
+      session.title = input.title || session.title;
+    if (Object.hasOwn(input, 'deletedAt'))
+      session.deletedAt = input.deletedAt || null;
+    if (Object.hasOwn(input, 'participantAgentIDs'))
+      session.participantAgentIDs = Array.isArray(input.participantAgentIDs) ? input.participantAgentIDs : [];
+    if (Object.hasOwn(input, 'teamIDs'))
+      session.teamIDs = Array.isArray(input.teamIDs) ? input.teamIDs : [];
+    session.updatedAt = Date.now();
+    this.emitEvent('session.saved', {
+      sessionID: session.id,
+      session,
+    });
+    return session;
+  }
+
+  // Soft delete: stamp deletedAt, emit session.saved. Mirrors FrameRuntime so
+  // the restore flow is exercised end to end.
+  async deleteSession(sessionID) {
+    let session = this.sessions.find((candidate) => candidate.id === sessionID);
+    if (!session) {
+      let error = new Error(`Unknown session: ${sessionID}`);
+      error.status = 404;
+      throw error;
+    }
+
+    let stamp = Date.now();
+    session.deletedAt = stamp;
+    session.title = session.title || session.id;
+    session.updatedAt = stamp;
+    this.emitEvent('session.saved', {
+      sessionID: session.id,
+      session,
+    });
+    return session;
+  }
+
+  async appendUserMessage(sessionID, input = {}) {
+    let session = this.sessions.find((candidate) => candidate.id === sessionID);
+    if (!session) {
+      let error = new Error(`Unknown session: ${sessionID}`);
+      error.status = 404;
+      throw error;
+    }
+
+    let frames = this.framesBySessionID.get(sessionID) || [];
+    let frame = {
+      id: `frame_${frames.length + 1}`,
+      type: 'UserMessage',
+      sessionID,
+      interactionID: `interaction_${frames.length + 1}`,
+      authorType: 'user',
+      authorID: input.userID || input.authorID || 'stagehand-test',
+      authorDisplayName: input.authorDisplayName || null,
+      order: frames.length + 1,
+      timestamp: Date.now(),
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      hidden: false,
+      deleted: false,
+      content: { text: input.text },
+    };
+    let mentions = await this.resolveMentions(input.text);
+    if (Object.keys(mentions).length > 0)
+      frame.mentions = mentions;
+
+    frames.push(frame);
+    this.framesBySessionID.set(sessionID, frames);
+    session.messageCount = frames.length;
+    this.emitEvent('frame.added', {
+      sessionID,
+      frame,
+    });
+    this.emitEvent('session.saved', {
+      sessionID,
+      session,
+    });
+
+    return {
+      session,
+      frame,
+      commit: { id: `commit_${frames.length}`, order: frames.length },
+    };
+  }
+
+  emitEvent(type, payload) {
+    let event = { type, ...payload };
+    this.emit(type, event);
+    this.emit('event', event);
+  }
+
+  async resolveMentions(text) {
+    let references = parseMentionReferences(text);
+    if (references.length === 0)
+      return {};
+
+    return await resolveMentionActors(references, {
+      agentManager: createAgentManagerStub(this.agents),
+    });
+  }
+}
+
+function createTokenUsageStub(initialSnapshot = {}) {
+  let emitter = new EventEmitter();
+  let snapshot = initialSnapshot;
+  emitter.snapshot = () => snapshot;
+  emitter.totalTokensUsed = () => totalTokensUsed(snapshot);
+  emitter.load = async () => snapshot;
+  emitter.setSnapshot = (nextSnapshot) => {
+    snapshot = nextSnapshot || {};
+    emitter.emit('updated', {
+      tokenUsage: snapshot,
+      totalTokensUsed: totalTokensUsed(snapshot),
+    });
+  };
+  return emitter;
+}
+
+function totalTokensUsed(snapshot) {
+  let total = 0;
+  for (let entry of Object.values(snapshot || {})) {
+    let value = Number(entry?.tokensUsed);
+    if (Number.isFinite(value) && value > 0)
+      total += Math.trunc(value);
+  }
+
+  return total;
+}
+
+function normalizeSession(input = {}) {
+  return {
+    id: input.id,
+    title: input.title || input.id,
+    organizationID: input.organizationID || null,
+    createdByUserID: input.createdByUserID || null,
+    parentSessionID: input.parentSessionID || null,
+    generation: Number.isInteger(input.generation) ? input.generation : (input.parentSessionID ? 1 : 0),
+    messageCount: input.messageCount || 0,
+    participantAgentIDs: Array.isArray(input.participantAgentIDs) ? input.participantAgentIDs : [],
+    teamIDs: Array.isArray(input.teamIDs) ? input.teamIDs : [],
+    createdAt: input.createdAt || Date.now(),
+    updatedAt: input.updatedAt || input.createdAt || Date.now(),
+    createdClock: input.createdClock || null,
+    updatedClock: input.updatedClock || input.createdClock || null,
+    deletedAt: input.deletedAt || null,
+  };
+}
+
+function createAuthStub() {
+  let files = new Map();
+  let missing = (path) => {
+    let error = new Error(`Not found: ${path}`);
+    error.status = 404;
+    return error;
+  };
+  let clone = (value) => JSON.parse(JSON.stringify(value));
+  return {
+    files,
+    eventsURL() {
+      return 'http://127.0.0.1/system/events';
+    },
+    async get(path) {
+      if (!files.has(path))
+        throw missing(path);
+      return clone(files.get(path));
+    },
+    async put(path, body) {
+      files.set(path, clone(body));
+      return { path };
+    },
+    async getFile(path) {
+      return await this.get(path);
+    },
+    async putFile(path, body) {
+      return await this.put(path, body);
+    },
+    async listDirectory() {
+      return { items: [] };
+    },
+    async searchFiles() {
+      return { results: [], total: 0 };
+    },
+    async requestMagicLink() {
+      return { message: 'sent' };
+    },
+    async verifyMagicLink() {
+      return {
+        token: 'stagehand-test-token',
+        refresh_token: 'stagehand-test-refresh',
+      };
+    },
+    async verifyAccessToken(token) {
+      return {
+        id: 'stagehand-test-user',
+        token: token || 'stagehand-test-token',
+        email: 'stagehand@test.invalid',
+        name: 'Stagehand Test User',
+      };
+    },
+    async getUser(userID) {
+      return {
+        id: userID || 'stagehand-test-user',
+        email: 'stagehand@test.invalid',
+        name: 'Stagehand Test User',
+      };
+    },
+    async exchangeAPIKey() {
+      return {
+        token: 'stagehand-test-token',
+        refresh_token: 'stagehand-test-refresh',
+      };
+    },
+    async refreshToken() {
+      return {
+        token: 'stagehand-test-token',
+        refresh_token: 'stagehand-test-refresh',
+      };
+    },
+  };
+}
+
+function createAgentManagerStub(agents = [], providers = []) {
+  let crownTick = 1_000_000;
+  let nextAgentNumber = agents.length + 1;
+  return {
+    listProviders() {
+      return Promise.resolve(providers.slice());
+    },
+    listTagDefinitions() {
+      return CORE_TAG_DEFINITIONS.map((definition) => ({ ...definition }));
+    },
+    async listAgents() {
+      return agents.slice();
+    },
+    async setAgentCrowned(agentID, crowned) {
+      let agent = agents.find((candidate) => candidate.id === agentID);
+      if (!agent) {
+        let error = new Error(`Unknown agent: ${agentID}`);
+        error.status = 404;
+        throw error;
+      }
+
+      if (crowned === true && !agent.crownedClock) {
+        crownTick++;
+        agent.crownedAt = crownTick;
+        agent.crownedClock = `${String(crownTick).padStart(16, '0')}-000000-test`;
+      } else if (crowned === false) {
+        agent.crownedAt = null;
+        agent.crownedClock = null;
+      }
+
+      // Mirror the server: the master set is a rolling top-3.
+      let masters = agents
+        .filter((candidate) => candidate.crownedClock)
+        .sort((a, b) => String(b.crownedClock).localeCompare(String(a.crownedClock)));
+      for (let overflow of masters.slice(3)) {
+        overflow.crownedAt = null;
+        overflow.crownedClock = null;
+      }
+
+      return agent;
+    },
+    async listMasterAgents() {
+      return agents
+        .filter((candidate) => candidate.crownedClock)
+        .sort((a, b) => String(b.crownedClock).localeCompare(String(a.crownedClock)))
+        .slice(0, 3);
+    },
+    async setAgentCompactionBotCrowned(agentID, crowned) {
+      let agent = agents.find((candidate) => candidate.id === agentID);
+      if (!agent) {
+        let error = new Error(`Unknown agent: ${agentID}`);
+        error.status = 404;
+        throw error;
+      }
+
+      if (crowned === true && !agent.compactionCrownedClock) {
+        crownTick++;
+        agent.compactionCrownedAt = crownTick;
+        agent.compactionCrownedClock = `${String(crownTick).padStart(16, '0')}-000000-test`;
+      } else if (crowned === false) {
+        agent.compactionCrownedAt = null;
+        agent.compactionCrownedClock = null;
+      }
+
+      // Mirror the server: the compaction-bot set is a rolling top-3, fully
+      // independent of the crown list.
+      let bots = agents
+        .filter((candidate) => candidate.compactionCrownedClock)
+        .sort((a, b) => String(b.compactionCrownedClock).localeCompare(String(a.compactionCrownedClock)));
+      for (let overflow of bots.slice(3)) {
+        overflow.compactionCrownedAt = null;
+        overflow.compactionCrownedClock = null;
+      }
+
+      return agent;
+    },
+    // Synchronous snapshot, just like the real manager.
+    listCompactionBots() {
+      return agents
+        .filter((candidate) => candidate.compactionCrownedClock)
+        .sort((a, b) => String(b.compactionCrownedClock).localeCompare(String(a.compactionCrownedClock)))
+        .slice(0, 3);
+    },
+    async refreshCompactionBots() {
+      return this.listCompactionBots();
+    },
+    async getAgent(agentID) {
+      let agent = agents.find((candidate) => candidate.id === agentID);
+      if (agent)
+        return agent;
+
+      let error = new Error(`Unknown agent: ${agentID}`);
+      error.status = 404;
+      throw error;
+    },
+    async resolveAgent(reference) {
+      let lowered = String(reference || '').trim().toLowerCase();
+      let agent = agents.find((candidate) => (
+        candidate.id === reference
+        || candidate.name === reference
+        || candidate.name?.toLowerCase() === lowered
+      ));
+      if (agent)
+        return agent;
+
+      let error = new Error(`Agent not found: ${reference}`);
+      error.status = 404;
+      throw error;
+    },
+    // Real create/update so the wrapper's POST/PATCH is observable end to end.
+    // Validation mirrors the server: unknown provider/fields reject, and a
+    // provider's static validateCreateAgent hook runs when present.
+    async createAgent(input = {}) {
+      let provider = providers.find((candidate) => candidate.pluginID === input.pluginID);
+      if (!provider) {
+        let error = new Error(`Unknown agent provider: ${input.pluginID || ''}`);
+        error.status = 400;
+        throw error;
+      }
+
+      await validateAgentInput(provider, input, true);
+
+      let agent = {
+        id: `agent_${nextAgentNumber++}`,
+        name: input.name,
+        pluginID: input.pluginID,
+        enabled: input.enabled ?? true,
+        character: input.character || '',
+        config: { ...(input.config || {}) },
+        secrets: { ...(input.secrets || {}) },
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      };
+      agents.unshift(agent);
+      return agent;
+    },
+    async updateAgent(agentID, input = {}) {
+      let agent = agents.find((candidate) => candidate.id === agentID);
+      if (!agent) {
+        let error = new Error(`Unknown agent: ${agentID}`);
+        error.status = 404;
+        throw error;
+      }
+
+      let provider = providers.find((candidate) => candidate.pluginID === (input.pluginID || agent.pluginID));
+      await validateAgentInput(provider, { ...input, pluginID: input.pluginID || agent.pluginID }, false);
+      Object.assign(agent, {
+        name: input.name ?? agent.name,
+        config: input.config != null ? { ...agent.config, ...input.config } : agent.config,
+        secrets: input.secrets != null ? { ...agent.secrets, ...input.secrets } : agent.secrets,
+        updatedAt: Date.now(),
+      });
+      return agent;
+    },
+    async deleteAgent() {},
+  };
+}
+
+// Mirror AgentManager.normalizeInput's validation closely enough for UI tests:
+// reject unknown config/secret fields and enforce static `required` flags.
+async function validateAgentInput(provider, input, creating) {
+  let fields = provider?.configFields || [];
+  let configFields = new Set(fields.filter((field) => !field.secret).map((field) => field.name));
+  let secretFields = new Set(fields.filter((field) => field.secret).map((field) => field.name));
+  let config = input.config || {};
+  let secrets = input.secrets || {};
+
+  for (let key of Object.keys(config)) {
+    if (!configFields.has(key))
+      throw badRequest(`Unknown config field for ${input.pluginID}: ${key}`);
+  }
+
+  for (let key of Object.keys(secrets)) {
+    if (!secretFields.has(key))
+      throw badRequest(`Unknown secret field for ${input.pluginID}: ${key}`);
+  }
+
+  if (!creating)
+    return;
+
+  for (let field of fields) {
+    if (!field.required)
+      continue;
+
+    let source = field.secret ? secrets : config;
+    if (source[field.name] == null || source[field.name] === '')
+      throw badRequest(`${field.name} is required`);
+  }
+
+  if (typeof provider?.validateCreateAgent === 'function')
+    await provider.validateCreateAgent({ config, secrets, pluginID: input.pluginID });
+}
+
+function badRequest(message) {
+  let error = new Error(message);
+  error.status = 400;
+  return error;
+}
+
+function createTeamManagerStub(initialTeams = []) {
+  let teams = initialTeams.map((team, index) => normalizeTeam(team, index + 1));
+  let nextID = teams.length + 1;
+
+  return {
+    async listTeams({ limit = teams.length, offset = 0 } = {}) {
+      return teams.slice(offset, offset + limit);
+    },
+    async createTeam(input = {}) {
+      let team = normalizeTeam({
+        id: `team_${nextID++}`,
+        name: input.name,
+        members: input.members || [],
+      }, nextID);
+      teams.unshift(team);
+      return team;
+    },
+    async getTeam(teamID) {
+      let team = findTeam(teamID);
+      if (team)
+        return team;
+
+      throwTeamNotFound(teamID);
+    },
+    async resolveTeam(reference) {
+      let lowered = String(reference || '').trim().toLowerCase();
+      let team = teams.find((candidate) => (
+        candidate.id === reference
+        || candidate.name === reference
+        || candidate.name?.toLowerCase() === lowered
+      ));
+      if (team)
+        return team;
+
+      throwTeamNotFound(reference);
+    },
+    async updateTeam(teamID, input = {}) {
+      let index = teams.findIndex((candidate) => candidate.id === teamID);
+      if (index < 0)
+        throwTeamNotFound(teamID);
+
+      teams[index] = normalizeTeam({
+        ...teams[index],
+        ...input,
+        id: teamID,
+        members: input.members ?? teams[index].members,
+        updatedAt: Date.now(),
+      }, index + 1);
+      return teams[index];
+    },
+    async addMember(teamID, input = {}) {
+      let team = await this.getTeam(teamID);
+      let member = typeof input === 'string'
+        ? { type: 'agent', actorID: input, name: input }
+        : normalizeTeamMember(input);
+      let members = team.members.filter((candidate) => candidate.type !== member.type || candidate.actorID !== member.actorID);
+      members.push(member);
+      return await this.updateTeam(teamID, { members });
+    },
+    async removeMember(teamID, input = {}) {
+      let team = await this.getTeam(teamID);
+      let actorID = input.actorID || input.id || input.agentID || input.userID;
+      let type = input.type || '';
+      return await this.updateTeam(teamID, {
+        members: team.members.filter((member) => {
+          if (member.actorID !== actorID)
+            return true;
+
+          return type && member.type !== type;
+        }),
+      });
+    },
+    async deleteTeam(teamID) {
+      teams = teams.filter((team) => team.id !== teamID);
+    },
+  };
+
+  function findTeam(teamID) {
+    return teams.find((team) => team.id === teamID) || null;
+  }
+}
+
+function normalizeTeam(input = {}, fallbackIndex = 1) {
+  return {
+    id: input.id || `team_${fallbackIndex}`,
+    name: input.name || `Team ${fallbackIndex}`,
+    members: Array.isArray(input.members) ? input.members.map(normalizeTeamMember) : [],
+    createdAt: input.createdAt || Date.now(),
+    updatedAt: input.updatedAt || input.createdAt || Date.now(),
+  };
+}
+
+function normalizeTeamMember(input = {}) {
+  return {
+    type: input.type || 'agent',
+    actorID: input.actorID || input.id || input.agentID || input.userID,
+    name: input.name || input.username || input.fullName || input.actorID || input.id || input.agentID || input.userID,
+    ...(input.username ? { username: input.username } : {}),
+    ...(input.fullName ? { fullName: input.fullName } : {}),
+    ...(input.email ? { email: input.email } : {}),
+  };
+}
+
+function throwTeamNotFound(reference) {
+  let error = new Error(`Team not found: ${reference}`);
+  error.status = 404;
+  throw error;
+}
+
+async function listen(server) {
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      server.off('error', reject);
+      resolve();
+    });
+  });
+
+  let address = server.address();
+  if (!address || typeof address === 'string')
+    throw new Error('Unable to determine Stagehand UI server address');
+
+  return `http://127.0.0.1:${address.port}`;
+}
+
+// `server.close()` stops accepting new connections but waits for existing ones
+// to end. A browser holds keep-alive sockets open, so the callback never fired
+// and every spec's `finally { await fixture.close() }` blocked forever: the test
+// body finished, the teardown hung, and node:test reported the opaque
+// 'Promise resolution is still pending' / '(45005ms)' instead of the assertion
+// that actually failed. Dropping idle sockets first makes close() settle.
+async function closeServer(server) {
+  await new Promise((resolve, reject) => {
+    if (typeof server.closeAllConnections === 'function')
+      server.closeAllConnections();
+    else if (typeof server.closeIdleConnections === 'function')
+      server.closeIdleConnections();
+
+    server.close((error) => error ? reject(error) : resolve());
+
+    // Belt and braces: if a socket is still mid-request, close() stays pending.
+    // A test fixture must never outlive its test, so settle anyway and let a
+    // leaked handle surface as node:test's own diagnosis rather than a hang.
+    setTimeout(() => resolve(), 5000).unref?.();
+  });
+}
+
+async function readEnvFile(filePath) {
+  let text;
+  try {
+    text = await fs.readFile(filePath, 'utf8');
+  } catch (error) {
+    if (error.code === 'ENOENT')
+      return {};
+
+    throw error;
+  }
+
+  let output = {};
+  for (let line of text.split(/\r?\n/g)) {
+    line = line.trim();
+    if (!line || line.startsWith('#'))
+      continue;
+
+    let index = line.indexOf('=');
+    if (index < 1)
+      continue;
+
+    output[line.slice(0, index).trim()] = line.slice(index + 1).trim();
+  }
+
+  return output;
+}
+
+function parseAgentFile(entry) {
+  if (!entry)
+    return null;
+
+  let content = entry.content ?? entry;
+  if (typeof content !== 'string')
+    return content;
+
+  return JSON.parse(content);
+}
+
+function firstNonEmpty(...values) {
+  for (let value of values) {
+    if (typeof value === 'string' && value.trim() !== '')
+      return value.trim();
+  }
+
+  return '';
+}
