@@ -1,0 +1,425 @@
+'use strict';
+
+import { projectFrameMessages } from '../../shared/frame-manager/frame-manager.mjs';
+
+import {
+  normalizeDoneStatus,
+  normalizeStringArray,
+  resolveCoordinatorAgentID,
+  resolveService,
+  shouldCleanupResponseFrame,
+} from './agent-route/normalize.mjs';
+import {
+  filterRedundantRouteTargets,
+  resolveRouteTargets,
+  shouldRouteToAgents,
+} from './agent-route/targeting.mjs';
+import { totalTokensUsed } from './agent-route/usage.mjs';
+import { normalizeContinuation } from './agent-route/continuation.mjs';
+import { AgentRouteFramePluginBase } from './agent-route/agent-route-frame-plugin-base.mjs';
+import { runProviderWithRetry } from './provider-retry.mjs';
+import { framePriority } from '../../shared/frame-priority.mjs';
+
+export class AgentRouteFramePlugin extends AgentRouteFramePluginBase {
+  static pluginID = 'internal:agent-router';
+
+  async process(next, done) {
+    let frame = this.context.newFrame;
+    if (!shouldRouteToAgents(this.context, frame)) {
+      await next(this.context);
+      return;
+    }
+
+    let participantAgentIDs = normalizeStringArray(this.context.session?.participantAgentIDs);
+    if (participantAgentIDs.length === 0) {
+      await next(this.context);
+      return;
+    }
+
+    let coordinatorAgentID = resolveCoordinatorAgentID(this.context.session, participantAgentIDs);
+    if (!coordinatorAgentID) {
+      await next(this.context);
+      return;
+    }
+
+    let services = this.context.services || {};
+    let agentManager = resolveService(services, 'agentManager');
+    let pluginRegistry = resolveService(services, 'pluginRegistry');
+
+    if (!agentManager)
+      throw new Error('AgentRouteFramePlugin requires agentManager');
+
+    if (!pluginRegistry)
+      throw new Error('AgentRouteFramePlugin requires pluginRegistry');
+
+    let coordinated = frame?.coordinated === true;
+    let hasExplicitTarget = typeof frame?.targetAgentID === 'string' && frame.targetAgentID.trim() !== '';
+    // The coordinator is the sole initial target for ordinary frames. An
+    // explicit targetAgentID bypass (scheduled continuation, process wake) goes
+    // straight to that agent instead, in both the coordinated and uncoordinated
+    // cases. resolveRouteTargets already implements the bypass precedence.
+    let initialRouteTargets;
+    if (hasExplicitTarget || coordinated)
+      initialRouteTargets = resolveRouteTargets({ frame, participantAgentIDs, coordinatorAgentID });
+    else
+      initialRouteTargets = (coordinatorAgentID !== frame?.authorID && participantAgentIDs.includes(coordinatorAgentID))
+        ? [ coordinatorAgentID ]
+        : [];
+
+    let frameRouter = resolveService(services, 'frameRouter') || services?.frameRuntime?.frameRouter;
+    let sessionID = this.context.session?.id || frame?.sessionID || '';
+    let frameRuntime = resolveService(services, 'frameRuntime') || services?.frameRuntime;
+    let initialTargets = filterRedundantRouteTargets({
+      frame,
+      routeTargets: initialRouteTargets,
+      frameEngine: this.context.engine,
+    });
+    let suspended = frameRuntime?.isSessionSuspended?.(sessionID) === true;
+    let precomputedSuspensionWarnings = new Map();
+    // Consume the coordinator warning before auto-resuming it for a human turn.
+    // Resuming the last suspended agent clears the suspension, and with it the warning.
+    if (suspended && frame?.authorType === 'user' && frame?.coordinated !== true) {
+      let warning = frameRuntime?.consumeAgentSuspensionWarning?.(sessionID, coordinatorAgentID, {
+        isCoordinator: true,
+      });
+      if (warning?.message)
+        precomputedSuspensionWarnings.set(coordinatorAgentID, warning.message);
+    }
+
+    if (suspended)
+      initialTargets = await this.filterSuspendedTargets({
+        targets: initialTargets,
+        frame,
+        sessionID,
+        coordinatorAgentID,
+        frameRuntime,
+        agentManager,
+        autoResumeCoordinator: true,
+      });
+
+    if (initialTargets.length === 0) {
+      if (suspended)
+        done();
+      else
+        await next(this.context);
+      return;
+    }
+
+    let dispatch = async () => {
+      for (let agentID of initialTargets) {
+        let consumedWarning = frameRuntime?.consumeAgentSuspensionWarning?.(sessionID, agentID, {
+          isCoordinator: agentID === coordinatorAgentID,
+        })?.message || null;
+        let suspensionWarning = precomputedSuspensionWarnings.get(agentID) || consumedWarning;
+        await this.routeAgent({
+          agentID,
+          coordinatorAgentID,
+          agentManager,
+          pluginRegistry,
+          services,
+          frame,
+          suspensionWarning,
+        });
+      }
+
+      // The coordinator has now had its turn and may have added or removed
+      // recipients via the route tool. If it routed, its re-enqueued
+      // `coordinated` pass dispatches recipients; otherwise this pass does.
+      // Recipients are read here (not before the coordinator ran), so the
+      // coordinator's `remove` is authoritative.
+      if (coordinated || hasExplicitTarget)
+        return;
+
+      let currentFrame = this.context.engine.get(frame?.id) || frame;
+      if (currentFrame?.coordinated === true)
+        return;
+
+      let recipientTargets = resolveRouteTargets({ frame: currentFrame, participantAgentIDs, coordinatorAgentID })
+        .filter((agentID) => agentID !== coordinatorAgentID);
+      if (frameRuntime?.isSessionSuspended?.(sessionID) === true)
+        recipientTargets = await this.filterSuspendedTargets({
+          targets: recipientTargets,
+          frame: currentFrame,
+          sessionID,
+          coordinatorAgentID,
+          frameRuntime,
+          agentManager,
+          autoResumeCoordinator: false,
+        });
+
+      for (let agentID of recipientTargets) {
+        let suspensionWarning = frameRuntime?.consumeAgentSuspensionWarning?.(sessionID, agentID, {
+          isCoordinator: agentID === coordinatorAgentID,
+        })?.message || null;
+        await this.routeAgent({
+          agentID,
+          coordinatorAgentID,
+          agentManager,
+          pluginRegistry,
+          services,
+          frame: currentFrame,
+          suspensionWarning,
+        });
+      }
+    };
+
+    // Pin the session runtime across the whole serial run. Without this, an
+    // unrelated session load could evict the runtime mid-run, detaching the
+    // engine captured in `this.context` and dropping every later commit.
+    frameRuntime?.pinSession?.(sessionID);
+    let runPinned = async () => {
+      try {
+        await dispatch();
+      } finally {
+        frameRuntime?.unpinSession?.(sessionID);
+      }
+    };
+
+    if (typeof frameRouter?.runSerial === 'function')
+      frameRouter.runSerial(sessionID, runPinned, { priority: framePriority(frame) });
+    else if (typeof frameRouter?.runBackground === 'function')
+      frameRouter.runBackground(runPinned);
+    else
+      await runPinned();
+
+    done();
+  }
+
+  async filterSuspendedTargets({ targets = [], frame, sessionID, coordinatorAgentID, frameRuntime, agentManager = null, autoResumeCoordinator = false }) {
+    // A coordinated user frame is already the coordinator's routed pass; it must
+    // not be mistaken for a fresh human turn that only wakes the coordinator.
+    let human = frame?.authorType === 'user' && frame?.coordinated !== true;
+    if (human) {
+      if (autoResumeCoordinator && coordinatorAgentID) {
+        if (typeof frameRuntime?.recordAgentResumes === 'function') {
+          await frameRuntime.recordAgentResumes(sessionID, [ coordinatorAgentID ], {
+            reason: 'human-message',
+            agentManager,
+          });
+        } else {
+          frameRuntime?.resumeAgent?.(sessionID, coordinatorAgentID);
+        }
+        // A real user turn always wakes the coordinator, even when the user
+        // explicitly targeted a worker. The coordinator explains the suspension
+        // and decides whether to resume that worker.
+        return [ coordinatorAgentID ];
+      }
+      return targets.includes(coordinatorAgentID) ? [ coordinatorAgentID ] : [];
+    }
+
+    // Coordinator-authored routed work may reach agents that the coordinator has
+    // explicitly resumed. Scheduled/plugin/external messages never wake a
+    // suspended agent, and never wake the coordinator while suspension is active.
+    if (frame?.coordinated !== true)
+      return [];
+
+    return targets.filter((agentID) => (
+      agentID !== coordinatorAgentID
+      && !frameRuntime?.isAgentSuspended?.(sessionID, agentID)
+    ));
+  }
+
+  // True when the pre-created response placeholder is still an unfinalized
+  // hidden `streaming`/`pending` AgentMessage. A visible/complete frame, or a
+  // deleted/cleanup-finalized placeholder, is not dangling.
+  hasDanglingResponsePlaceholder(responseFrameID) {
+    if (!responseFrameID)
+      return false;
+
+    let responseFrame = this.context.engine.get(responseFrameID);
+    if (!responseFrame || responseFrame.hidden !== true || responseFrame.deleted === true)
+      return false;
+
+    return responseFrame.content?.status === 'streaming'
+      || responseFrame.content?.status === 'pending';
+  }
+
+  async routeAgent({ agentID, coordinatorAgentID, agentManager, pluginRegistry, services, frame, suspensionWarning = null }) {
+    let agent;
+    let responseFrameID = null;
+    let doneStatus = '';
+    let continuation = null;
+    let sessionID = this.context.session?.id || frame.sessionID || '';
+    let frameRuntime = resolveService(services, 'frameRuntime') || services?.frameRuntime;
+    try {
+      agent = await agentManager.getAgent(agentID, { includeSecrets: true });
+      if (!agent?.id)
+        throw new Error(`Unknown agent: ${agentID}`);
+
+      if (agent.enabled === false)
+        throw new Error(`Agent is disabled: ${agentID}`);
+
+      let ProviderClass = pluginRegistry.getAgentProvider(agent.pluginID);
+      if (!ProviderClass)
+        throw new Error(`Unknown agent provider: ${agent.pluginID}`);
+
+      frameRuntime?.markAgentRunStart?.(sessionID, agentID, frame.order);
+
+      let participantAgents = await this.loadParticipantAgents({
+        participantAgentIDs: this.context.session?.participantAgentIDs,
+        agentManager,
+        currentAgent: agent,
+      });
+      let sessionFrames = typeof this.context.engine.toArray === 'function'
+        ? projectFrameMessages(this.context.engine.toArray())
+        : [];
+      let compactionService = resolveService(services, 'compactionService');
+      let contextMemory = null;
+      if (typeof compactionService?.prepareAgentContext === 'function') {
+        contextMemory = await compactionService.prepareAgentContext({
+          session: this.context.session,
+          frameEngine: this.context.engine,
+          triggerFrame: frame,
+          agent,
+          participantAgents,
+          services,
+          routerContext: this.context,
+          coordinatorAgentID,
+        });
+        if (Array.isArray(contextMemory?.frames))
+          sessionFrames = contextMemory.frames;
+      }
+
+      responseFrameID = this.context.engine.idGenerator();
+      let responseFrame = await this.createResponseFrame({ agent, frame, responseFrameID, services });
+      let tokenUsage = resolveService(services, 'tokenUsage');
+      let tokenUsageSnapshot = typeof tokenUsage?.snapshot === 'function' ? tokenUsage.snapshot() : {};
+      let todoState = await this.loadAgentTodoState({ agent, services });
+      let questionsState = await this.loadAgentQuestionsState({ agent, services });
+      let cwdState = await this.loadAgentCwdState({ agent, services, session: this.context.session });
+      let providerServices = this.providerServices({ services, agent, frame });
+      let createProvider = () => new ProviderClass({
+        ...this.context,
+        agent,
+        services: providerServices,
+      });
+      let runParams = {
+        frame,
+        userFrame: frame,
+        session: this.context.session,
+        participantAgents,
+        agent,
+        config: agent.config || {},
+        secrets: agent.secrets || {},
+        frames: sessionFrames,
+        sessionFrames,
+        contextMemory,
+        tokenUsage: tokenUsageSnapshot,
+        todoState,
+        questionsState,
+        cwdState,
+        totalTokensUsed: typeof tokenUsage?.totalTokensUsed === 'function'
+          ? tokenUsage.totalTokensUsed()
+          : totalTokensUsed(tokenUsageSnapshot),
+        services: providerServices,
+        responseFrameID,
+        responseFrame,
+        coordinatorAgentID,
+        isCoordinator: agent.id === coordinatorAgentID,
+        suspensionWarning,
+      };
+
+      if (frameRuntime?.hasAgentCancellation?.(sessionID, agentID)) {
+        this.cleanupResponseFrame({ responseFrameID, responseFrame, agent, status: 'cancelled' });
+        await services?.frameRuntime?.frameStore?.flush?.();
+        return { status: 'cancelled' };
+      }
+
+      if (frameRuntime?.hasAgentSteering?.(sessionID, agentID)) {
+        this.cleanupResponseFrame({ responseFrameID, responseFrame, agent, status: 'steered' });
+        await services?.frameRuntime?.frameStore?.flush?.();
+        return { status: 'steered' };
+      }
+
+      for await (let output of runProviderWithRetry({
+        createProvider,
+        runParams,
+        retryDelaysMs: providerServices?.providerRetryDelaysMs,
+        onRetry({ attempt, maxAttempts, delayMs, error }) {
+          console.warn(`[kikx] provider ${agent.pluginID} retry ${attempt}/${maxAttempts} in ${delayMs}ms: ${error.message}`);
+        },
+      })) {
+        if (frameRuntime?.hasAgentCancellation?.(sessionID, agentID)) {
+          this.cleanupResponseFrame({ responseFrameID, responseFrame, agent, status: 'cancelled' });
+          await services?.frameRuntime?.frameStore?.flush?.();
+          return { status: 'cancelled' };
+        }
+
+        if (frameRuntime?.hasAgentSteering?.(sessionID, agentID)) {
+          this.cleanupResponseFrame({ responseFrameID, responseFrame, agent, status: 'steered' });
+          await services?.frameRuntime?.frameStore?.flush?.();
+          return { status: 'steered' };
+        }
+
+        // The agent suppressed its own visible frame (avoidable-deferral guard):
+        // finalize the placeholder invisible+complete so it neither renders nor
+        // dangles, and let any scheduled continuation deliver the real answer.
+        if (output?.type === 'SuppressFinalFrame') {
+          this.cleanupResponseFrame({ responseFrameID, responseFrame, agent, status: 'suppressed' });
+          continue;
+        }
+
+        if (output?.type === 'Done') {
+          let status = normalizeDoneStatus(output.content?.status);
+          doneStatus = status || doneStatus;
+          continuation = normalizeContinuation(output.content?.continuation) || continuation;
+          if (shouldCleanupResponseFrame(status))
+            this.cleanupResponseFrame({ responseFrameID, responseFrame, agent, status });
+
+          await this.recordProviderUsage({
+            output,
+            ProviderClass,
+            agent,
+            frame,
+            responseFrameID,
+            services,
+          });
+
+          break;
+        }
+
+        this.mergeProviderFrame(output, { agent, frame, responseFrameID });
+      }
+
+      if (continuation && responseFrameID)
+        await this.scheduleAgentContinuation({ agent, frame, responseFrameID, continuation, services });
+
+      // A turn that ends without a visible response (and without a silent
+      // status that cleaned the placeholder) would otherwise leave the
+      // pre-created hidden `streaming` frame dangling. Finalize it as a visible
+      // error so the placeholder never survives the turn.
+      if (this.hasDanglingResponsePlaceholder(responseFrameID)) {
+        this.appendAgentError({
+          agent: agent || { id: agentID, name: agentID },
+          frame,
+          error: new Error('Agent provider finished without producing a response'),
+          responseFrameID,
+        });
+        await services?.frameRuntime?.frameStore?.flush?.();
+        doneStatus = doneStatus || 'error';
+      }
+
+      return { status: doneStatus };
+    } catch (error) {
+      this.appendAgentError({
+        agent: agent || { id: agentID, name: agentID },
+        frame,
+        error,
+        responseFrameID,
+      });
+      await services?.frameRuntime?.frameStore?.flush?.();
+
+      return { status: 'error' };
+    } finally {
+      frameRuntime?.markAgentRunEnd?.(sessionID, agentID);
+    }
+  }
+}
+
+export function registerAgentRouting(frameRouter) {
+  if (!frameRouter?.registerSelector)
+    throw new TypeError('registerAgentRouting() requires a FrameRouter');
+
+  frameRouter.registerSelector('Type:UserMessage', AgentRouteFramePlugin, AgentRouteFramePlugin.pluginID);
+  frameRouter.registerSelector('Type:AgentMessage', AgentRouteFramePlugin, AgentRouteFramePlugin.pluginID);
+}
