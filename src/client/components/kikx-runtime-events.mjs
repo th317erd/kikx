@@ -1,0 +1,548 @@
+'use strict';
+
+import { forgetDeletedSession, isCollapsed, recordDeletedSession, setTokenUsage, upsertFrames, upsertSession } from '../state/kikx-state.mjs';
+import { applyThinkingFrame } from '../state/thinking-state.mjs';
+import { applyQuestionEvent, applyQuestionsFetch } from '../state/questions-state.mjs';
+import { clearAnswerDraft } from '../state/question-drafts.mjs';
+import { isDeletedSession } from '../state/session-state-utils.mjs';
+import { guardClientOperation, reportClientError } from '../lib/error-boundary.mjs';
+import { scheduleAnimationFrame, parseRuntimeEventResult } from './kikx-app-helpers.mjs';
+import { addFrameToBatch, addTouchedFrameIDs, renderedFrameIDsFor } from './frame-runtime-batch.mjs';
+import { syncThinkingRack } from './kikx-frame-scroll.mjs';
+import { refreshSubSessionCards } from './kikx-sub-session-frame.mjs';
+import { pruneMissingSessionsFromStack } from './kikx-navigation.mjs';
+import { CONNECTED_STATUS, setConnectionStatus } from './runtime-events-connection.mjs';
+import { frameMatchesWindowFilters } from '../../shared/frame-window-filters.mjs';
+
+export {
+  CONNECTED_STATUS,
+  DISCONNECTED_STATUS,
+  RECONNECTING_STATUS,
+  checkRuntimeEventsConnection,
+  connectRuntimeEvents,
+  disconnectRuntimeEvents,
+  isRuntimeEventsOpen,
+  noteRuntimeEvent,
+  onRuntimeEventsError,
+  onRuntimeEventsOpen,
+} from './runtime-events-connection.mjs';
+
+// Runtime events that are informational only: they carry no frame data the
+// client has not ALREADY received via frame.added / frame.updated (the server
+// emits per-frame events AND a `commit` event for every commit). These must
+// never trigger a full application re-render -- a whole-app rebuild per commit
+// is what wedged the main thread while an agent streamed many small commits.
+const INFORMATIONAL_RUNTIME_EVENTS = new Set([
+  'commit',
+  'compaction.started',
+  'compaction.completed',
+  'compaction.failed',
+  'frame.scheduled.fired',
+]);
+
+// W8: hard bound on queued frame runtime events. Coalescing keeps repeated
+// updates for one frame from consuming slots at all, so the cap only bites when
+// a session streams many DISTINCT frames faster than the drain can run (a hidden
+// or frozen tab). On overflow the oldest payloads are dropped and their sessions
+// are marked for a full re-fetch so nothing is silently lost.
+export const MAX_PENDING_FRAME_RUNTIME_EVENTS = 500;
+
+export function onRuntimeEvent(app, event) {
+  guardClientOperation('kikx-runtime-events.dispatch', () => {
+    dispatchRuntimeEvent(app, event);
+  }, { eventType: event?.type });
+}
+
+function dispatchRuntimeEvent(app, event) {
+  let parsed = parseRuntimeEventResult(event);
+  if (!parsed.ok) {
+    // A malformed payload used to return here without a trace, so a systematic
+    // serialization fault (a bad proxy, an encoder regression) would drop every
+    // event silently. Report it through the same boundary as other failures.
+    // The message is deliberately constant so the boundary's label+message
+    // repeat throttle bounds the ring and the console; the event type, the
+    // parse error, and a bounded payload excerpt carry the diagnostic context.
+    reportClientError('kikx-runtime-events.parse', new Error('Malformed runtime event payload'), {
+      eventType: safeEventType(event),
+      dataPreview: parsed.preview,
+      parseError: parsed.error?.message || String(parsed.error || ''),
+    });
+    return;
+  }
+
+  let data = parsed.data;
+
+  if (data.type === 'connected' || data.type === 'open') {
+    setConnectionStatus(app, CONNECTED_STATUS, 'ready');
+    return;
+  }
+
+  // Keepalive from the server (see runtime-events-connection.mjs); liveness was
+  // already recorded by the dispatcher. Nothing in the UI depends on it.
+  if (data.type === 'heartbeat')
+    return;
+
+  if (data.type === 'tokens.updated') {
+    setTokenUsage(data.tokenUsage || {}, data.totalTokensUsed, app._state);
+    return;
+  }
+
+  if (data.type === 'session.saved' && data.session?.id) {
+    let wasListed = (app._state.sessionIDs || []).includes(data.session.id);
+    upsertSession(data.session, app._state);
+    // A soft delete performed in another tab arrives as session.saved with a
+    // deletedAt stamp. upsertSession removes the id; the navigation stack (and
+    // the address bar) still point at it, so prune before rendering or this tab
+    // would show a thread for a card that no longer exists.
+    if (isDeletedSession(data.session)) {
+      // Keep the "show deleted" bucket current so the eye reveals the card.
+      recordDeletedSession(data.session, app._state);
+      if (wasListed)
+        pruneMissingSessionsFromStack(app);
+    } else {
+      // A live save proves the session is not deleted (e.g. a restore in another
+      // tab); drop any stale deleted-bucket entry.
+      forgetDeletedSession(data.session.id, app._state);
+    }
+
+    guardClientOperation('kikx-runtime-events.subSessionSession', () => {
+      refreshSubSessionCards(app, app._state, data.session.id);
+    }, { sessionID: data.session.id });
+
+    if (!app._syncSessionShell())
+      app._requestRender();
+    return;
+  }
+
+  if ((data.type === 'frame.added' || data.type === 'frame.updated' || data.type === 'frame.phantom') && data.sessionID && data.frame?.id) {
+    queueFrameRuntimeEvent(app, data);
+    return;
+  }
+
+  // Ask-user questions (plan §6.7). These arrive live when the event stream was
+  // already connected; the Inbox still fetches on connect because the server
+  // keeps no replay buffer (plan §6.6). Routing them through the questions model
+  // keeps the badge and the list consistent with one another.
+  if (data.type === 'question.asked' || data.type === 'question.answered' || data.type === 'question.updated') {
+    applyRuntimeQuestionEvent(app, data);
+    return;
+  }
+
+  // Informational events (see INFORMATIONAL_RUNTIME_EVENTS) reconcile on the next
+  // animation frame instead of rebuilding the app. They are coalesced so a burst
+  // of commits during streaming produces at most one cheap task per frame.
+  if (INFORMATIONAL_RUNTIME_EVENTS.has(data.type)) {
+    scheduleRuntimeReconcile(app, data.sessionID);
+    return;
+  }
+
+  // Unknown event types are intentionally ignored. Re-rendering the whole app for
+  // an event we do not understand is never correct, and it is exactly the kind of
+  // blanket rebuild that can freeze the UI.
+}
+
+// Reading `event.type` can itself throw on a poisoned payload; the diagnostic
+// context must never turn a contained failure into an uncontained one.
+function safeEventType(event) {
+  try {
+    return event?.type ?? null;
+  } catch {
+    return '<unreadable>';
+  }
+}
+
+export function scheduleRuntimeReconcile(app, sessionID = '') {
+  // A commit for a session that is not on screen changes nothing in the current
+  // view, so skip it entirely.
+  if (sessionID && sessionID !== app._state.selectedSessionID)
+    return;
+
+  if (app._runtimeReconcileScheduled)
+    return;
+
+  app._runtimeReconcileScheduled = true;
+  scheduleAnimationFrame(() => {
+    app._runtimeReconcileScheduled = false;
+    guardClientOperation('kikx-runtime-events.reconcile', () => {
+      if (!app.isConnected)
+        return;
+
+      // No scroll takeover here. Pinned mode owns the latest-message anchor;
+      // unlocked mode belongs to the user until the 3s bottom-rest re-pin.
+    });
+  });
+}
+
+export function incomingFrameMatchesWindow(frame, sessionID, state = {}) {
+  // The header query and popup filters describe the selected thread. Events for
+  // other sessions must still update their previews/cards, so do not apply the
+  // selected thread's narrowing to them.
+  if (!sessionID || sessionID !== state?.selectedSessionID)
+    return true;
+
+  return frameMatchesWindowFilters(frame, state?.frameFilters, state?.sessionSearch || '');
+}
+
+function frameRuntimeEventKey(data) {
+  let sessionID = typeof data?.sessionID === 'string' ? data.sessionID : '';
+  if (!sessionID)
+    return '';
+
+  let frameID = '';
+  try {
+    frameID = data?.frame?.id ?? '';
+  } catch {
+    return '';
+  }
+
+  // Include the type: BeginTyping and EndTyping intentionally share the same
+  // frame id (`<response>:typing`). Keying only by id would let a same-batch
+  // EndTyping overwrite BeginTyping and reverse their order, leaving a brain
+  // alive after the turn ends.
+  let frameType = typeof data?.frame?.type === 'string' ? data.frame.type : '';
+  return typeof frameID === 'string' && frameID ? `${sessionID}::${frameType}::${frameID}` : '';
+}
+
+function rebuildFrameRuntimeEventKeys(app, queue) {
+  let keys = new Map();
+  for (let index = 0; index < queue.length; index += 1) {
+    let key = frameRuntimeEventKey(queue[index]);
+    if (key)
+      keys.set(key, index);
+  }
+
+  app._pendingFrameRuntimeEventKeys = keys;
+  return keys;
+}
+
+function ensureFrameRuntimeEventKeys(app, queue) {
+  let keys = app._pendingFrameRuntimeEventKeys;
+  if (!(keys instanceof Map) || keys.size !== queue.length)
+    return rebuildFrameRuntimeEventKeys(app, queue);
+
+  return keys;
+}
+
+function scheduleFrameRuntimeFlush(app) {
+  if (app._frameRuntimeFlushScheduled)
+    return;
+
+  app._frameRuntimeFlushScheduled = true;
+  scheduleAnimationFrame(app._flushFrameRuntimeEvents);
+}
+
+function markSessionForRefresh(app, sessionID) {
+  if (!sessionID)
+    return;
+
+  if (!(app._frameRuntimeRefreshSessionIDs instanceof Set))
+    app._frameRuntimeRefreshSessionIDs = new Set();
+
+  app._frameRuntimeRefreshSessionIDs.add(sessionID);
+}
+
+function evictFrameRuntimeOverflow(app, queue) {
+  let overflow = queue.length - MAX_PENDING_FRAME_RUNTIME_EVENTS;
+  if (overflow <= 0)
+    return;
+
+  let dropped = queue.splice(0, overflow);
+  for (let data of dropped) {
+    let sessionID = typeof data?.sessionID === 'string' ? data.sessionID : '';
+    markSessionForRefresh(app, sessionID);
+  }
+
+  rebuildFrameRuntimeEventKeys(app, queue);
+}
+
+export function queueFrameRuntimeEvent(app, data) {
+  let queue = Array.isArray(app._pendingFrameRuntimeEvents)
+    ? app._pendingFrameRuntimeEvents
+    : (app._pendingFrameRuntimeEvents = []);
+
+  let key = frameRuntimeEventKey(data);
+  if (key) {
+    let keys = ensureFrameRuntimeEventKeys(app, queue);
+    let index = keys.get(key);
+    if (typeof index === 'number' && index < queue.length && frameRuntimeEventKey(queue[index]) === key) {
+      // Same session+frame: the newest payload supersedes the queued one, so a
+      // streaming frame occupies one slot instead of one per commit.
+      queue[index] = data;
+      scheduleFrameRuntimeFlush(app);
+      return;
+    }
+
+    keys.set(key, queue.length);
+  }
+
+  queue.push(data);
+  if (queue.length > MAX_PENDING_FRAME_RUNTIME_EVENTS)
+    evictFrameRuntimeOverflow(app, queue);
+
+  scheduleFrameRuntimeFlush(app);
+}
+
+function drainFrameRuntimeRefresh(app) {
+  let refresh = app._frameRuntimeRefreshSessionIDs;
+  if (!(refresh instanceof Set) || refresh.size === 0)
+    return;
+
+  app._frameRuntimeRefreshSessionIDs = new Set();
+  let refreshedSessionIDs = [];
+  for (let sessionID of refresh) {
+    guardClientOperation('kikx-runtime-events.refreshDroppedSession', () => {
+      app._loadFrames?.(sessionID, { merge: true });
+    }, { sessionID });
+    refreshedSessionIDs.push(sessionID);
+  }
+
+  // The dropped window also invalidates the session card preview, and
+  // syncFrameThread() early-returns for non-selected sessions, so refresh the
+  // grid previews here explicitly. Only the collapsed grid shows cards.
+  if (refreshedSessionIDs.length > 0 && isCollapsed(app._state)) {
+    guardClientOperation('kikx-runtime-events.refreshDroppedSessionPreviews', () => {
+      app._schedulePreviewRefresh?.(refreshedSessionIDs);
+    }, { sessionCount: refreshedSessionIDs.length });
+  }
+}
+
+export function flushFrameRuntimeEvents(app) {
+  app._frameRuntimeFlushScheduled = false;
+  if (app.isConnected === false)
+    return;
+
+  // Typing is the one interaction that must never wait behind a frame update.
+  // Keep the queue intact and flush once the composer has been idle briefly.
+  let typingUntil = Number(app._composerTypingUntil) || 0;
+  if (typingUntil > Date.now()) {
+    if (!app._frameRuntimeTypingTimer) {
+      app._frameRuntimeTypingTimer = setTimeout(() => {
+        app._frameRuntimeTypingTimer = null;
+        flushFrameRuntimeEvents(app);
+      }, Math.max(0, typingUntil - Date.now()) + 16);
+    }
+    return;
+  }
+  if (app._frameRuntimeTypingTimer) {
+    clearTimeout(app._frameRuntimeTypingTimer);
+    app._frameRuntimeTypingTimer = null;
+  }
+
+  try {
+    guardClientOperation('kikx-runtime-events.flush', () => {
+      processFrameRuntimeEvents(app);
+    });
+    drainFrameRuntimeRefresh(app);
+  } finally {
+    if (app._pendingFrameRuntimeEvents?.length > 0 && !app._frameRuntimeFlushScheduled)
+      scheduleFrameRuntimeFlush(app);
+  }
+}
+
+// W8: when the tab comes back to the foreground, flush whatever is still queued
+// instead of waiting for the (previously paused) rAF. The connection module
+// already re-checks the SSE stream on visibilitychange; this only drains the
+// data queue and leaves that behavior alone.
+export function installFrameRuntimeVisibilityDrain(app, target = globalThis.document) {
+  if (!target || typeof target.addEventListener !== 'function')
+    return false;
+
+  uninstallFrameRuntimeVisibilityDrain(app);
+
+  app._frameRuntimeVisibilityTarget = target;
+  app._frameRuntimeVisibilityHandler = () => {
+    app._onRuntimeVisibilityChange?.(target.visibilityState || 'visible');
+    if (target.visibilityState && target.visibilityState !== 'visible')
+      return;
+
+    guardClientOperation('kikx-runtime-events.visibilityDrain', () => {
+      flushFrameRuntimeEvents(app);
+    });
+  };
+  target.addEventListener('visibilitychange', app._frameRuntimeVisibilityHandler);
+  return true;
+}
+
+export function uninstallFrameRuntimeVisibilityDrain(app) {
+  let target = app._frameRuntimeVisibilityTarget;
+  let handler = app._frameRuntimeVisibilityHandler;
+  app._frameRuntimeVisibilityTarget = null;
+  app._frameRuntimeVisibilityHandler = null;
+
+  if (target && handler && typeof target.removeEventListener === 'function')
+    target.removeEventListener('visibilitychange', handler);
+}
+
+function processFrameRuntimeEvents(app) {
+  let events = app._pendingFrameRuntimeEvents.splice(0);
+  app._pendingFrameRuntimeEventKeys = new Map();
+  if (events.length === 0)
+    return;
+
+  let framesBySessionID = new Map();
+  let touchedFrameIDsBySessionID = new Map();
+  // Sessions whose thinking buffer changed on a frame that never entered the
+  // visible thread. Thinking frames are deliberately excluded from the thread --
+  // the rack renders them instead -- so the visible-window guard below returns
+  // for exactly the frames the rack exists to show. Tracking them separately is
+  // what keeps the rack in step; without it the buffer advanced while the rack
+  // kept showing the old state.
+  let thinkingSessions = new Set();
+  for (let data of events) {
+    // Guard each entry: a poison payload (e.g. a throwing frame getter) must not
+    // abort the whole spliced batch and leave the queue silently empty. The bad
+    // entry is reported and skipped; the rest of the batch still builds. Meta is
+    // built lazily inside the boundary -- touching `data.frame` out here would
+    // re-introduce the very throw we are containing.
+    let frameID = null;
+    try {
+      frameID = data.frame?.id ?? null;
+    } catch {
+      frameID = null;
+    }
+
+    guardClientOperation('kikx-runtime-events.batchEntry', () => {
+      // Thinking is driven by the raw event stream, not by the visible filter
+      // set: an agent must still look busy even when its output does not match
+      // the current query.
+      if (applyThinkingFrame(app._thinking, data.frame, data.sessionID) && data.sessionID)
+        thinkingSessions.add(data.sessionID);
+
+      // A live frame enters the selected thread only if it matches the same
+      // shared predicate the server used for the window. Otherwise a query
+      // would be silently bypassed the moment the next message arrived.
+      if (!incomingFrameMatchesWindow(data.frame, data.sessionID, app._state))
+        return;
+
+      addFrameToBatch(framesBySessionID, data.sessionID, data.frame);
+      addTouchedFrameIDs(touchedFrameIDsBySessionID, data.sessionID, renderedFrameIDsFor(data.frame));
+    }, { sessionID: data.sessionID, frameID });
+  }
+
+  // Repaint the rack for every session whose thinking buffer changed, including
+  // batches whose frames never reached the thread. Deliberately independent of the
+  // visible thread sync below: they answer different questions.
+  for (let sessionID of thinkingSessions) {
+    guardClientOperation('kikx-runtime-events.thinkingRack', () => {
+      syncThinkingRack(app);
+    }, { sessionID });
+  }
+
+  // Each step is its own boundary: a bad session state or a throwing thread sync
+  // must not skip the preview refresh for the other sessions in the same batch.
+  guardClientOperation('kikx-runtime-events.upsertFrames', () => {
+    upsertFrames(framesBySessionID, app._state);
+  }, { sessionCount: framesBySessionID.size });
+
+  // Embedded child-session cards in the parent transcript are not part of the
+  // session grid. Feed them the same live child frames so their count, activity
+  // time, and mini preview update while the child session is running.
+  for (let sessionID of framesBySessionID.keys()) {
+    guardClientOperation('kikx-runtime-events.subSessionCards', () => {
+      refreshSubSessionCards(app, app._state, sessionID);
+    }, { sessionID });
+  }
+
+  let selectedSessionID = app._state.selectedSessionID;
+  let touchedFrameIDs = touchedFrameIDsBySessionID.get(selectedSessionID);
+  if (touchedFrameIDs) {
+    guardClientOperation('kikx-runtime-events.syncThread', () => {
+      app._syncFrameThread(selectedSessionID, { touchedFrameIDs });
+    }, { sessionID: selectedSessionID });
+  }
+
+  let affectedSessionIDs = [ ...framesBySessionID.keys() ].filter((sessionID) => sessionID !== selectedSessionID);
+  if (affectedSessionIDs.length > 0 && isCollapsed(app._state)) {
+    guardClientOperation('kikx-runtime-events.previewRefresh', () => {
+      app._schedulePreviewRefresh(affectedSessionIDs);
+    }, { sessionCount: affectedSessionIDs.length });
+  }
+}
+
+// --- Ask-user questions ---------------------------------------------------
+
+// Applied to the client model, then rendered. `question.answered`/`updated` for
+// a question this tab never fetched are harmless: the model upserts by id.
+function applyRuntimeQuestionEvent(app, data) {
+  let state = app._state;
+  if (!state?.questionsState)
+    return;
+
+  applyQuestionEvent(state.questionsState, { type: data.type, payload: data });
+
+  // A terminal event is the only authoritative signal that a draft is dead.
+  // A scoped/truncated fetch is not: a question outside the current Inbox
+  // scope, or one the server could not enumerate during a restart, must never
+  // erase text the user is still typing.
+  let updates = Array.isArray(data.questions) ? data.questions : data.question ? [ data.question ] : [];
+  for (let update of updates) {
+    if (update?.id && [ 'answered', 'dismissed', 'undeliverable' ].includes(update.status))
+      clearAnswerDraft(app._answerDrafts, update.id);
+  }
+
+  if (!app._syncQuestionShell())
+    app._requestRender();
+}
+
+/**
+ * Fetch the open set and reconcile (plan §6.6).
+ *
+ * Required on load/connect: `RUNTIME_EVENT_TYPES` has no replay buffer, so any
+ * question asked while the tab was disconnected would otherwise be invisible
+ * until the next page load. The default page is authoritative only when the
+ * response is not truncated; otherwise a paginated fetch must not drop rows it
+ * did not see, or questions would vanish once more than one page is open.
+ */
+export function fetchQuestions(app, options = {}) {
+  let state = app._state;
+  if (!state?.questionsState)
+    return Promise.resolve();
+
+  let rootSessionID = state.selectedSessionID || '';
+  let key = rootSessionID || '*';
+  if (app._questionsFetch?.key === key)
+    return app._questionsFetch.promise;
+
+  let token = Symbol('questions-fetch');
+  let promise = fetchQuestionsNow(app, { ...options, rootSessionID, token });
+  app._questionsFetch = { key, token, promise };
+  return promise.finally(() => {
+    if (app._questionsFetch?.token === token)
+      app._questionsFetch = null;
+  });
+}
+
+async function fetchQuestionsNow(app, options = {}) {
+  let state = app._state;
+  let rootSessionID = options.rootSessionID || '';
+  let limit = options.limit || 50;
+  state.questionsState.loading = true;
+
+  try {
+    let params = new URLSearchParams({
+      limit: String(limit),
+      includeSettling: '1',
+      settleWindowSeconds: '60',
+    });
+    if (rootSessionID)
+      params.set('rootSessionID', rootSessionID);
+    let result = await app._getJSON(`/api/v1/questions?${params}`);
+    if (app._questionsFetch?.token !== options.token)
+      return;
+
+    let payload = result?.data || result || {};
+    let questions = Array.isArray(payload.questions) ? payload.questions : [];
+    let complete = questions.length < limit;
+    applyQuestionsFetch(state.questionsState, payload, { complete });
+  } catch (error) {
+    if (app._questionsFetch?.token !== options.token)
+      return;
+    state.questionsState.error = error?.message || String(error);
+  } finally {
+    if (app._questionsFetch?.token === options.token)
+      state.questionsState.loading = false;
+  }
+
+  if (!app._syncQuestionShell())
+    app._requestRender();
+}

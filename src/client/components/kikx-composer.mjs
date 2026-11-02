@@ -1,0 +1,216 @@
+'use strict';
+
+import { upsertFrame, upsertSession } from '../state/kikx-state.mjs';
+import { shouldSubmitComposerKey } from './composer-keyboard.mjs';
+import { handleEmojiPickerKeydown, updateEmojiPickerFromComposer } from './composer-emoji.mjs';
+import { ensureAutoScrollAfterSend } from './kikx-frame-scroll-lock.mjs';
+import {
+  cancelComposerDraftSave,
+  clearComposerDraftWithServer,
+  getComposerDraftController,
+  markComposerDraftSent,
+  replaceComposerText,
+  syncComposerDraft,
+} from './composer-drafts.mjs';
+
+export function onComposerValueChange(app, event) {
+  let detail = event?.detail || {};
+  if (app._suppressComposerValueChange === true)
+    return;
+
+  let previous = typeof detail.previous === 'string' ? detail.previous : '';
+  let value = typeof detail.value === 'string' ? detail.value : '';
+
+  // A programmatic assignment is about to overwrite the field. Preserve the
+  // text that existed before that assignment; this is the last line of defense
+  // when a render/reset path does not emit a native input event.
+  if (detail.source === 'property') {
+    if (previous.trim() !== '' && previous !== value && app._state.draft !== previous) {
+      app._state.draft = previous;
+      syncComposerDraft(app, previous);
+    }
+    return;
+  }
+
+  // Native input normally reaches syncDraft; route through the same controller
+  // if another mechanism updated the field first.
+  if (detail.source === 'input' && value !== app._state.draft) {
+    app._state.draft = value;
+    syncComposerDraft(app, value);
+  }
+}
+
+export function syncDraft(app, event) {
+  app._state.draft = event.target.value;
+  // Do not run frame-list reconciliation/layout under a keystroke. The SSE
+  // queue is flushed after this short idle window instead of mid-character.
+  app._composerTypingUntil = Date.now() + 300;
+  syncComposerDraft(app, app._state.draft);
+  // The `:` typeahead rides this same input event, which already has the
+  // caret, so the picker cannot drift from the value the draft recorded.
+  updateEmojiPickerFromComposer(app, event);
+}
+
+export async function onSubmit(app, event) {
+  event.preventDefault();
+  let submittedDraft = app._state.draft;
+  let draft = submittedDraft.trim();
+  if (!draft) {
+    app._state.status = 'Write a message before sending';
+    app._state.statusKind = 'error';
+    return;
+  }
+
+  if (!app._state.selectedSessionID) {
+    app._state.status = 'Create a session before sending';
+    app._state.statusKind = 'error';
+    return;
+  }
+
+  app._state.status = 'Committing message...';
+  app._state.statusKind = 'pending';
+  let sessionID = app._state.selectedSessionID;
+  let submittedDraftID = getComposerDraftController(app, sessionID)?.draftID || null;
+  // The draft is being replaced by a committed message. Cancel its debounce and
+  // delete it in the background; waiting for the draft round-trip before the
+  // POST made a send feel like it took seconds. `clearComposerDraftWithServer`
+  // updates controller state synchronously, so a new draft typed after send is
+  // safe from the old delete completing later.
+  cancelComposerDraftSave(app, sessionID);
+  let draftCleanup = clearComposerDraftWithServer(app, sessionID);
+  clearComposerDraft(app);
+
+  try {
+    let result = await app._postJSON(`/api/v1/sessions/${encodeURIComponent(sessionID)}/messages`, {
+      text: draft,
+      authorDisplayName: app._state.account?.name || null,
+      ...(submittedDraftID ? { draftID: submittedDraftID } : {}),
+    });
+    // Delivery is the terminal state for this draft. Record it before rendering
+    // so a reload cannot rehydrate the acknowledged text from localStorage or a
+    // late/resurrected server draft row.
+    markComposerDraftSent(sessionID, { draftID: submittedDraftID, text: submittedDraft });
+    upsertSession(result.data.session, app._state);
+    // Do not wait for the reload window or the SSE echo to discover our own
+    // message. Put it into state now so the render can include it immediately.
+    if (result.data.frame?.id)
+      upsertFrame(sessionID, result.data.frame, app._state);
+    ensureAutoScrollAfterSend(app);
+    app._forceScrollToBottomAfterRender = false;
+    app._focusComposerAfterRender = false;
+    app._state.status = 'Message committed';
+    app._state.statusKind = 'ready';
+
+    // The durable frame is already in state. Update the keyed thread in place;
+    // a full shell render would detach the composer and remount the scrollview,
+    // showing a loading page and losing the just-sent message for a moment.
+    if (typeof app._syncFrameThread === 'function')
+      app._syncFrameThread(sessionID, { force: true, followLatest: true });
+    else
+      app._render();
+    if (result.data.frame?.id)
+      app.querySelector?.('kikx-chat-view')?.appendLiveFrame?.(result.data.frame);
+    app._scrollFramesToBottom?.();
+    queueMicrotask(() => app.querySelector?.('textarea[name="message"]')?.focus?.());
+
+    // Draft cleanup continues in the background. Do not refetch the frame
+    // window after a send: the durable frame is already in state and a second
+    // render would replace the list after the immediate tail placement, briefly
+    // resetting scrollTop to zero. SSE delivers any later frames.
+    Promise.resolve(draftCleanup).catch(() => null);
+  } catch (error) {
+    restoreComposerDraftOnFailure(app, submittedDraft);
+    app._state.status = error.message;
+    app._state.statusKind = 'error';
+    app._render();
+  }
+}
+
+export function onComposerKeydown(app, event) {
+  // While the emoji picker is open it owns Enter/Arrow/Escape: otherwise
+  // typing `:sm` and pressing Enter would send the literal text `:sm`.
+  if (handleEmojiPickerKeydown(app, event))
+    return;
+
+  if (!shouldSubmitComposerKey(event))
+    return;
+
+  event.preventDefault();
+  event.target?.form?.requestSubmit();
+}
+
+export function clearComposerDraft(app) {
+  app._state.draft = '';
+  let composer = app.querySelector('textarea[name="message"]');
+  if (!composer)
+    return;
+
+  app._suppressComposerValueChange = true;
+  try {
+    composer.value = '';
+    composer.setSelectionRange?.(0, 0);
+  } catch (_error) {} finally {
+    app._suppressComposerValueChange = false;
+  }
+}
+
+export function restoreComposerDraftOnFailure(app, submittedDraft) {
+  if (app._state.draft)
+    return;
+
+  app._state.draft = submittedDraft;
+  syncComposerDraft(app, submittedDraft);
+  let composer = app.querySelector('textarea[name="message"]');
+  if (composer && composer.value === '')
+    composer.value = submittedDraft;
+}
+
+export function quoteFrameIntoComposer(app, detail = {}) {
+  let frameID = typeof detail.frameID === 'string' ? detail.frameID.trim() : '';
+  if (!frameID)
+    return Promise.resolve(false);
+
+  // Serialize quote operations. A second click can arrive while the first
+  // draft edit is in flight; each queued task re-reads the caret so every
+  // quote lands at the cursor of the text as it exists at that moment.
+  let previous = app._quoteFrameQueue || Promise.resolve(true);
+  app._quoteFrameQueue = previous
+    .catch(() => false)
+    .then(() => insertQuoteBlock(app, frameID, detail.text));
+  return app._quoteFrameQueue;
+}
+
+async function insertQuoteBlock(app, frameID, frameText) {
+  let sessionID = app?._state?.selectedSessionID;
+  if (!sessionID)
+    return false;
+
+  let marker = `User is asking about and referring to frame id[${frameID}]:`;
+  let composer = app.querySelector?.('textarea[name="message"]');
+  let current = typeof app._state.draft === 'string' ? app._state.draft : '';
+  if (composer && typeof composer.value === 'string')
+    current = composer.value;
+
+  let insertAt = current.length;
+  if (composer && Number.isInteger(composer.selectionStart))
+    insertAt = Math.min(Math.max(composer.selectionStart, 0), current.length);
+
+  let quotedText = typeof frameText === 'string' ? frameText.trim() : '';
+  let block = quotedText ? `${marker}\n${quotedText}` : marker;
+  let prefix = insertAt > 0 && !current.slice(0, insertAt).endsWith('\n') ? '\n' : '';
+  let insertion = `${prefix}${block}\n\n`;
+  let next = current.slice(0, insertAt) + insertion + current.slice(insertAt);
+  // A quote is an immediate user edit, not a server transaction. Do not wait
+  // for a previous draft save to settle (or fail); the local controller already
+  // holds the current text, and the new draft is queued after the edit.
+  let replaced = await replaceComposerText(app, next, { flush: false });
+  if (replaced) {
+    composer = app.querySelector?.('textarea[name="message"]');
+    composer?.focus?.();
+    let caret = insertAt + insertion.length;
+    try {
+      composer?.setSelectionRange?.(caret, caret);
+    } catch (_error) {}
+  }
+  return replaced;
+}
