@@ -85,7 +85,16 @@ test('Stagehand updates account profile and uses the display name on user messag
       document.querySelector('.kikx-brand__mark').click();
     });
     await page.waitForSelector('.kikx-settings-general__edit-account', { timeout: 10000 });
-    await page.click('.kikx-settings-general__edit-account');
+    // FIXED 2026-11-30: was `page.click('.kikx-settings-general__edit-account')`.
+    // Stagehand v3's Page.click is COORDINATE-based -- `click(x, y, options)`
+    // (page.js:1172, v3.5.0) -- not Playwright's `click(selector)`. Passing a
+    // selector put the string in the `x` slot and CDP rejected the call with
+    // `-32602 Invalid parameters` from Input.dispatchMouseEvent:
+    //   params={"type":"mouseMoved","x":".kikx-settings-general__edit-account","button":"none"}
+    // That is why this spec died 0.6-1.2s in, before the account form ever
+    // opened, while its 23 siblings passed: this was the ONLY `page.click(`
+    // call in spec/ui/stagehand. Use the locator form the others use.
+    await page.locator('.kikx-settings-general__edit-account').click();
     await page.waitForSelector('.kikx-account-form', { timeout: 10000 });
     await waitForTwoAnimationFrames(page);
     await page.evaluate(() => {
@@ -113,6 +122,39 @@ test('Stagehand updates account profile and uses the display name on user messag
 
       save.click();
     });
+    // FIXED 2026-11-30: this used to wait for `.kikx-account-chip` to read
+    // 'Stagehand User' HERE, which can never happen. Measured in real Chrome:
+    // the gear navigates the URL to `view=settings`, and Settings replaces the
+    // session surface -- at this point `chip: null`, `composer: 0`,
+    // `thread: 0`. The chip is only rebuilt once the app is back on a view that
+    // renders the rail foot (kikx-view-containers.mjs buildProjectsContainer ->
+    // buildSidebarSessionObjects(app, { group: 'footer' })).
+    //
+    // So the persistence proof has to name an element that exists in THIS view.
+    // The Settings General card renders the account facts as a <dl>
+    // (kikx-system-settings-view.mjs: 'Name'/'Email' + account.name/email);
+    // waiting on it proves the PATCH result reached app state, which is the
+    // behaviour this test is about. Measured: the PATCH returns 200 with
+    // name:"Stagehand User" and the facts list flips within one frame.
+    await waitForPagePredicate(page, () => {
+      if (document.querySelector('aeor-modal[title="Account"]'))
+        return false;
+      let facts = [ ...document.querySelectorAll('.kikx-settings-general__facts dt') ]
+        .map((term) => `${term.textContent.trim()}=${(term.nextElementSibling?.textContent || '').trim()}`);
+      return facts.includes('Name=Stagehand User');
+    });
+
+    // Return to the thread the way boot does, by URL, which also makes the next
+    // assertion STRONGER than before: the name has to survive a page load that
+    // re-reads the account from the server, not just an in-memory render.
+    // (`_minimizeCurrent`, the '< Exit Settings' crumb, pops to the projects
+    // grid -- measured -- so it does not land on the thread and cannot be used
+    // here.)
+    await page.goto(`${fixture.baseURL}/?code=stagehand-test&session=session_1&view=thread`, {
+      waitUntil: 'domcontentloaded',
+      timeout: 10000,
+    });
+    await page.waitForSelector('.kikx-composer textarea', { timeout: 10000 });
     await waitForPagePredicate(page, () => document.querySelector('.kikx-account-chip')?.textContent?.includes('Stagehand User'));
 
     // The account Save lands a paint (state.account changes -> the shell
