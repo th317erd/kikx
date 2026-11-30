@@ -214,6 +214,17 @@ rendering of continuation frames (follow-up UI pass).
   commit; `coordinator_v6` (§12.5) is the first script. DoD: all four §12.1
   motivations spec-evidenced (premature end refused; silence re-wakened;
   refusal names phase; PC resumes after restart) + full lane green.
+  **Done 2026-11-30** — full estate GREEN in one run at `8e00f59e`:
+  unit 3734/3701/0/33, playwright 21/21, stagehand 25/25, puppeteer 64/64,
+  proof:live-boot 1/1 (SUITE_EXIT=0). DoD matrix: premature end refused =
+  agent-loop-tools-spec P5(c) cases; silence re-wakened =
+  agent-route-frame-plugin-spec P5(b) e2e; refusal names active phase =
+  turn-completion-spec message assertions; PC persisted/resumes =
+  script-set-ir-spec PC cases. Chain: IR validator + script-set wiring + PC
+  + turn-completion hook + end-turn gate (d55873bc..74e3c9c2), design-A
+  residue fix (frame-window PAGE_SIZE source), Zav's hardening
+  (00cd411d/cf82c3a2/bf4ed628/8e00f59e). Closed by owner auto-close ruling;
+  wake timer stopped same day.
 
 One phase = one revert unit. P2 depends on P1; P3 depends on P2; P4 independent
 authorization.
