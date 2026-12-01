@@ -27,7 +27,7 @@ each item names the probe and the observed output.
 | 2 | `PATCH /api/v1/agents/:id` replaces `behaviorScript` without recompiling — stale IR and stale program counter persist | **High** (latent today) | Open |
 | 3 | The stall guard measures cumulative completed todos, so after the first acceptance it can never fire | **Medium** | Open |
 | 4 | The remediation that defect 1's error message names is unreachable from the tool surface (`script-set` has no `ir` parameter) | **Medium** | Open |
-| 5 | A scripted agent has **no permitted exit when its work is genuinely done** — `done`/`task-complete` are refused in every phase; only `blocked`/`error` are allowed | **High** | Open |
+| 5 | A scripted agent has **no permitted exit when its work is genuinely done** — `done`/`task-complete` are refused in every phase; only `blocked`/`error` are allowed | **High** | **Fixed upstream in `76f7132e`** — verified, see addendum |
 
 Defect 4 is really a facet of defect 1 but is listed separately because it means the
 error message actively misleads: it tells the agent to supply an IR that the schema
@@ -37,6 +37,11 @@ Defect 5 is listed last only because it was found last. It is the highest-impact
 for anyone running a scripted agent to completion, and it is the one that refused this
 testing turn from ending after the report itself was written and pushed. Full detail
 is in "Defect 5" below.
+
+**Defects 1–4 are still open at `76f7132e`** (re-read this session: `setAgentBehaviorScript`
+still does not compile free text; the PATCH route still calls `updateAgent`; the stall
+guard still takes a cumulative `acceptCount`; the `script-set` schema still declares
+`additionalProperties: false` with no `ir`). Only defect 5 has been fixed.
 
 **Fixed in the testing lane (not part of this report):** four of the five registry
 templates could not be compiled at all; they are migrated to the phase/branch grammar
@@ -501,3 +506,66 @@ inside the end-turn tool. The green suite encodes the behaviour at
 live on this agent today. A fix should also be validated for the reverse case — an agent
 that should *not* be able to escape (§12.1, silence must not escape the loop) — so that
 restoring an honest exit does not simply retire the gate.
+
+---
+
+## Addendum — defect 5 fixed upstream and independently verified (`76f7132e`, 2026-12-01)
+
+Owner said "let's fix this"; the fix landed as `76f7132e` ("fix(scripts): defect 5 — the
+evidence-based done exit (red-first)"). Pulled into kikx2 as a fast-forward from
+`1fda8226`; worktree clean. This addendum records what I verified, not what the commit
+message claims.
+
+### The rule that shipped
+
+`refuseScriptedEndTurn({ agent, reason, todos })` now permits `task-complete`/`done`
+**only when the todo list is verified**: at least one todo exists and none is open.
+Everything else is still refused, including an empty list (which cannot vouch for
+completion) and a silent/no-reason stop (evidence never rescues silence — the §12.1
+guarantee survives the fix).
+
+### Reachability — traced, because an always-null field would look fixed and do nothing
+
+`agent-route-frame-plugin.mjs:289` loads `todoState` -> `runParams` (:298) -> provider
+(:350) -> `createAgentLoopContext` spreads `...params` -> `createLoopTools` ->
+`agent-loop-tools.mjs:65` reads `context.todoState?.items`. The store's
+`normalizeTodoState` emits `children: []` on every item (`agent-todo-store.mjs:269`),
+which the gate's tally walks. The chain is complete, so the gate really has data.
+
+### Measured behaviour, driven through the real `createLoopTools` end-turn tool
+
+Probe: `/tmp/zav-d5/probe-d5.mjs`. Agent fixture: coordinator_v6-shaped script with IR and
+PC at phase `5_prove`.
+
+| Case | Result |
+|---|---|
+| every todo complete, `task-complete` | **ALLOWED** |
+| one of two open, `task-complete` | refused: "1 todo(s) are still open … only when every todo is complete" |
+| empty list, `task-complete` | refused: "no todos to prove the work against" |
+| no todo data, `task-complete` | refused: "could not be verified" |
+| silence (no reason), all complete | refused (script teleprompter text) |
+| `blocked` / `error` with work open | allowed |
+| unscripted agent, `task-complete` | allowed (gate inert without a script) |
+
+Nine of nine cases match the design intent. The three touched specs
+(`turn-completion`, `script-events`, `script-logger`) pass 22/22 at this HEAD.
+
+### One limitation found, for the author to weigh
+
+The gate deliberately judges the **turn-start** todo snapshot (`agent-loop-tools.mjs:61-64`
+reads `context.todoState`, loaded once per turn). Nothing refreshes it mid-turn: the todo
+tools write to the store only (`todoState` appears zero times in `todo-tools.mjs` and the
+loop context builder). Measured: a parent complete with a sub-item `pending` at turn start,
+finished during that turn, is still refused (`open:1, total:2`).
+
+Consequence: an agent that completes its last todo inside a turn cannot exit with
+`task-complete` in that same turn; it must end with `continue-turn` and exit at the start
+of the next one. The failure direction is safe (it can never permit a false done), but it
+is a one-turn-late exit, and it means "close your todos, then end" only works if the closes
+and the end-turn fall in different turns.
+
+### Still open at this HEAD
+
+Defects 1, 2, 3 and 4. The unit lane at `76f7132e` is green
+(3780 executed / 3812 registered / 32 skipped, exit 0), which is evidence for the suite,
+not for those four defects being fixed — they are behaviours no spec covers yet.
