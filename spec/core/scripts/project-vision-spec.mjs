@@ -26,6 +26,14 @@ const VISION_DOC = resolve(HERE, '../../../docs/vision.md');
 
 const AIM = 'mimics real human thought';
 const PROGRESSION = 'constant progression, the constant question asking, the constant projecting';
+// The Inbox property: a person works out of one surface, fed by their
+// coordinator. Pinned here for the same reason as the aim — the document and the
+// executable copy must not disagree about what the project is for.
+const INBOX = 'work entirely out of their Inbox';
+// Delivery is two gates, not one. "Coordinator-only" alone would still allow an
+// entire turn -- reasoning, step list, fluff -- to be dumped into the Inbox, so
+// the summary-only gate is pinned separately and in both surfaces.
+const SUMMARY_ONLY = 'the summary alone';
 
 test('the derived project Vision names the source document', () => {
   assert.equal(PROJECT_VISION_SOURCE, 'docs/vision.md');
@@ -40,6 +48,35 @@ test('the derived Vision and docs/vision.md do not drift apart', () => {
   assert.match(doc.replace(/\s+/g, ' '), new RegExp(PROGRESSION.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   assert.ok(PROJECT_VISION.includes(AIM), 'the code copy must carry the aim');
   assert.match(PROJECT_VISION.replace(/\s+/g, ' '), new RegExp(PROGRESSION.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+});
+
+test('the Inbox property is stated in both surfaces', () => {
+  let doc = readFileSync(VISION_DOC, 'utf8').replace(/\s+/g, ' ');
+  assert.ok(doc.includes(INBOX), 'docs/vision.md must state that a person works out of their Inbox');
+  assert.ok(
+    PROJECT_VISION.replace(/\s+/g, ' ').includes(INBOX),
+    'the executable copy must carry the Inbox property, or a brief teaches less than the document says',
+  );
+});
+
+test('the Inbox property delivers the summary, not the whole turn', () => {
+  let doc = readFileSync(VISION_DOC, 'utf8').replace(/\s+/g, ' ');
+  assert.ok(doc.includes(SUMMARY_ONLY), 'docs/vision.md must say only the summary is delivered');
+  assert.ok(
+    PROJECT_VISION.replace(/\s+/g, ' ').includes(SUMMARY_ONLY),
+    'the executable copy must carry the summary-only gate, or a brief teaches the fluff it exists to suppress',
+  );
+  // Both gates must survive together: a summary relay that any sub-agent can post
+  // to is still a feed, and a coordinator-only relay of whole turns is still spam.
+  assert.match(doc, /only a coordinator relays into the Inbox/);
+});
+
+test('the Inbox property stays honest about what is shipped', () => {
+  // The Vision may name unbuilt direction, but not as if it were behaviour:
+  // the same section must say it is not yet built, and name the surface that
+  // today carries only questions.
+  let doc = readFileSync(VISION_DOC, 'utf8').replace(/\s+/g, ' ');
+  assert.match(doc, /Not yet built\.[^#]*?Questions\s+from your agents will appear here/);
 });
 
 test('an agent Vision overrides the derived one', () => {

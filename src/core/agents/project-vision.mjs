@@ -31,6 +31,12 @@ export const PROJECT_VISION = [
   'A turn is a step, not a product — keep moving, keep asking, keep projecting,',
   'and leave a legible record of why, because a thought process that cannot be',
   're-read cannot be improved.',
+  'A person should be able to work entirely out of their Inbox — questions to',
+  'answer and milestone updates to read — carried there by their coordinator, so',
+  'the Inbox stays signal instead of becoming a feed.',
+  'A milestone reaches the Inbox as the summary alone — the highest-signal line an',
+  'agent must already write to close a turn — while the whole turn stays in the',
+  'session, because the front page is not the archive.',
 ].join(' ');
 
 // Two labels, deliberately: a reader of the brief must be able to tell a

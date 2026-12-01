@@ -27,7 +27,7 @@ a loop that keeps moving, keeps asking, keeps projecting forward — and a syste
 that mimics it must be able to do the same *under supervision*, over hours and
 across many participants, without becoming unreadable or unfalsifiable.
 
-## Four properties the aim implies
+## Five properties the aim implies
 
 **1. Progression — work that continues.** A turn is a step, not a product. The
 system must carry a task forward across many turns, sessions and agents without
@@ -51,6 +51,32 @@ supervisor if the result cannot be inspected afterwards. Frames are the record:
 messages, tool calls, decisions, compaction and lifecycle are durable facts, not a
 rendered transcript. If a claim about what an agent did cannot be traced to a
 frame or a test, it is not a claim Kikx should accept — including from Kikx.
+
+**5. A place for the human to stand — the Inbox.** Thought that only an
+operator reading raw transcripts can follow is not supervised, it is merely
+recorded. Kikx is working towards a person being able to work entirely out of
+their Inbox: agent-asked questions waiting for an answer, and milestone updates
+from `progress` and `end-turn` arriving as delivered messages they can read and
+respond to without first opening a session to discover them.
+
+Delivery passes two narrow gates, and neither is optional. **Who:** only a
+coordinator relays into the Inbox, because an inbox any sub-agent can post to is a
+feed the person stops reading. **What:** the summary alone travels — the required
+one- or two-sentence field the tool already demands of the agent — never the
+detail, the reasoning or the step list. An agent has to write that summary to
+close a turn honestly, so it is the highest-signal text in existence at the moment
+of delivery; everything else stays in the session, where a person can go looking
+when they want it. The Inbox is the front page, not the archive.
+
+**Not yet built.** Today's Inbox surfaces open questions only
+(`src/client/components/kikx-inbox-view.mjs`, whose empty state reads "Questions
+from your agents will appear here"). `progress` writes an `AgentProgress` frame
+into its own session (`recordAgentProgress` in `agent-loop-tools.mjs`); `end-turn`
+writes no delivered message at all. The durable frames already exist — the missing
+piece is the coordinator-gated relay into the Inbox, not a new record. A relay
+must pick the high-signal field per tool rather than assume one name: `end-turn`
+requires `summary`, while `progress` has no `summary` field at all and requires
+`text`.
 
 ## What the system is built out of
 
