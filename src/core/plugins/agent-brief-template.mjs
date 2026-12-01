@@ -145,6 +145,19 @@ export function buildStartBrief(context = {}) {
     `Character: ${character}`,
   ];
 
+  // P6 slice (e) (section 12.3): Vision and Mission ride the brief so a
+  // coordinator always works off both — whole project, then active slice.
+  let vision = normalizeBriefString(context.agent?.vision);
+  let mission = normalizeBriefString(context.agent?.mission);
+  if (vision !== '') {
+    lines.push('');
+    lines.push(`Vision (the whole project): ${vision}`);
+  }
+  if (mission !== '') {
+    lines.push('');
+    lines.push(`Mission (the current implementation focus): ${mission}`);
+  }
+
   if (behaviorScript !== '') {
     lines.push('');
     lines.push('Behavior script (AGIS — execute it genuinely, stroke by stroke; it is your operating loop, not decoration):');

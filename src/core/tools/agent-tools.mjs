@@ -114,6 +114,16 @@ export class AgentCreateTool extends AgentTool {
         maxLength: MAX_BEHAVIOR_SCRIPT_LENGTH,
         description: `Optional AGIS behavioral script the agent follows, at most ${MAX_BEHAVIOR_SCRIPT_LENGTH} characters. An empty string clears it.`,
       },
+      vision: {
+        type: 'string',
+        maxLength: MAX_BEHAVIOR_SCRIPT_LENGTH,
+        description: `Optional Vision — the whole project you serve. At most ${MAX_BEHAVIOR_SCRIPT_LENGTH} characters. An empty string clears it.`,
+      },
+      mission: {
+        type: 'string',
+        maxLength: MAX_BEHAVIOR_SCRIPT_LENGTH,
+        description: `Optional Mission — the current implementation focus (a subset of the Vision). At most ${MAX_BEHAVIOR_SCRIPT_LENGTH} characters. An empty string clears it.`,
+      },
       config: {
         type: 'object',
         description: 'Optional non-secret provider config (for example model, baseURL).',
@@ -162,6 +172,8 @@ export class AgentCreateTool extends AgentTool {
       [BEHAVIOR_SCRIPT_FIELD]: params.behaviorScript === undefined
         ? ''
         : normalizeBehaviorScript(params.behaviorScript),
+      vision: params.vision === undefined ? '' : normalizeOptionalString(params.vision),
+      mission: params.mission === undefined ? '' : normalizeOptionalString(params.mission),
       config: normalizeOptionalObject(params.config, 'config'),
       secrets: normalizeOptionalObject(params.secrets, 'secrets'),
       enabled: params.enabled === undefined ? true : params.enabled === true,
@@ -212,6 +224,16 @@ export class AgentUpdateTool extends AgentTool {
         type: 'string',
         maxLength: MAX_BEHAVIOR_SCRIPT_LENGTH,
         description: `New AGIS behavioral script, at most ${MAX_BEHAVIOR_SCRIPT_LENGTH} characters. An empty string clears it.`,
+      },
+      vision: {
+        type: 'string',
+        maxLength: MAX_BEHAVIOR_SCRIPT_LENGTH,
+        description: `New Vision — the whole project. At most ${MAX_BEHAVIOR_SCRIPT_LENGTH} characters. An empty string clears it.`,
+      },
+      mission: {
+        type: 'string',
+        maxLength: MAX_BEHAVIOR_SCRIPT_LENGTH,
+        description: `New Mission — the current implementation focus. At most ${MAX_BEHAVIOR_SCRIPT_LENGTH} characters. An empty string clears it.`,
       },
       pluginID: {
         type: 'string',
@@ -276,6 +298,12 @@ export class AgentUpdateTool extends AgentTool {
 
     if (params.behaviorScript !== undefined)
       patch[BEHAVIOR_SCRIPT_FIELD] = normalizeBehaviorScript(params.behaviorScript);
+
+    if (params.vision !== undefined)
+      patch.vision = normalizeOptionalString(params.vision);
+
+    if (params.mission !== undefined)
+      patch.mission = normalizeOptionalString(params.mission);
 
     if (params.pluginID !== undefined) {
       let pluginID = normalizeRequiredString(params.pluginID, 'pluginID');

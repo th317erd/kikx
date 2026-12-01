@@ -387,6 +387,14 @@ export class AgentManager {
     let behaviorScriptPC = hasScriptPC
       ? normalizeScriptPCFieldValue(input[BEHAVIOR_SCRIPT_PC_FIELD])
       : (options.creating ? null : undefined);
+    let hasVision = Object.hasOwn(input, 'vision');
+    let vision = hasVision
+      ? normalizeBehaviorScript(input.vision, 'vision')
+      : (options.creating ? '' : undefined);
+    let hasMission = Object.hasOwn(input, 'mission');
+    let mission = hasMission
+      ? normalizeBehaviorScript(input.mission, 'mission')
+      : (options.creating ? '' : undefined);
 
     let errors = [];
     for (let key of Object.keys(config || {})) {
@@ -460,6 +468,8 @@ export class AgentManager {
       [BEHAVIOR_SCRIPT_IR_FIELD]: behaviorScriptIR,
       [BEHAVIOR_SCRIPT_COMPILED_AT_FIELD]: behaviorScriptCompiledAt,
       [BEHAVIOR_SCRIPT_PC_FIELD]: behaviorScriptPC,
+      vision,
+      mission,
       config,
       secrets,
       clearSecrets: input.clearSecrets,
