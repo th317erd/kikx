@@ -2,6 +2,9 @@
 
 **Date:** 2026-12-01
 **Tested at:** `kikx2` @ `67f32d15` (feature work first measured at `c16fd5b7`)
+**Re-verified at:** `8910ce62` — all four defects below were re-measured against the
+current `main` and are unchanged (see "Re-verification at HEAD" at the end). The four
+owner dispositions in this report are approvals to fix; they are not yet implemented.
 **Author:** Zav (testing lane — not the author of the feature)
 **Scope:** the Script-Driven / AGIS feature as shipped in P6: compiler, IR validator,
 registry templates, `script-set` / `next-step`, the event layer, the stall guard,
@@ -288,5 +291,52 @@ They are now migrated to the phase/branch grammar with every prose paragraph pre
 validating IR, and step.
 
 Gated by `spec/core/scripts/script-template-migration-spec.mjs` (10 cases).
+
+---
+
+## Re-verification at HEAD (`8910ce62`, 2026-12-01)
+
+Checked after the two fidelity/migration commits landed, so the author is not handed a
+report that describes code which has since moved:
+
+| Defect | Locus at `HEAD` | Verdict |
+|---|---|---|
+| 1 — free text never compiles | `agent-loop-tools.mjs:505` still `input?.ir ?? input?.behaviorScriptIR ?? templateIR`; `compileScriptSource` is now imported by all five library templates, never by the tool | **Open** |
+| 2 — PATCH bypasses script semantics | `agent-routes.mjs` PATCH branch still calls `agentManager.updateAgent(...)`; `validateAgentBody` still string/size-only | **Open** |
+| 3 — stall guard counts lifetime acceptances | `script-step-tool.mjs:85` still `todoItems.filter(status === 'complete').length` passed as `acceptCount`; no `lastAcceptCount` in `stall-guard.mjs` | **Open** |
+| 4 — error names an unreachable remedy | `script-set` schema still `additionalProperties: false` with only `behaviorScript`, `scriptID`, `agent` | **Open** |
+
+Spec lane at `HEAD`: `node --test 'spec/core/scripts/*-spec.mjs'
+'spec/core/aeordb-agent-store-create-spec.mjs'` → **90 tests, 90 pass, 0 fail**. This is the
+same trap the report describes: a fully green script suite coexists with all four defects.
+
 **Negative control:** run against a frozen `HEAD` snapshot, 7 of those 10 fail, so the
 spec is bound to the migration and not to the weather.
+
+---
+
+## Per-spec negative control (re-run 2026-12-01, pre-fix tree `67f32d15`)
+
+The four specs added by the fidelity/migration commits, run **unmodified** against a frozen
+pre-fix snapshot (`git archive 67f32d15` extract, the post-fix spec files copied in,
+`node_modules` symlinked so no install is needed):
+
+| Spec | Tests | Pass | Fail (pre-fix) |
+|---|---|---|---|
+| `script-template-migration-spec.mjs` | 10 | 3 | **7** |
+| `script-compiler-fidelity-spec.mjs` | 6 | 2 | **4** |
+| `script-ir-events-spec.mjs` | 7 | 3 | **4** |
+| `aeordb-agent-store-create-spec.mjs` | 3 | 1 | **2** |
+| **total** | **26** | **9** | **17** |
+
+The same specs at `HEAD` are green (the full script suite is 90/90). The 17→0 delta is what
+makes the "closed" claim above evidence rather than assertion: each spec fails on the code
+it was written to guard, and passes only once that code is present.
+
+Snapshot kept at `/tmp/zav-nc/head67` in the testing lane for reproduction; it is scratch,
+not tracked.
+
+**Still not covered by anything above:** the four defects are proven by live probes and by
+reading the refusal path, not by a failing test in the repo. A red-first spec per defect
+(defect 1's syntax-error rejection and defect 3's delta arithmetic in particular) is the
+missing half of the fix, and is the author's call to add alongside the code change.
