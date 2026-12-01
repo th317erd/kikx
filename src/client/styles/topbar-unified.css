@@ -238,6 +238,16 @@
  * (actions + "+ Add") stays pinned together on the right edge with the group
  * lifted out of the flow. */
 @media (min-width: 1201px) {
+  /* Owner fix (2026-12-01, red annotation: "Filter menu is BEHIND messages"):
+     the group is transform-positioned, which makes it a stacking context —
+     rank the CONTEXT above the card layers so its absolute panels (filter,
+     participants) paint OVER the thread instead of under it. Hovered cards
+     take z-index: 2; this puts the group's contents at 40. Same defect
+     family as the buried thinking dock: fix the context, not the panel. */
+  .kikx-topbar.kikx-window__header .kikx-topbar__search-group {
+    z-index: 40;
+  }
+
   .kikx-topbar.kikx-window__header {
     position: relative;
   }
