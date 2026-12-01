@@ -212,7 +212,7 @@ rendering of continuation frames (follow-up UI pass).
   active phase + blocking condition; event lookup per §12.2(7). Start gate:
   failing-first specs red before implementation; unit lane green at each
   commit; `coordinator_v6` (§12.5) is the first script. DoD: all four §12.1
-  motivations spec-evidenced (premature end refused; silence re-wakened;
+  motivationsspec-evidenced (premature end refused; silence re-wakened;
   refusal names phase; PC resumes after restart) + full lane green.
   **Done 2026-11-30** — full estate GREEN in one run at `8e00f59e`:
   unit 3734/3701/0/33, playwright 21/21, stagehand 25/25, puppeteer 64/64,
@@ -225,6 +225,22 @@ rendering of continuation frames (follow-up UI pass).
   residue fix (frame-window PAGE_SIZE source), Zav's hardening
   (00cd411d/cf82c3a2/bf4ed628/8e00f59e). Closed by owner auto-close ruling;
   wake timer stopped same day.
+- **P6 — The rest of the feature (AUTHORIZED 2026-11-30, owner: "implement
+  the entirety of the remaining feature").** Slices, each failing-first with
+  the unit lane green at commit: (a) deterministic AGIS-to-IR compiler
+  (`script-compiler.mjs` parses the coordinator_v6 source syntax into IR and
+  runs `validateScriptIR` — closes the §12.2(5) fidelity hole); (b) movement
+  tools advancing `behaviorScriptPC` (next-step/goto/continue per §12.2(7)
+  vocabulary, targets validated); (c) event layer (`endTurn`,
+  `todoListEmpty`, `userResponded` — phase-local handler else script-global,
+  refusal text read FROM script content with today's hardcoded strings as
+  fallback); (d) brief cursor injection (active phase + lap); (e) Vision +
+  Mission agent-record fields injected into briefs (§12.3); (f)
+  accepted-items stall guard (§12.4: progress = proof-passing acceptances
+  per lap, N to be set here); (g) chain-cap refresh on PC advance (§12.2(6));
+  (h) `coordinator_v6` as a registry library entry + demo spec; (i) full
+  estate green → P6 Done block + stop the wake timer (same acceptance
+  pattern as P5). One phase = one revert unit; a slice may span wakes.
 
 One phase = one revert unit. P2 depends on P1; P3 depends on P2; P4 independent
 authorization.
