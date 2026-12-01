@@ -564,6 +564,7 @@ Consequence: an agent that completes its last todo inside a turn cannot exit wit
 of the next one. The failure direction is safe (it can never permit a false done), but it
 is a one-turn-late exit, and it means "close your todos, then end" only works if the closes
 and the end-turn fall in different turns.
+Confirmed functionally through the real tool path at `672c57df` — see Defect 6.
 
 ### Still open at this HEAD — and reproduced functionally, not merely re-read
 
@@ -615,60 +616,71 @@ the evidence.
 
 ---
 
-## Defect 6 — after the fix, a scripted agent with unrelated open todos can never end a turn
+## Defect 6 (narrowed after owner review) — the done-exit judges a turn-start snapshot, so closing todos in the same turn cannot unlock it
 
-Found at `76f7132e` by failing to end the verification turn myself. This is a **regression
-introduced by the defect-5 fix**, not a pre-existing gap: before it, `done`/`task-complete`
-were refused too, but so was everything else, so the shape was uniform. The fix gave
-`task-complete` a meaning — "the whole todo list is complete" — and in doing so made the
-ordinary case (turn work finished, list still has other work) unrepresentable.
+Found at `76f7132e` by failing to end the verification turn myself. **The first write-up of this
+section was wrong, and the owner's challenge is what corrected it.** It claimed a scripted agent
+"with a backlog can never end a turn", and proposed a new turn-scoped reason token
+(`turn-complete`) as the fix. That framing is retracted.
 
-### Measured (`/tmp/zav-d5/probe-defect6.mjs`)
+### The owner's ruling (2026-12-01) — policy of record
 
-Scripted agent at phase `5_prove`; todo list `open: 19, total: 37` (the real shape of this
-session's list — twenty installer/USB items from a different mission):
+> "WHY would we have a backlog? WHY would the todo list not be kept up-to-date? ... If there are
+> truly blocked items on the list, then this is when the agent uses the end turn as `blocked`."
 
-| reason | result |
-|---|---|
-| *(omitted)* / `""` / `progress` / `step-complete` | **REFUSED** (`source: fallback`) |
-| `task-complete` / `done` | **REFUSED** — "19 todo(s) are still open" |
-| `blocked` / `error` | PERMITTED |
+Accepted, and it removes most of the claimed defect:
 
-Control 1 — same agent, list contains only this turn's work, all complete: `task-complete`
-and `done` PERMITTED. So the fix itself works; the problem is what it keys on.
+- A long-lived list carrying unrelated open items is **not a state to design around**; it is a list
+  that was not kept current. The gate refusing a done-exit against a stale list is the gate doing
+  its job.
+- Items that genuinely cannot proceed (owner-gated, external dependency) are what `blocked` is
+  for, and `blocked` **is** permitted — measured, `blocked`/`error` pass in every case below.
 
-Control 2 — unscripted agent with the same 19 open todos, no reason: PERMITTED. So the
-trap is specific to scripted agents.
+So the ordinary case the original section described — "turn work finished, list still has other
+work, so the agent must lie or spin" — is **not** a defect. It is list hygiene plus a permitted
+exit the agent should have used.
 
-### Why this is the common case, not an edge
+### What survives, measured — the snapshot is frozen at turn start
 
-The gate asks "is every todo in the agent's entire list complete?", but a todo list is
-long-lived across turns and missions. Any scripted agent that keeps a backlog — which is
-what the brief's todo primer encourages — has open items at almost every turn boundary.
-The result is that the **only** permitted exits are the two words that assert the work is
-*not* finished. An agent that did a turn's work and wants to report it must either claim
-`blocked`/`error` (a lie) or use `continue-turn` (which re-enters the loop immediately
-rather than pausing).
+The remaining defect is mechanical, and it breaks the owner's own prescription ("keep the list
+current, then the done-exit is available"). The gate judges `context.todoState`, loaded **once per
+turn** at `agent-route-frame-plugin.mjs:289`; no todo tool ever writes back to it
+(`todoState` appears zero times in `todo-tools.mjs`).
 
-This is the same class of defect as defect 5 — an exit that no honest agent can satisfy —
-narrowed rather than closed. It is also strictly worse for the specific agent that
-reported defect 5: `Zav` runs `coordinator_v6` on the live server.
+Probe `/tmp/zav-d6/snapshot-staleness-probe.mjs` — real `createLoopTools` end-turn tool, real
+`TodoUpdateTool._execute` path, at `672c57df`:
+
+```
+turn-start snapshot: 20 todos, 19 open
+
+A. done-exit at turn start (19 open)            REFUSED (19 open)
+   ... agent closes every todo via TodoUpdateTool._execute ...
+   live store            : 20 todos, 0 open
+   context.todoState     : 20 todos, 19 open     <- the gate's view
+B. done-exit after closing all todos            REFUSED (19 open)
+C. control: next turn, same complete list       ALLOWED
+```
+
+B versus C is the defect: the *same* list, fully complete, is refused or allowed purely on which
+turn the snapshot was taken in. An agent that closes its last todo inside a turn must end with
+`continue-turn` and exit at the start of the next one. The failure direction is safe — it can never
+permit a false done — but nothing in the refusal text says that closing todos needs a fresh turn,
+so the obvious reading ("it says close them, I closed them, still refused") costs a turn to
+discover.
 
 ### Suggested shape of a fix (author's call)
 
-The natural rule is **per-turn scope**, not whole-list: permit `task-complete` when the
-todos the turn was working on are complete, or keep `task-complete` for whole-list and
-add a distinct reason (e.g. `turn-complete`) that the gate permits without demanding an
-empty list — the latter is cheaper and keeps the §12.1 anti-silence guarantee intact,
-because a reason is still declared explicitly, never inferred from silence.
+Refresh the todo state at gate time — re-read `agentStore.getTodoState` inside the `end-turn`
+handler in `agent-loop-tools.mjs`, or refresh `context.todoState` after each todo mutation —
+instead of judging the turn-start snapshot. This is not a looser rule: an agent could already
+close the list at turn start and exit, so the §12.1 hole does not widen. It makes the owner's rule
+executable within one turn.
 
-An interim option that is already supported and honest: an agent may end a *pause* with
-`continue-turn`, which is a model-supplied continuation and passes through
-`resolveTurnCompletionContinuation` without hitting this gate. It is what this turn will
-use, and it is why this defect is recoverable rather than blocking.
+A new `turn-complete` reason token is **not** needed under this policy and should not be added:
+it would exist only to let an agent exit over unfinished work, which is the §12.1(a) silence the
+gate was built to stop.
 
 ### Not the same as defect 5
 
-Defect 5: *no* done-exit existed. This is: a done-exit exists but is defined against the
-wrong scope. The author should not read the verification addendum above as "the exit
-problem is closed".
+Defect 5: *no* done-exit existed. This is: the done-exit reads a stale list. The author should not
+read the verification addendum above as "the exit problem is closed".
