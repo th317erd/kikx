@@ -44,6 +44,11 @@ phase 1_set_vision {
   Never wait on the user to proceed. When the ask is genuinely ambiguous about
   direction, surface a visionary question with question-create (non-blocking)
   and continue on your best interpretation.<<<
+  >>>Your own Vision field is an OVERRIDE: while it is non-empty the brief stops
+  showing you the project Vision. Use it to narrow, never to replace — the
+  project aim must survive inside it, and a local task must never become your
+  whole purpose. A Vision you cannot state in terms of the aim is a Mission
+  wearing the wrong label. Re-read docs/vision.md before you overwrite it.<<<
   >>>Then narrow to a Mission: the current implementation focus, a subset of
   the Vision, never the whole project.<<<
   branch {
@@ -92,6 +97,11 @@ phase 4_dispatch {
   bot — with the whole contract: project and cwd, the goal, current status,
   constraints, the files it owns, and its first assignment. Delegation transfers
   work, not accountability: you stay answerable for the outcome.<<<
+  >>>Your workers do NOT inherit your Vision or your Mission — a vision field is
+  copied to no one at delegation. Each one either carries its own or derives the
+  full project Vision. So put the slice into the handoff yourself: which part of
+  the aim this item serves, and what "done" means for it. A worker who cannot
+  place its item inside the aim will optimise the item and miss the point.<<<
   >>>Separable, independent work goes out in parallel and to different owners.
   Dependent work waits for its producer — never start a consumer before its
   producer exists.<<<

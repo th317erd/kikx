@@ -132,6 +132,41 @@ test('the default coordinator does not instruct the bare word done as an end-tur
   assert.match(script, /permitted exit/);
 });
 
+test('the coordinator own Vision narrows the project aim and never replaces it', () => {
+  // The override rule is real and sharp: while an agent's own vision field is
+  // non-empty, the start brief stops showing the project Vision entirely. A
+  // coordinator that writes 'ship feature X' there has swapped the project's
+  // purpose for a task.
+  let { script } = getBehaviorScript('coordinator-default');
+  assert.match(script, /Your own Vision field is an OVERRIDE/);
+  assert.match(script, /narrow, never to replace/, 'the override must be taught as narrowing');
+  assert.match(script, /project aim must survive inside it/);
+  assert.match(script, /docs\/vision\.md/, 'it must point at the document, not just say vision');
+});
+
+test('the coordinator is told that workers do not inherit its Vision or Mission', () => {
+  // Verified in source: vision is assigned at createAgent and through the
+  // update tool only. Nothing copies it on delegation or child-session create.
+  // A coordinator that assumes inheritance hands out slices with no relation
+  // to the aim, and each worker derives the full project Vision instead.
+  let { script } = getBehaviorScript('coordinator-default');
+  assert.match(script, /workers do NOT inherit your Vision or your Mission/);
+  assert.match(script, /put the slice into the handoff yourself/);
+});
+
+test('both Vision-hygiene additions survive compilation into the rendered brief', () => {
+  // Source prose is not what a model reads: the brief renders the active
+  // phase's compiled prose. If the compiler drops these lines, the template
+  // looks correct and teaches nothing.
+  let { ir } = getBehaviorScript('coordinator-default');
+  let setVision = ir.phases.find((phase) => phase.id === '1_set_vision');
+  let dispatch = ir.phases.find((phase) => phase.id === '4_dispatch');
+  assert.ok(setVision, 'phase 1 must exist in the IR');
+  assert.ok(dispatch, 'phase 4 must exist in the IR');
+  assert.match(setVision.prose.join(' '), /narrow, never to replace/);
+  assert.match(dispatch.prose.join(' '), /workers do NOT inherit your Vision/);
+});
+
 test('script-set by id materializes source, IR, and the phase-1 cursor', async () => {
   let manager = createManager();
   let agent = await manager.createAgent({ name: 'Coord', pluginID: 'coord-default-test' });
