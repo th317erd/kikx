@@ -99,3 +99,45 @@ test('P5(c): legacy text-only scripts (PC null) are refused with generic phase w
   assert.equal(typeof message, 'string');
   assert.match(message, /behaviorScript/i);
 });
+
+// Defect 5 fix (owner: "let's fix this", 2026-12-01; Zav's P6 report): the
+// evidence-based done exit. task-complete/done is permitted ONLY when the
+// todo list is verified all-complete (total >= 1 so an empty list cannot
+// vouch); silence stays refused; the refusal for a done attempt NAMES the
+// condition (facts outrank the teleprompter prose).
+
+test('P5(d5): task-complete is permitted when every todo is verified complete', () => {
+  let agent = {
+    id: 'zav',
+    behaviorScript: 'SCRIPT coordinator_v6 ... END',
+    behaviorScriptIR: { version: 1, phases: [ { id: '5_prove', branch: [ { when: 'a', then: [ { continue: true } ] } ] } ] },
+    behaviorScriptPC: { phase: '5_prove', lap: 1, updatedAt: 'x' },
+  };
+  assert.equal(refuseScriptedEndTurn({ agent, reason: 'task-complete', todos: { open: 0, total: 6 } }), null);
+  assert.equal(refuseScriptedEndTurn({ agent, reason: 'done', todos: { open: 0, total: 1 } }), null);
+});
+
+test('P5(d5): a done attempt with open todos is refused and the message names the condition', () => {
+  let agent = { behaviorScript: 'SCRIPT x', behaviorScriptIR: { version: 1, phases: [ { id: 'p', branch: [ { when: 'a', then: [ { continue: true } ] } ] } ] }, behaviorScriptPC: { phase: 'p', lap: 1 } };
+  let message = refuseScriptedEndTurn({ agent, reason: 'task-complete', todos: { open: 2, total: 6 } });
+  assert.equal(typeof message, 'string');
+  assert.match(message, /2 todo\(s\) are still open/);
+  assert.match(message, /only when every todo is complete/);
+  assert.match(message, /question-create/);
+});
+
+test('P5(d5): an unverifiable or empty todo list cannot vouch for done', () => {
+  let agent = { behaviorScript: 'SCRIPT x', behaviorScriptIR: { version: 1, phases: [ { id: 'p', branch: [ { when: 'a', then: [ { continue: true } ] } ] } ] }, behaviorScriptPC: { phase: 'p', lap: 1 } };
+  let noData = refuseScriptedEndTurn({ agent, reason: 'task-complete' });
+  assert.equal(typeof noData, 'string');
+  assert.match(noData, /could not be verified/);
+  let empty = refuseScriptedEndTurn({ agent, reason: 'done', todos: { open: 0, total: 0 } });
+  assert.equal(typeof empty, 'string');
+  assert.match(empty, /no todos to prove/);
+});
+
+test('P5(d5): evidence never rescues silence — empty/none reasons stay refused even with all todos complete', () => {
+  let agent = { behaviorScript: 'SCRIPT x', behaviorScriptIR: { version: 1, phases: [ { id: 'p', branch: [ { when: 'a', then: [ { continue: true } ] } ] } ] }, behaviorScriptPC: { phase: 'p', lap: 1 } };
+  for (const reason of [ '', 'none', 'progress', 'step-complete' ])
+    assert.equal(typeof refuseScriptedEndTurn({ agent, reason, todos: { open: 0, total: 4 } }), 'string', `reason ${JSON.stringify(reason)} must refuse`);
+});

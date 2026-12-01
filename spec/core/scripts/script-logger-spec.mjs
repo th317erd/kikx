@@ -54,14 +54,14 @@ test('end-turn refusals log their event and script source', () => {
     behaviorScriptPC: { phase: 'p1_x', lap: 2, updatedAt: 'x' },
   };
   let lines = captureLogs(() => {
-    let message = refuseScriptedEndTurn({ agent, reason: 'done' });
+    let message = refuseScriptedEndTurn({ agent, reason: 'step-complete' });
     assert.equal(message, 'SCRIPT-SAYS: not done yet.');
   });
   assert.equal(lines.length, 1);
   assert.match(lines[0], /^\[script-exec\] end-turn-refused /);
   assert.ok(lines[0].includes('"source":"global"'), `expected global source in: ${lines[0]}`);
   assert.ok(lines[0].includes('"phase":"p1_x"'));
-  assert.ok(lines[0].includes('"reason":"done"'));
+  assert.ok(lines[0].includes('"reason":"step-complete"'));
 });
 
 test('brief cursor injection logs a per-turn heartbeat', () => {

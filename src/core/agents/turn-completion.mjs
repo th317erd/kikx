@@ -46,13 +46,42 @@ export function resolveTurnCompletionContinuation({ agent, continuation, finaliz
 // silent stop — exactly the §12.1(a) complaint.
 const PERMITTED_SCRIPT_END_REASONS = new Set([ 'blocked', 'error' ]);
 
-export function refuseScriptedEndTurn({ agent, reason } = {}) {
+export function refuseScriptedEndTurn({ agent, reason, todos } = {}) {
   if (typeof agent?.behaviorScript !== 'string' || agent.behaviorScript.trim() === '')
     return null;
 
   let normalizedReason = typeof reason === 'string' ? reason.trim() : '';
   if (PERMITTED_SCRIPT_END_REASONS.has(normalizedReason))
     return null;
+
+  // Defect 5 fix (owner 2026-12-01, "let's fix this"): the EVIDENCE-BASED
+  // done exit. task-complete/done is permitted only when the todo list is
+  // verified: every todo complete AND at least one todo exists (an empty
+  // list cannot vouch, or a lazy agent escapes by never planning). Facts
+  // outrank the teleprompter prose: a done attempt gets the condition
+  // message, not the script's generic "not complete" line. Silence stays
+  // refused — evidence never rescues an empty/none reason.
+  const doneReason = normalizedReason === 'task-complete' || normalizedReason === 'done';
+  if (doneReason) {
+    if (todos && todos.total >= 1 && todos.open === 0)
+      return null;
+    let detail;
+    if (!todos)
+      detail = 'task-complete is refused: the todo list is not complete-or-verifiable right now — a done exit needs every todo complete and the list could not be verified.';
+    else if (todos.total < 1)
+      detail = 'task-complete is refused: there are no todos to prove the work against — a done exit needs todos and every one of them complete.';
+    else
+      detail = `task-complete is refused: ${todos.open} todo(s) are still open — a done exit is permitted only when every todo is complete.`;
+    logScriptExec('end-turn-refused', {
+      agent: typeof agent?.id === 'string' ? agent.id : null,
+      phase: typeof agent?.behaviorScriptPC?.phase === 'string' ? agent.behaviorScriptPC.phase : null,
+      reason: normalizedReason || 'none',
+      source: 'gate-condition',
+      open: todos ? todos.open : null,
+      total: todos ? todos.total : null,
+    });
+    return `${detail} Permitted exits: blocked, error. If work remains, take the next unblocked todo; if you are waiting on the user, question-create and continue.`;
+  }
 
   // Teleprompter rule (section 12.2(7)): when the script (or its active
   // phase) defines an endTurn handler, THAT text is the refusal — verbatim.

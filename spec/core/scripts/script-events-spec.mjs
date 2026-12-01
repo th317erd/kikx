@@ -75,9 +75,9 @@ test('resolver: per-event fallback marker for endTurn, null for undefined events
 });
 
 test('end-turn refusal text comes from the script (phase then global)', () => {
-  let phaseMsg = refuseScriptedEndTurn({ agent: agentWith('p1'), reason: 'done' });
+  let phaseMsg = refuseScriptedEndTurn({ agent: agentWith('p1'), reason: 'step-complete' });
   assert.equal(phaseMsg, 'PHASE1: not done here — keep going.');
-  let globalMsg = refuseScriptedEndTurn({ agent: agentWith('p2'), reason: 'done' });
+  let globalMsg = refuseScriptedEndTurn({ agent: agentWith('p2'), reason: 'step-complete' });
   assert.equal(globalMsg, 'GLOBAL: execution is not complete — continue.');
   let legacy = refuseScriptedEndTurn({ agent: { behaviorScript: 'SCRIPT legacy' }, reason: 'done' });
   assert.match(legacy, /not complete/i);

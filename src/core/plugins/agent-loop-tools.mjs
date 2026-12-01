@@ -56,9 +56,36 @@ export function createLoopTools(state, context) {
   // ends the turn silently when both are omitted/empty (replacing the old
   // null-response).
   let endTurn = (content) => {
+    let endReason = typeof content?.reason === 'string' ? content.reason : '';
+    // Defect 5: evidence for a done exit comes from the SAME todo snapshot
+    // the brief showed this turn (context.todoState) — the gate judges the
+    // list the agent was told about. Top-level items plus one-level children.
+    let todos = null;
+    if (endReason === 'task-complete' || endReason === 'done') {
+      let items = context.todoState?.items;
+      if (Array.isArray(items)) {
+        const tally = (list) => {
+          let open = 0;
+          let total = 0;
+          for (const item of list) {
+            total += 1;
+            if (item?.status !== 'complete')
+              open += 1;
+            if (Array.isArray(item?.children)) {
+              const sub = tally(item.children);
+              open += sub.open;
+              total += sub.total;
+            }
+          }
+          return { open, total };
+        };
+        todos = tally(items);
+      }
+    }
     let gateMessage = refuseScriptedEndTurn({
       agent: context?.agent,
-      reason: typeof content?.reason === 'string' ? content.reason : '',
+      reason: endReason,
+      todos,
     });
     if (gateMessage)
       throw new TypeError(gateMessage);
