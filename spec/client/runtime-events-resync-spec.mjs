@@ -17,6 +17,7 @@ register(new URL('./support/frame-item-loader.mjs', import.meta.url).href, impor
 installDom();
 
 const { resyncAfterRuntimeEventsReconnect } = await import('../../src/client/components/kikx-data.mjs');
+const { noteRuntimeEvent: noteRuntimeEventForTest } = await import('../../src/client/components/runtime-events-connection.mjs');
 
 function createResyncApp(overrides = {}) {
   let calls = [];
@@ -104,4 +105,45 @@ test('a failing frame reload is surfaced and the in-flight guard is cleared', as
   assert.equal(app._state.status, 'frames unavailable');
   assert.equal(app._state.statusKind, 'error');
   assert.equal(app._runtimeEventsResyncInFlight, false, 'a failure must not wedge the guard');
+});
+
+test('a failed resync marks the gap and the next live event retries it to completion', async () => {
+  let shouldFail = true;
+  let calls = [];
+  let app = createResyncApp({
+    calls,
+    async _loadFrames(sessionID, options) {
+      calls.push([ 'frames', sessionID, options ]);
+      if (shouldFail)
+        throw new Error('window fetch failed');
+    },
+  });
+  app._onRuntimeEventsReconnect = () => resyncAfterRuntimeEventsReconnect(app);
+
+  await resyncAfterRuntimeEventsReconnect(app);
+  assert.equal(app._runtimeEventsResyncNeeded, true, 'a failed catch-up must stay flagged');
+
+  // Liveness proves the stream is back: the next observed event retries the
+  // catch-up instead of leaving the gap permanently stale (the owner bug).
+  shouldFail = false;
+  noteRuntimeEventForTest(app);
+  await Promise.resolve();
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.equal(app._runtimeEventsResyncNeeded, false, 'a successful retry clears the flag');
+  let frameLoads = app.calls.filter((call) => call[0] === 'frames');
+  assert.equal(frameLoads.length, 2, 'first attempt failed, retry fetched the window');
+  assert.deepEqual(frameLoads[1], [ 'frames', 's1', { merge: true } ]);
+});
+
+test('a successful resync clears the flag and in-flight overlaps still do not stack', async () => {
+  let app = createResyncApp();
+  await resyncAfterRuntimeEventsReconnect(app);
+  assert.equal(app._runtimeEventsResyncNeeded, false);
+
+  let inFlight = resyncAfterRuntimeEventsReconnect(app);
+  let overlapping = resyncAfterRuntimeEventsReconnect(app);
+  await overlapping;
+  await inFlight;
+  assert.equal(app.calls.filter((call) => call[0] === 'sessions').length, 2, 'second call no-ops while in flight');
 });

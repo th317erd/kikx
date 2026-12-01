@@ -569,3 +569,18 @@ test('a successful open resets the reconnect backoff', async () => {
     disconnectRuntimeEvents(app);
   });
 });
+
+test('a successful open releases the reconnect-rung claim so the next outage can use rung 0', () => {
+  let app = { _state: {}, isConnected: true, _runtimeEventsAttemptedRung: 7, _runtimeEventsRetryCount: 6, _runtimeEventsLastEventAt: 0 };
+  onRuntimeEventsOpen(app);
+  assert.equal(app._runtimeEventsAttemptedRung, undefined, 'the claim must be released on success');
+  assert.equal(app._runtimeEventsRetryCount, 0);
+  assert.equal(app._state.connectionStatus, 'Connected');
+});
+
+test('a genuine drop flags the gap so a reconnect that skips the hook still catches up', () => {
+  let closed = { _state: {}, isConnected: true, _eventSource: { readyState: 2, close() {} } };
+  closed._onRuntimeEventsError = () => {};
+  onRuntimeEventsError(closed, { target: closed._eventSource });
+  assert.equal(closed._runtimeEventsResyncNeeded, true, 'a closed-stream drop marks the gap');
+});

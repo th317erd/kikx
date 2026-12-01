@@ -102,6 +102,7 @@ export async function resyncAfterRuntimeEventsReconnect(app) {
     return;
 
   app._runtimeEventsResyncInFlight = true;
+  let succeeded = false;
   // The SSE stream has no replay buffer, so any terminal EndTyping/MessageDone
   // frame sent during the drop is gone. Drop the old live-thinking projection;
   // if an agent is still thinking, the next live delta repopulates it.
@@ -116,12 +117,18 @@ export async function resyncAfterRuntimeEventsReconnect(app) {
     // replay buffer, so without this fetch a question asked while the tab was
     // disconnected would stay invisible until the next page load.
     await app._loadQuestions?.({ complete: true });
+    succeeded = true;
   } catch (error) {
     app._state.status = error.message;
     app._state.statusKind = 'error';
     app._requestRender?.();
   } finally {
     app._runtimeEventsResyncInFlight = false;
+    // Catch-up is reliable now: a FAILED resync stays flagged, and the next
+    // observed live event retries it — a transient fetch error during a
+    // reconnect used to leave the gap permanently stale (owner bug: missed
+    // frames after Reconnecting recovered).
+    app._runtimeEventsResyncNeeded = succeeded ? false : true;
   }
 }
 

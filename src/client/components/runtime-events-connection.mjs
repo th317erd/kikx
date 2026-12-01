@@ -144,6 +144,10 @@ export function onRuntimeEventsOpen(app) {
   // the initial loadSessions()/loadFrames() in connectedCallback, so resyncing
   // here would double-fetch on every page load.
   let reopened = app._runtimeEventsOpenedOnce === true;
+  // Release the manual-ladder rung claim: a successful open means the NEXT
+  // outage must be able to start again from rung 0 (it never reset before,
+  // leaving rung 0 permanently claimed after the first recovery cycle).
+  app._runtimeEventsAttemptedRung = undefined;
   clearReconnectingStatusTimer(app);
   app._runtimeEventsConnectingSince = 0;
   app._runtimeEventsLastEventAt = Date.now();
@@ -160,6 +164,13 @@ export function onRuntimeEventsOpen(app) {
 export function noteRuntimeEvent(app) {
   app._runtimeEventsLastEventAt = Date.now();
   clearReconnectingStatusTimer(app);
+  // A flagged-but-unfinished catch-up retries on the first proof of life:
+  // liveness is exactly when a backfill can succeed, and the in-flight guard
+  // keeps a burst of events to a single retry.
+  if (app._runtimeEventsResyncNeeded && !app._runtimeEventsResyncInFlight
+    && typeof app._onRuntimeEventsReconnect === 'function') {
+    app._onRuntimeEventsReconnect();
+  }
   // Receiving anything at all proves this stream is live. In particular, an
   // EventSource `error` can fire while its readyState is still OPEN; once that
   // happens, waiting for another `open` event leaves the label stuck on
@@ -180,6 +191,7 @@ export function onRuntimeEventsError(app, event = null) {
 
   if (source.readyState === CLOSED) {
     // The browser never retries a closed stream, so we have to.
+    app._runtimeEventsResyncNeeded = true;
     clearReconnectingStatusTimer(app);
     setConnectionStatus(app, DISCONNECTED_STATUS, 'error');
     scheduleManualReconnect(app);
@@ -195,8 +207,10 @@ export function onRuntimeEventsError(app, event = null) {
 
   // A drop *after* the first open must re-arm the stale-handshake clock, or the
   // watchdog's CONNECTING branch could never fire again.
-  if (source.readyState === CONNECTING)
+  if (source.readyState === CONNECTING) {
     app._runtimeEventsConnectingSince = Date.now();
+    app._runtimeEventsResyncNeeded = true;
+  }
 
   // The browser normally reopens on its own. Wait through the short retry before
   // showing Reconnecting so a normal reconnect does not strobe the status bar.
