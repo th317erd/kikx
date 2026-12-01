@@ -241,6 +241,22 @@ rendering of continuation frames (follow-up UI pass).
   (h) `coordinator_v6` as a registry library entry + demo spec; (i) full
   estate green → P6 Done block + stop the wake timer (same acceptance
   pattern as P5). One phase = one revert unit; a slice may span wakes.
+  **Done 2026-12-01** — full estate GREEN in one quiet-window run
+  (ESTATE_EXIT=0): unit 3772/3739/0/33, playwright 21/21, stagehand 25/25,
+  puppeteer 64/64, proof:live-boot 1/1. DoD per slice: (a)
+  script-compiler-spec 5/5 + validator fidelity chain; (b)
+  script-step-spec 5/5 PC movement; (c) script-events-spec 6/6
+  phase→global→fallback lookup + script-sourced refusal; (d)
+  brief-cursor-spec 5/5 phase+lap+prose; (e) vision-mission-spec 5/5
+  record fields + brief; (f) stall-guard-spec 4/4 accepted-items limit 3;
+  (g) chain-refresh-spec 3/3 depth restart on advance; (h)
+  coordinator-v6-spec 5/5 end-to-end (registry→compile→validate→
+  materialize→walk six phases→refusal=own handler→brief cursor+Vision+
+  Mission). Two earlier estate attempts were load-conditional puppeteer
+  flakes (solo-green, rotating victims, machine load 15–45 from a game
+  plus a long gcc build) — recorded, not code. Chain: 1530c475, 23e0488a,
+  787fdfad, e7e3a41d, 2154eef0, 0259a381, 4a0648bd, 9737e57e. Timer
+  stopped the same day under the owner's authorize-and-close pattern.
 
 One phase = one revert unit. P2 depends on P1; P3 depends on P2; P4 independent
 authorization.
