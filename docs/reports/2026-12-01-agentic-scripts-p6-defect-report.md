@@ -449,3 +449,47 @@ than either, and it is currently shipping.
 This defect is **not** in the four-item summary table above because it was found after that
 table was written, by getting stuck in it. It is the highest-impact of the five for anyone
 running a scripted agent to completion.
+
+---
+
+## Addendum — defect 5 confirmed in production, on the live host agent (2026-12-01, post-restart)
+
+The table in defect 5's *Measured evidence* is a fixture (`/tmp/zav-probe/exit-matrix.mjs`).
+Because a probe over synthesized fields is weaker evidence than the real tool refusing a real
+turn, the finding was reproduced two further ways against the **live** record.
+
+**1. Live record fields through the real gate.** The host agent `Zav`
+(`763ec2c8-1c74-4605-b09e-38a25419c32a`) now carries a scripted identity:
+`behaviorScript` 2 978 chars (`SCRIPT coordinator_v6`), a valid IR with phases
+`1_set_vision, 2_plan_mission, 3_confirm_plan, 4_implement, 5_prove, 6_check_vision`,
+`behaviorScriptCompiledAt 2026-12-01T19:30:59Z`, and
+`behaviorScriptPC {phase: "5_prove", lap: 1}`. Those exact fields, fetched read-only via
+`GET /api/v1/agents` and passed to `refuseScriptedEndTurn`:
+
+| `reason` | result | `source` |
+|---|---|---|
+| `done`, `task-complete`, `complete`, `finished`, `progress`, `step-complete`, `""`, `none` | **REFUSED (8/8)** | `global` |
+| `blocked`, `error` | ALLOWED | — |
+
+Control: the same object with `behaviorScript` emptied allows `done`, `task-complete` and
+`""`, so the refusal tracks the live record's script and not the harness.
+
+**2. The tool refused this session's own honest end-turn.** With this report written,
+committed and pushed (`3c7db887`), a real `end-turn` carrying `reason: "task-complete"` was
+refused with the message quoted under defect 5 — the `source: "global"` `endTurn` text from
+`coordinator_v6`. The agent's remaining options were `continue-turn` (permitted: a
+model-supplied continuation passes through `resolveTurnCompletionContinuation`) or to
+declare `blocked`/`error`. **The only ways to finish an honest turn are to keep spinning or
+to lie about being stuck** — the defect in one interaction, and the reason this addendum
+had to be written inside a continuation rather than in a normal end-turn.
+
+**Reachability, not inferred from the module:**
+`src/core/plugins/agent-loop-tools.mjs:4` imports `refuseScriptedEndTurn` and `:59` calls it
+inside the end-turn tool. The green suite encodes the behaviour at
+`spec/core/scripts/coordinator-v6-spec.mjs:117` and
+`spec/core/scripts/script-events-spec.mjs:78–82`, both asserting `reason: 'done'` is refused.
+
+**Consequence for whoever fixes this:** the host `Zav` record is scripted, so the gate is
+live on this agent today. A fix should also be validated for the reverse case — an agent
+that should *not* be able to escape (§12.1, silence must not escape the loop) — so that
+restoring an honest exit does not simply retire the gate.
