@@ -20,6 +20,7 @@ import {
   validateScriptIR,
 } from '../scripts/script-ir.mjs';
 import { normalizeStallGuardFieldValue } from '../scripts/stall-guard.mjs';
+import { CHAIN_DEPTH_RESET_FIELD } from '../runtime/autonomous-chain.mjs';
 import { normalizeTagInputList, tagNumber } from '../tags/tag-definitions.mjs';
 
 export class AgentManager {
@@ -161,6 +162,7 @@ export class AgentManager {
           : now;
       patch[BEHAVIOR_SCRIPT_PC_FIELD] = initializeScriptPC(options.ir, now);
       patch[SCRIPT_STALL_GUARD_FIELD] = null;
+      patch[CHAIN_DEPTH_RESET_FIELD] = true;
     }
     else {
       // Text without IR: the source changed, so any stored IR is stale until
@@ -169,6 +171,7 @@ export class AgentManager {
       patch[BEHAVIOR_SCRIPT_COMPILED_AT_FIELD] = null;
       patch[BEHAVIOR_SCRIPT_PC_FIELD] = null;
       patch[SCRIPT_STALL_GUARD_FIELD] = null;
+      patch[CHAIN_DEPTH_RESET_FIELD] = false;
     }
 
     return await this.updateAgent(agentID, patch);
@@ -208,7 +211,12 @@ export class AgentManager {
       }
     }
     let nextPC = { phase: next, lap, updatedAt: new Date().toISOString() };
-    await this.updateAgent(agentID, { [BEHAVIOR_SCRIPT_PC_FIELD]: nextPC });
+    await this.updateAgent(agentID, {
+      [BEHAVIOR_SCRIPT_PC_FIELD]: nextPC,
+      // P6 slice (g): every PC advance re-arms the chain refresh so an
+      // advancing script restarts its autonomous-chain depth (12.2(6)).
+      [CHAIN_DEPTH_RESET_FIELD]: true,
+    });
     return nextPC;
   }
 
@@ -403,6 +411,10 @@ export class AgentManager {
     let scriptStallGuard = hasStallGuard
       ? normalizeStallGuardFieldValue(input[SCRIPT_STALL_GUARD_FIELD])
       : (options.creating ? null : undefined);
+    let hasChainReset = Object.hasOwn(input, CHAIN_DEPTH_RESET_FIELD);
+    let chainDepthReset = hasChainReset
+      ? input[CHAIN_DEPTH_RESET_FIELD] === true
+      : (options.creating ? false : undefined);
 
     let errors = [];
     for (let key of Object.keys(config || {})) {
@@ -479,6 +491,7 @@ export class AgentManager {
       vision,
       mission,
       [SCRIPT_STALL_GUARD_FIELD]: scriptStallGuard,
+      [CHAIN_DEPTH_RESET_FIELD]: chainDepthReset,
       config,
       secrets,
       clearSecrets: input.clearSecrets,

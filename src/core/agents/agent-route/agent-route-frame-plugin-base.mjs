@@ -35,6 +35,7 @@ import {
 } from './continuation.mjs';
 import {
   canContinueWithCurrentBudget,
+  CHAIN_DEPTH_RESET_FIELD,
   createAutonomousPauseFrame,
   exceedsChainLimit,
   nextChainDepth,
@@ -442,6 +443,18 @@ export class AgentRouteFramePluginBase extends BaseFramePlugin {
 
     let now = this.clock();
     let chainDepth = normalizeChainDepth(continuation.chainDepth);
+
+    // P6 slice (g) (section 12.2(6)): an advancing script refreshes the
+    // chain — restart depth at 1 and consume the reset flag, so only steps
+    // that make NO progress can grow toward the 64-step pause.
+    if (agent?.[CHAIN_DEPTH_RESET_FIELD] === true) {
+      chainDepth = 1;
+      try {
+        await services?.agentManager?.updateAgent?.(agent.id, { [CHAIN_DEPTH_RESET_FIELD]: false });
+      } catch (_error) {
+        // Advisory: a failed flag clear must not block scheduling.
+      }
+    }
 
     // Fail-safe: an over-limit chain pauses instead of scheduling past the
     // threshold. Post one visible notice (non-routing, silent commit) and stop.

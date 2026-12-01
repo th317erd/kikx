@@ -11,6 +11,9 @@
 // is paused and one visible notice is posted. Nothing is killed; stored output
 // is intact; any user message resets the chain.
 export const MAX_AUTONOMOUS_CHAIN_STEPS = 64;
+// P6 slice (g): armed by every PC advance (and fresh script-set), consumed by
+// the scheduler to restart chain depth at 1 (section 12.2(6)).
+export const CHAIN_DEPTH_RESET_FIELD = 'chainDepthReset';
 export const AUTONOMOUS_CONTINUATION_KINDS = [
   'exec-wake-on-completion',
   'send',
