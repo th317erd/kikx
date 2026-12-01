@@ -2,6 +2,7 @@
 
 import { ToolExecutionService } from '../tools/tool-execution-service.mjs';
 import { refuseScriptedEndTurn } from '../agents/turn-completion.mjs';
+import { BEHAVIOR_SCRIPT_PC_FIELD } from '../agents/script-limits.mjs';
 import {
   AGENT_TOOL_DEFINITIONS,
   AGENT_TOOL_NAME_PATTERN,
@@ -119,6 +120,7 @@ export function createLoopTools(state, context) {
   let progress = async (content) => await recordAgentProgress(content, context);
   let setCharacter = async (input) => await setAgentCharacter(input, context);
   let setScript = async (input) => await setAgentBehaviorScript(input, context);
+  let nextStep = async (input) => await advanceAgentNextStep(input, context);
   let listScript = async (input) => await listAgentBehaviorScript(input, context);
   let help = (input) => formatToolHelp(input, context);
 
@@ -129,6 +131,7 @@ export function createLoopTools(state, context) {
     'progress': progress,
     'set-character': setCharacter,
     'script-set': setScript,
+    'next-step': nextStep,
     'script-get': listScript,
     'help': help,
   };
@@ -536,6 +539,52 @@ export async function setAgentBehaviorScript(input, context = {}) {
             behaviorScriptCompiledAt: updated?.behaviorScriptCompiledAt ?? null,
           }
         : {}),
+    },
+  };
+}
+
+// P6 slice (b): next-step moves the scripted agent's program counter — an
+// optional goto target validated against the compiled IR, otherwise the next
+// phase in document order (wrapping bumps the lap). Same mutation-authority
+// rule as script-set: self, or a coordinator over descendants.
+export async function advanceAgentNextStep(input, context = {}) {
+  let targetAgentID = normalizeOptionalPromptString(readToolString(input, [ 'agentID', 'agent' ]))
+    || normalizeOptionalPromptString(context.agent?.id);
+  if (!targetAgentID)
+    throw new TypeError('next-step requires an agent context or agent parameter');
+
+  let actorID = normalizeOptionalPromptString(context.agent?.id);
+  if (actorID && actorID !== targetAgentID) {
+    let runtime = context.frameRuntime || context.services?.frameRuntime || null;
+    let result = await checkAgentMutationAllowedForSession({
+      actorAgentID: actorID,
+      targetAgentID,
+      session: context.session || null,
+      runtime,
+    });
+    if (!result.allowed) {
+      let error = new TypeError(`${actorID} may not modify ${targetAgentID} (${result.reason}). Only the agent itself, or a coordinator over descendants, may do that.`);
+      error.status = 403;
+      throw error;
+    }
+  }
+
+  let agentManager = resolveService(context.services, 'agentManager');
+  if (!agentManager?.advanceAgentScriptPC)
+    throw new Error('next-step requires agentManager.advanceAgentScriptPC()');
+
+  let to = normalizeOptionalPromptString(readToolString(input, [ 'to', 'phase', 'goto' ]));
+  let pc = await agentManager.advanceAgentScriptPC(targetAgentID, to ? { to } : undefined);
+  if (context.agent && targetAgentID === context.agent.id)
+    context.agent[BEHAVIOR_SCRIPT_PC_FIELD] = pc;
+
+  return {
+    type: 'ToolResult',
+    action: 'next-step',
+    content: {
+      agentID: targetAgentID,
+      phase: pc.phase,
+      lap: pc.lap,
     },
   };
 }

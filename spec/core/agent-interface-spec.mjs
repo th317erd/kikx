@@ -380,6 +380,7 @@ test('AgentInterface base loop runs first-message hook before asking the provide
     'continue-turn',
     'end-turn',
     'help',
+    'next-step',
     'progress',
     'route',
     'script-get',

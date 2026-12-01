@@ -220,6 +220,30 @@ export const AGENT_TOOL_DEFINITIONS = [
     },
   },
   {
+    name: 'next-step',
+    description: 'Advance your behaviorScript program counter to the next phase — or jump with an optional goto target. Movement through a compiled script: without `to` you walk phases in document order (wrapping starts a new lap); with `to` the target must be a declared phase.',
+    help: [
+      'Use next-step when your behaviorScript has phases and you have finished the current one.',
+      'Omit to to advance to the next phase in order; wrapping back to the first phase increments your lap.',
+      'Pass to (or phase/goto) to jump to a specific declared phase.',
+      'Requires a compiled script: script-set the source with IR first. Unscripted agents are refused.',
+      'Same authority as script-set: yourself, or a coordinator over descendants.',
+    ].join(' '),
+    parameters: {
+      type: 'object',
+      properties: {
+        to: {
+          type: 'string',
+          description: 'Declared phase id to jump to (for example p2_prove). Omit to advance in document order.',
+        },
+        agent: {
+          type: 'string',
+          description: 'Target agent id. Defaults to yourself.',
+        },
+      },
+    },
+  },
+  {
     name: 'script-set',
     description: 'Persistently update a behavioral script (AGIS) — for yourself, or for a coordinator: a descendant agent. The script defines how the agent works through its todos, turn after turn.',
     help: [
@@ -252,7 +276,7 @@ export const AGENT_TOOL_DEFINITIONS = [
 
 export const AGENT_TOOL_NAME_PATTERN = /^[A-Za-z0-9_-]+$/;
 export const DELEGATION_TOOL_NAMES = new Set([ 'session-create', 'session-invite-agents' ]);
-export const REVIEW_ONLY_TOOL_DENYLIST = new Set([ 'write-file', 'script-set' ]);
+export const REVIEW_ONLY_TOOL_DENYLIST = new Set([ 'write-file', 'script-set', 'next-step' ]);
 export const REVIEW_ONLY_AGENT_PATTERN = /\b(?:qa|q\.a\.|tester|quality|ux|user[-\s]?experience|designer|reviewer|security|product|coordinator)\b/i;
 export const AVOIDABLE_DEFERRAL_PATTERNS = [
   /\b(?:should|shall)\s+i\s+(?:continue|proceed|read|inspect|review|run|start|create|update|check|look|audit|test)\b/i,

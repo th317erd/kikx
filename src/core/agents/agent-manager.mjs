@@ -170,6 +170,44 @@ export class AgentManager {
     return await this.updateAgent(agentID, patch);
   }
 
+  // P6 slice (b): movement — advance the program counter. No target walks
+  // phases in document order (wrapping bumps the lap); an explicit target is
+  // validated against the compiled IR (section 12.2(7)). Requires a compiled
+  // script: legacy text-only agents are refused with a clear message.
+  async advanceAgentScriptPC(agentID, options = {}) {
+    let agent = await this.getAgent(agentID);
+    if (!agent)
+      throw new TypeError(`advanceAgentScriptPC: unknown agent ${agentID}`);
+    let ir = agent[BEHAVIOR_SCRIPT_IR_FIELD];
+    if (!ir || !Array.isArray(ir.phases) || ir.phases.length === 0)
+      throw new TypeError('next-step requires a compiled script: script-set the source with IR first');
+    let labels = ir.phases.map((phase) => phase.id);
+    let pc = agent[BEHAVIOR_SCRIPT_PC_FIELD] || { phase: null, lap: 1 };
+    let to = typeof options.to === 'string' ? options.to.trim() : '';
+    let lap = Number.isFinite(pc.lap) && pc.lap >= 1 ? pc.lap : 1;
+    let next;
+    if (to !== '') {
+      if (!labels.includes(to))
+        throw new TypeError(`unknown phase "${to}" (known: ${labels.join(', ')})`);
+      next = to;
+    }
+    else {
+      let index = labels.indexOf(pc.phase);
+      if (index === -1)
+        next = labels[0];
+      else if (index + 1 >= labels.length) {
+        next = labels[0];
+        lap += 1;
+      }
+      else {
+        next = labels[index + 1];
+      }
+    }
+    let nextPC = { phase: next, lap, updatedAt: new Date().toISOString() };
+    await this.updateAgent(agentID, { [BEHAVIOR_SCRIPT_PC_FIELD]: nextPC });
+    return nextPC;
+  }
+
   async setAgentCrowned(agentID, crowned = true) {
     let updated = await this.agentStore.setAgentCrowned(agentID, crowned === true);
     return typeof this.agentStore.getAgent === 'function' ? await this.getAgent(agentID) : updated;
