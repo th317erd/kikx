@@ -70,7 +70,13 @@ test('every registered script ends with the fixed terminator before END', () => 
 
 test('coordinator-loop is a continuous loop with named exits', () => {
   let { script } = getBehaviorScript('coordinator-loop');
-  assert.ok(script.includes('loop until'));
+  // P6 template migration: this used to assert the pre-P6 `loop until` syntax,
+  // which compileScriptSource cannot parse. The template now runs as named
+  // phases, so the loop is expressed by the script stepping between them.
+  // The behavioural contract this test exists for is unchanged and still
+  // asserted below: continuous operation, named exits, non-blocking questions.
+  assert.match(script, /^phase \S+ \{/m, 'coordinator-loop must declare phases');
+  assert.doesNotMatch(script, /^\s*loop\b/m, 'the pre-P6 loop grammar no longer compiles');
   assert.ok(script.includes('continue-turn'));
   assert.ok(script.includes('delayMs'));
   assert.ok(script.includes('surface the question in your progress update'));
