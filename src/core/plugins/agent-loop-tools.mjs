@@ -3,6 +3,7 @@
 import { ToolExecutionService } from '../tools/tool-execution-service.mjs';
 import { refuseScriptedEndTurn } from '../agents/turn-completion.mjs';
 import { BEHAVIOR_SCRIPT_PC_FIELD } from '../agents/script-limits.mjs';
+import { resolveScriptEvent } from '../scripts/script-events.mjs';
 import {
   AGENT_TOOL_DEFINITIONS,
   AGENT_TOOL_NAME_PATTERN,
@@ -578,9 +579,33 @@ export async function advanceAgentNextStep(input, context = {}) {
   if (context.agent && targetAgentID === context.agent.id)
     context.agent[BEHAVIOR_SCRIPT_PC_FIELD] = pc;
 
+  // Event layer: after landing on the new phase, surface the script's
+  // todoListEmpty handler when the target's todo list is genuinely empty —
+  // the teleprompter line the model acts on (prove or plan). Graceful when
+  // no todo store is present.
+  let event;
+  let record = typeof agentManager.getAgent === 'function'
+    ? await agentManager.getAgent(targetAgentID)
+    : null;
+  let resolved = record ? resolveScriptEvent(record, 'todoListEmpty') : null;
+  if (typeof resolved?.say === 'string') {
+    let store = context.agentTodoStore || context.services?.agentTodoStore || null;
+    if (typeof store?.getTodoState === 'function') {
+      try {
+        let state = await store.getTodoState(targetAgentID);
+        let items = Array.isArray(state?.items) ? state.items : (Array.isArray(state) ? state : null);
+        if (Array.isArray(items) && items.length === 0)
+          event = { name: 'todoListEmpty', say: resolved.say, source: resolved.source };
+      } catch (_error) {
+        // A store failure must not break movement — the event is advisory.
+      }
+    }
+  }
+
   return {
     type: 'ToolResult',
     action: 'next-step',
+    ...(event ? { event } : {}),
     content: {
       agentID: targetAgentID,
       phase: pc.phase,

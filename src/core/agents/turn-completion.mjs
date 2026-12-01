@@ -1,5 +1,7 @@
 'use strict';
 
+import { resolveScriptEvent } from '../scripts/script-events.mjs';
+
 // P5(b) — turn-completion hook (plan §12.2(6)): "scheduler re-wake —
 // silence does not escape the loop." Called at the route seam where a turn
 // finishes (agent-route-frame-plugin.mjs, where continuation was only ever
@@ -46,6 +48,12 @@ export function refuseScriptedEndTurn({ agent, reason } = {}) {
   let normalizedReason = typeof reason === 'string' ? reason.trim() : '';
   if (PERMITTED_SCRIPT_END_REASONS.has(normalizedReason))
     return null;
+
+  // Teleprompter rule (section 12.2(7)): when the script (or its active
+  // phase) defines an endTurn handler, THAT text is the refusal — verbatim.
+  const scripted = resolveScriptEvent(agent, 'endTurn');
+  if (typeof scripted?.say === 'string' && scripted.say.trim() !== '')
+    return scripted.say;
 
   let phase = typeof agent.behaviorScriptPC?.phase === 'string' && agent.behaviorScriptPC.phase !== ''
     ? agent.behaviorScriptPC.phase
