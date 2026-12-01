@@ -31,12 +31,15 @@ test('unknown template IDs resolve to null', () => {
   assert.equal(isBehaviorScriptID('nope'), false);
 });
 
-test('registry ships the four library templates', () => {
+test('registry ships the library templates', () => {
   let ids = listBehaviorScripts().map((entry) => entry.id).sort();
-  assert.deepEqual(ids, [ 'coordinator-loop', 'coordinator-v6', 'design', 'engineer', 'qa' ]);
+  // coordinator-default is the designated default (script-registry.mjs). It
+  // joined the four migrated templates plus coordinator-v6: a coordinator now
+  // has a template that carries BOTH the Vision spine and the team loop.
+  assert.deepEqual(ids, [ 'coordinator-default', 'coordinator-loop', 'coordinator-v6', 'design', 'engineer', 'qa' ]);
   for (let id of ids) {
     let template = getBehaviorScript(id);
-    assert.ok(template.script.includes(`SCRIPT ${id === 'coordinator-loop' ? 'coordinator_loop' : id === 'coordinator-v6' ? 'coordinator_v6' : id === 'design' ? 'design_loop' : id === 'engineer' ? 'engineer_loop' : 'qa_loop'}`));
+    assert.ok(template.script.includes(`SCRIPT ${id === 'coordinator-default' ? 'coordinator_default' : id === 'coordinator-loop' ? 'coordinator_loop' : id === 'coordinator-v6' ? 'coordinator_v6' : id === 'design' ? 'design_loop' : id === 'engineer' ? 'engineer_loop' : 'qa_loop'}`));
   }
 });
 

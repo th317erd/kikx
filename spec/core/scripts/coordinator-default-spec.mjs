@@ -1,0 +1,202 @@
+'use strict';
+
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  DEFAULT_BEHAVIOR_SCRIPT_ID,
+  getBehaviorScript,
+  listBehaviorScripts,
+} from '../../../src/core/scripts/script-registry.mjs';
+import { validateScriptIR } from '../../../src/core/scripts/script-ir.mjs';
+import { AgentManager } from '../../../src/core/agents/agent-manager.mjs';
+import { AgentInterface, PluginRegistry } from '../../../src/core/plugins/index.mjs';
+import { createLoopTools, setAgentBehaviorScript } from '../../../src/core/plugins/agent-loop-tools.mjs';
+import { createLoopState } from '../../../src/core/plugins/agent-loop-state.mjs';
+import { refuseScriptedEndTurn } from '../../../src/core/agents/turn-completion.mjs';
+import { buildStartBrief } from '../../../src/core/plugins/agent-brief-template.mjs';
+
+// Why this template exists: neither existing coordinator carried the whole job.
+// coordinator-v6 had the Vision spine but was team-blind (no dispatch, no
+// monitor, no validate); coordinator-loop had the team phases but no Vision
+// spine and degenerate branch rotation. This spec pins that the default
+// coordinator carries BOTH, so a coordinator bot and the team it runs are not
+// two different disciplines.
+
+const PHASES = [
+  '1_set_vision',
+  '2_plan_mission',
+  '3_confirm_plan',
+  '4_dispatch',
+  '5_monitor',
+  '6_prove',
+  '7_check_vision',
+];
+
+class CoordTestProvider extends AgentInterface {
+  static pluginID = 'coord-default-test';
+  static displayName = 'Coordinator Default Test';
+  static description = 'Provider for the default coordinator template tests';
+  static configFields = [];
+}
+
+function createMemoryStore() {
+  let agents = new Map();
+  return {
+    async createAgent(input) {
+      let id = `agent_${agents.size + 1}`;
+      let agent = { id, enabled: true, createdAt: 1, updatedAt: 1, ...input };
+      agents.set(id, agent);
+      return agent;
+    },
+    async getAgent(id) {
+      return agents.get(id);
+    },
+    async updateAgent(id, patch) {
+      let agent = agents.get(id);
+      Object.assign(agent, patch, { updatedAt: 2 });
+      return agent;
+    },
+    async listAgents() {
+      return [ ...agents.values() ];
+    },
+  };
+}
+
+function createManager() {
+  let pluginRegistry = new PluginRegistry({ logger: { warn() {} } });
+  pluginRegistry.registerAgentProvider('coord-default-test', CoordTestProvider);
+  return new AgentManager({ pluginRegistry, agentStore: createMemoryStore() });
+}
+
+test('the registry designates exactly one default coordinator template', () => {
+  assert.equal(DEFAULT_BEHAVIOR_SCRIPT_ID, 'coordinator-default');
+  let defaults = listBehaviorScripts().filter((entry) => entry.isDefault);
+  assert.equal(defaults.length, 1, 'exactly one template may be the default');
+  assert.equal(defaults[0].id, 'coordinator-default');
+  let byId = listBehaviorScripts().find((entry) => entry.id === 'coordinator-default');
+  assert.equal(byId.isDefault, true);
+  assert.equal(typeof byId.description, 'string');
+  assert.ok(byId.description.length > 0);
+});
+
+test('the default coordinator source compiles to a valid seven-phase IR', () => {
+  let template = getBehaviorScript('coordinator-default');
+  assert.ok(template, 'template must resolve');
+  assert.ok(template.script.includes('SCRIPT coordinator_default'));
+  let validation = validateScriptIR(template.ir);
+  assert.equal(validation.ok, true, JSON.stringify(validation.errors));
+  assert.deepEqual(validation.labels, PHASES);
+});
+
+test('every phase carries prose, because prose is the only guidance the brief renders', () => {
+  let { ir } = getBehaviorScript('coordinator-default');
+  for (let phase of ir.phases) {
+    assert.ok(Array.isArray(phase.prose) && phase.prose.length > 0, `${phase.id} carries no prose`);
+    assert.ok(phase.prose.join(' ').trim().length > 40, `${phase.id} prose is too thin to guide`);
+    assert.ok(Array.isArray(phase.branch) && phase.branch.length > 0, `${phase.id} has no branch arms`);
+  }
+});
+
+test('the default coordinator carries the Vision spine', () => {
+  let { script } = getBehaviorScript('coordinator-default');
+  assert.match(script, /Your Vision lives in your record field/);
+  assert.match(script, /derived project Vision/, 'it must teach that an empty field inherits the project Vision');
+  assert.match(script, /Mission = |narrow to a Mission/, 'Vision must narrow into a Mission');
+  assert.match(script, /expand the Vision into new territory/);
+  assert.ok(script.includes('question-create'), 'questions are non-blocking, not a stall');
+});
+
+test('the default coordinator carries the team discipline coordinator-v6 lacked', () => {
+  let { script } = getBehaviorScript('coordinator-default');
+  // Dispatching is not enough: each item must carry the delegation contract.
+  assert.match(script, /owner, cwd,\s+the files or seam it owns, definition of done, required proof/);
+  assert.match(script, /Delegation transfers\s+work, not accountability/s);
+  assert.match(script, /Never infer team status from\s+memory or from a stale snapshot/s);
+  // Measurement, and the response to each worker outcome.
+  assert.match(script, /Measure worker state with evidence/);
+  assert.match(script, /do not silently\s+do its work in the same file/s);
+  // Anti-race and producer-before-consumer, both of which v6 never stated.
+  assert.match(script, /Two\s+workers in one file is a plan defect/s);
+  assert.match(script, /never start a consumer before its\s+producer exists/s);
+  // Evidence discipline, matching the project's own standard.
+  assert.match(script, /a check that\s+passes with and without the fix is not evidence/s);
+});
+
+test('the default coordinator does not instruct the bare word done as an end-turn reason', () => {
+  // The gate accepts `done` as a task-complete spelling (turn-completion.mjs),
+  // but only with a fully complete list. A template that says `reason=done`
+  // teaches an exit the gate may refuse; the contract wording must not.
+  let { script } = getBehaviorScript('coordinator-default');
+  assert.doesNotMatch(script, /reason=done/);
+  assert.match(script, /permitted exit/);
+});
+
+test('script-set by id materializes source, IR, and the phase-1 cursor', async () => {
+  let manager = createManager();
+  let agent = await manager.createAgent({ name: 'Coord', pluginID: 'coord-default-test' });
+  let ctx = { services: { agentManager: manager }, agent: { id: agent.id }, isCoordinator: true };
+  let result = await setAgentBehaviorScript({ scriptID: 'coordinator-default' }, ctx);
+  assert.equal(result.action, 'script-set');
+  assert.equal(result.content.scriptID, 'coordinator-default');
+  let stored = await manager.getAgent(agent.id);
+  assert.ok(stored.behaviorScript.includes('SCRIPT coordinator_default'));
+  assert.equal(stored.behaviorScriptIR.phases.length, 7);
+  assert.equal(stored.behaviorScriptPC.phase, '1_set_vision');
+  assert.equal(stored.behaviorScriptPC.lap, 1);
+});
+
+test('movement walks all seven phases and wraps to lap 2', async () => {
+  let manager = createManager();
+  let agent = await manager.createAgent({ name: 'Coord', pluginID: 'coord-default-test' });
+  await setAgentBehaviorScript({ scriptID: 'coordinator-default' }, {
+    services: { agentManager: manager },
+    agent: { id: agent.id },
+    isCoordinator: true,
+  });
+  let tools = createLoopTools(createLoopState(), {
+    services: { agentManager: manager },
+    agent: { id: agent.id },
+    isCoordinator: true,
+  });
+  let seen = [];
+  for (let i = 0; i < PHASES.length; i++) {
+    let r = await tools['next-step']({});
+    seen.push(r.content.phase);
+  }
+  assert.deepEqual(seen, PHASES.slice(1).concat([ '1_set_vision' ]));
+  let final = await manager.getAgent(agent.id);
+  assert.equal(final.behaviorScriptPC.phase, '1_set_vision');
+  assert.equal(final.behaviorScriptPC.lap, 2);
+});
+
+test('the end-turn refusal is the script own global handler text', async () => {
+  let manager = createManager();
+  let agent = await manager.createAgent({ name: 'Coord', pluginID: 'coord-default-test' });
+  await setAgentBehaviorScript({ scriptID: 'coordinator-default' }, {
+    services: { agentManager: manager },
+    agent: { id: agent.id },
+    isCoordinator: true,
+  });
+  let stored = await manager.getAgent(agent.id);
+  let message = refuseScriptedEndTurn({ agent: stored, reason: 'done' });
+  assert.equal(typeof message, 'string');
+  assert.match(message, /question-create/);
+  assert.match(message, /not complete/i);
+  assert.equal(refuseScriptedEndTurn({ agent: stored, reason: 'blocked' }), null);
+});
+
+test('the brief carries cursor and the derived Vision for a default coordinator', async () => {
+  let manager = createManager();
+  let agent = await manager.createAgent({ name: 'Coord', pluginID: 'coord-default-test' });
+  await setAgentBehaviorScript({ scriptID: 'coordinator-default' }, {
+    services: { agentManager: manager },
+    agent: { id: agent.id },
+    isCoordinator: true,
+  });
+  let stored = await manager.getAgent(agent.id);
+  let text = buildStartBrief({ agent: stored, pluginRegistry: { listPromptSections: () => [] } }).text;
+  assert.match(text, /Cursor — phase: 1_set_vision \(lap 1\)/);
+  assert.ok(text.includes('mimics real human thought'), 'a default coordinator starts with the project aim');
+  assert.ok(text.includes('Your Vision lives in your record field.'), 'phase prose rides the cursor');
+});

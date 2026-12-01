@@ -79,15 +79,24 @@ frame or a test, it is not a claim Kikx should accept — including from Kikx.
 
 ## Derivation and override
 
-Every agent carries `vision` and `mission` fields, injected into its start brief
-when non-empty. The rule is:
+Every agent carries `vision` and `mission` fields. The rule, which is now
+enforced in code rather than stated as an intention:
 
-- The **project Vision is this document.** An agent's `vision` field derives from
-  it; a fresh agent must not have to re-invent the direction each session.
-- A **sub-session may override it** with a narrower Vision where the work warrants
-  it — a mission-specific framing that still honours the aim above.
-- An **empty Vision is a defect, not a default.** A scripted agent whose phase
-  asks "is the Vision fully met?" cannot answer that question against nothing.
+- The **project Vision is this document**, and `src/core/agents/project-vision.mjs`
+  carries it in executable form. `docs/vision.md` is the authority; a spec
+  (`spec/core/scripts/project-vision-spec.mjs`) fails if the two drift apart,
+  so the code copy cannot quietly become a second opinion.
+- A **declared `vision` field overrides it** — that is how a sub-session replaces
+  the project Vision with a narrower one, and the brief labels that line as the
+  agent's own so a reader can tell the two apart.
+- An **empty `vision` field derives this document.** The start brief then carries
+  the project Vision labelled `derived project vision from docs/vision.md`
+  instead of omitting the line. That is the fix for "an empty Vision is a defect,
+  not a default": a scripted agent whose phase asks "is the Vision fully met?"
+  now always has something to answer against.
+- **Mission has no derivation.** It is the current implementation focus, so a
+  derived Mission would be a fabricated one; the brief omits the line when the
+  field is empty.
 
 ## What this Vision is not
 

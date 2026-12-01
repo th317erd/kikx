@@ -2,6 +2,7 @@
 
 import { MAX_CHARACTER_COMPRESSED_LENGTH } from '../agents/character-limits.mjs';
 import { MAX_BEHAVIOR_SCRIPT_LENGTH } from '../agents/script-limits.mjs';
+import { DEFAULT_BEHAVIOR_SCRIPT_ID } from '../scripts/script-registry.mjs';
 
 // Providers build model-facing tool schemas from `description || help`; when a
 // description exists, `help` is NOT sent. Keep mandatory communication rules in
@@ -249,7 +250,7 @@ export const AGENT_TOOL_DEFINITIONS = [
     description: 'Persistently update a behavioral script (AGIS) — for yourself, or for a coordinator: a descendant agent. The script defines how the agent works through its todos, turn after turn.',
     help: [
       'Use script-set when the user asks to change how an agent works through its todos: its behavioral loop, phases, or continuation discipline.',
-      'Provide either behaviorScript (AGIS phase/branch source — it is compiled on set, and text that will not compile is refused with the compiler\'s own message) or scriptID to materialize a library template. Known template IDs include coordinator-loop.',
+      `Provide either behaviorScript (AGIS phase/branch source — it is compiled on set, and text that will not compile is refused with the compiler's own message) or scriptID to materialize a library template. The default coordinator template is ${DEFAULT_BEHAVIOR_SCRIPT_ID}: it carries both the Vision spine (set Vision, plan Mission, check Vision) and the team loop (dispatch, monitor, validate). Other templates include coordinator-loop, coordinator-v6, engineer, qa, and design.`,
       'Omit agent to change yourself. A coordinator may set a descendant agent; nobody may change anything upstream.',
       'An empty behaviorScript string clears the script (agent returns to default behavior).',
     ].join(' '),
@@ -263,7 +264,7 @@ export const AGENT_TOOL_DEFINITIONS = [
         },
         scriptID: {
           type: 'string',
-          description: 'Library template ID to materialize (for example coordinator-loop). Mutually exclusive with behaviorScript; when both are given, scriptID wins.',
+          description: `Library template ID to materialize. Default coordinator: ${DEFAULT_BEHAVIOR_SCRIPT_ID}. Also coordinator-loop, coordinator-v6, engineer, qa, design. Mutually exclusive with behaviorScript; when both are given, scriptID wins.`,
         },
         agent: {
           type: 'string',
