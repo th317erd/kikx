@@ -14,7 +14,7 @@ and the HTTP surface that can mutate agent records.
 
 This report exists because the owner asked for a written defect list to hand to the
 feature's author rather than having the fixes made in the testing lane. Five defects
-are open. Everything below was **measured**, not inferred from reading source:
+were open when this was written. Everything below was **measured**, not inferred from reading source:
 each item names the probe and the observed output.
 
 ---
@@ -23,10 +23,10 @@ each item names the probe and the observed output.
 
 | # | Defect | Severity | Status |
 |---|--------|----------|--------|
-| 1 | `script-set` with custom AGIS text stores it but never compiles it — the feature goes silently inert behind a success response | **High** | Open |
-| 2 | `PATCH /api/v1/agents/:id` replaces `behaviorScript` without recompiling — stale IR and stale program counter persist | **High** (latent today) | Open |
-| 3 | The stall guard measures cumulative completed todos, so after the first acceptance it can never fire | **Medium** | Open |
-| 4 | The remediation that defect 1's error message names is unreachable from the tool surface (`script-set` has no `ir` parameter) | **Medium** | Open |
+| 1 | `script-set` with custom AGIS text stores it but never compiles it — the feature goes silently inert behind a success response | **High** | **Fixed in `8ab4e30c`** |
+| 2 | `PATCH /api/v1/agents/:id` replaces `behaviorScript` without recompiling — stale IR and stale program counter persist | **High** (latent today) | **Fixed in `8ab4e30c`** |
+| 3 | The stall guard measures cumulative completed todos, so after the first acceptance it can never fire | **Medium** | **Fixed in `8ab4e30c`** |
+| 4 | The remediation that defect 1's error message names is unreachable from the tool surface (`script-set` has no `ir` parameter) | **Medium** | **Fixed in `8ab4e30c`** |
 | 5 | A scripted agent has **no permitted exit when its work is genuinely done** — `done`/`task-complete` are refused in every phase; only `blocked`/`error` are allowed | **High** | **Fixed upstream in `76f7132e`** — verified, see addendum |
 | 6 | The defect-5 fix made "done" mean "the whole todo list is complete", so a scripted agent whose turn work is finished but whose list carries **unrelated open todos has no honest end-turn at all** — every reason except `blocked`/`error` is refused | **High** | Open — found by being unable to end the verification turn |
 
@@ -39,10 +39,19 @@ for anyone running a scripted agent to completion, and it is the one that refuse
 testing turn from ending after the report itself was written and pushed. Full detail
 is in "Defect 5" below.
 
-**Defects 1–4 are still open at `76f7132e`** (re-read this session: `setAgentBehaviorScript`
-still does not compile free text; the PATCH route still calls `updateAgent`; the stall
-guard still takes a cumulative `acceptCount`; the `script-set` schema still declares
-`additionalProperties: false` with no `ir`). Only defect 5 has been fixed.
+**Defects 1–4 were fixed after this report was handed off, in `8ab4e30c`**
+(testing lane, red-first, pushed). The loci named above are stale as of that commit:
+`setAgentBehaviorScript` now compiles free text through a shared resolver
+(`src/core/scripts/script-compile-on-set.mjs`) and refuses what will not compile;
+the PATCH route dispatches script fields through `updateAgentScript` so it is no
+longer a weaker door; the stall guard measures the per-advance delta and stores
+`acceptedSinceLastAdvance`; and the `script-set` schema plus its error text now
+agree about `ir`. Proof and negative control are in the commit message; the rest
+of this report is left as written because the measurements were real at the time.
+**What is still genuinely open: defect 6** (the turn-start `todoState` snapshot is
+stale until the next turn), plus one operational gap — the fixes are committed and
+pushed but were NOT live on `:3001` (pid 3708611, started 13:36; commits are 15:38
+and 15:46) until that process is restarted.
 
 **Fixed in the testing lane (not part of this report):** four of the five registry
 templates could not be compiled at all; they are migrated to the phase/branch grammar
