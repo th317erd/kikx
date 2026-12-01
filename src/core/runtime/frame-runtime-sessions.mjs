@@ -3,6 +3,8 @@
 import { FrameEngine } from '../frames/frame-engine.mjs';
 import { installRuntimeMethods } from './frame-runtime-mixins.mjs';
 import { sessionSuspensionMethods } from './frame-runtime-session-suspension.mjs';
+import { resolveService } from './frame-runtime-normalize.mjs';
+import { applyCoordinatorDefaultScript } from '../scripts/apply-coordinator-default.mjs';
 import {
   COORDINATOR_MAX_ANCESTOR_DEPTH,
   parentSessionIDOf,
@@ -287,7 +289,34 @@ const sessionMethods = {
     // a coordinator, and it is deliberately the full resolver: in a session
     // below a coordinated ancestor, rules 1-2 answer before rule 3, so a child
     // holding only non-coordinator bots is never crowned (owner requirement 1).
-    await this.applyTreeCoordinator(entry);
+    let resolution = await this.applyTreeCoordinator(entry);
+
+    // Promotion is a creation door too, and it was the one that skipped the
+    // owner's rule. The first bot invited into an uncoordinated session is
+    // crowned right here, and a crowned coordinator that carries no script is a
+    // team with a leader and no discipline -- the exact thing the other two
+    // doors (session-create, /set-coordinator-bot) were fixed to stop.
+    //
+    // Two properties keep this safe. It fires only on an actual PROMOTION, so a
+    // plain worker joining an already-led session is never handed a
+    // coordinator's script. And applyCoordinatorDefaultScript declines an
+    // authored script and never throws, so the invite cannot fail after the
+    // session already points at this agent.
+    let promotedToCoordinator =
+      resolution?.source === 'promoted' && resolution.coordinatorAgentID === agentID;
+    let coordinatorDefault;
+    if (promotedToCoordinator) {
+      let agentManager = resolveService(this.services, 'agentManager');
+      let target = agent;
+      if (typeof agentManager?.getAgent === 'function') {
+        try {
+          target = (await agentManager.getAgent(agentID)) || agent;
+        } catch (_error) {
+          target = agent;
+        }
+      }
+      coordinatorDefault = await applyCoordinatorDefaultScript({ agent: target, agentManager });
+    }
     let stamp = this.nextClockStamp();
     entry.session.updatedAt = input.updatedAt || input.invitedAt || stamp.at;
     entry.session.updatedClock = input.updatedClock || input.invitedClock || stamp.clock;
@@ -318,6 +347,8 @@ const sessionMethods = {
       session: entry.session,
       agentID,
       alreadyParticipant,
+      promotedToCoordinator,
+      ...(coordinatorDefault ? { coordinatorDefault } : {}),
     };
   },
 

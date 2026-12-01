@@ -461,6 +461,7 @@ export class SessionInviteAgentsTool extends SessionTool {
     let invited = [];
     let wokeAgentIDs = [];
     let session = null;
+    let coordinatorDefault;
 
     for (let agent of agents) {
       let result = await runtime.inviteAgentToSession(sessionID, agent, {
@@ -471,6 +472,13 @@ export class SessionInviteAgentsTool extends SessionTool {
         agent: sanitizeAgent(agent),
         alreadyParticipant: result.alreadyParticipant === true,
       });
+
+      // An invite is a coordinator-creation door: the first bot into an
+      // uncoordinated session is crowned by the runtime resolver. The runtime
+      // applies the default template there, and this tool must report it or the
+      // door is silent from the outside (the defect this fixes).
+      if (result.coordinatorDefault)
+        coordinatorDefault = { agentID: agent.id, ...result.coordinatorDefault };
 
       if (!result.alreadyParticipant && params.wake !== false && agent.id !== this.context.agent?.id) {
         await wakeInvitedAgent(runtime, {
@@ -489,6 +497,7 @@ export class SessionInviteAgentsTool extends SessionTool {
       invited,
       invitedAgentIDs: invited.map((entry) => entry.agent.id),
       wokeAgentIDs,
+      ...(coordinatorDefault ? { coordinatorDefault } : {}),
     };
   }
 }
