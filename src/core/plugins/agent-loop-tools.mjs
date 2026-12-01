@@ -2,8 +2,9 @@
 
 import { ToolExecutionService } from '../tools/tool-execution-service.mjs';
 import { refuseScriptedEndTurn } from '../agents/turn-completion.mjs';
-import { BEHAVIOR_SCRIPT_PC_FIELD } from '../agents/script-limits.mjs';
+import { BEHAVIOR_SCRIPT_PC_FIELD, SCRIPT_STALL_GUARD_FIELD } from '../agents/script-limits.mjs';
 import { resolveScriptEvent } from '../scripts/script-events.mjs';
+import { nextStallGuardState, buildStallNotice } from '../scripts/stall-guard.mjs';
 import {
   AGENT_TOOL_DEFINITIONS,
   AGENT_TOOL_NAME_PATTERN,
@@ -602,10 +603,33 @@ export async function advanceAgentNextStep(input, context = {}) {
     }
   }
 
+  // Stall guard (section 12.4): count ACCEPTED todos at every advance; N
+  // consecutive zero-acceptance advances => stalled notice + owner question.
+  // Guard state rides the agent record; a fresh script-set resets it.
+  let stall;
+  if (record) {
+    let store = context.agentTodoStore || context.services?.agentTodoStore || null;
+    if (typeof store?.getTodoState === 'function') {
+      try {
+        let todoState = await store.getTodoState(targetAgentID);
+        let todoItems = Array.isArray(todoState?.items) ? todoState.items : [];
+        let acceptCount = todoItems.filter((item) => item?.status === 'complete').length;
+        let guard = nextStallGuardState(record[SCRIPT_STALL_GUARD_FIELD], { lap: pc.lap, acceptCount });
+        if (typeof agentManager.updateAgent === 'function')
+          await agentManager.updateAgent(targetAgentID, { [SCRIPT_STALL_GUARD_FIELD]: guard });
+        if (guard.stalled)
+          stall = { streak: guard.zeroAcceptStreak, notice: buildStallNotice(guard.zeroAcceptStreak) };
+      } catch (_error) {
+        // Advisory: a store failure must not break movement.
+      }
+    }
+  }
+
   return {
     type: 'ToolResult',
     action: 'next-step',
     ...(event ? { event } : {}),
+    ...(stall ? { stall } : {}),
     content: {
       agentID: targetAgentID,
       phase: pc.phase,

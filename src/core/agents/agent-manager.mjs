@@ -10,6 +10,7 @@ import {
   BEHAVIOR_SCRIPT_COMPILED_AT_FIELD,
   BEHAVIOR_SCRIPT_IR_FIELD,
   BEHAVIOR_SCRIPT_PC_FIELD,
+  SCRIPT_STALL_GUARD_FIELD,
   normalizeBehaviorScript,
 } from './script-limits.mjs';
 import {
@@ -18,6 +19,7 @@ import {
   normalizeScriptPCFieldValue,
   validateScriptIR,
 } from '../scripts/script-ir.mjs';
+import { normalizeStallGuardFieldValue } from '../scripts/stall-guard.mjs';
 import { normalizeTagInputList, tagNumber } from '../tags/tag-definitions.mjs';
 
 export class AgentManager {
@@ -158,6 +160,7 @@ export class AgentManager {
           ? options.compiledAt
           : now;
       patch[BEHAVIOR_SCRIPT_PC_FIELD] = initializeScriptPC(options.ir, now);
+      patch[SCRIPT_STALL_GUARD_FIELD] = null;
     }
     else {
       // Text without IR: the source changed, so any stored IR is stale until
@@ -165,6 +168,7 @@ export class AgentManager {
       patch[BEHAVIOR_SCRIPT_IR_FIELD] = null;
       patch[BEHAVIOR_SCRIPT_COMPILED_AT_FIELD] = null;
       patch[BEHAVIOR_SCRIPT_PC_FIELD] = null;
+      patch[SCRIPT_STALL_GUARD_FIELD] = null;
     }
 
     return await this.updateAgent(agentID, patch);
@@ -395,6 +399,10 @@ export class AgentManager {
     let mission = hasMission
       ? normalizeBehaviorScript(input.mission, 'mission')
       : (options.creating ? '' : undefined);
+    let hasStallGuard = Object.hasOwn(input, SCRIPT_STALL_GUARD_FIELD);
+    let scriptStallGuard = hasStallGuard
+      ? normalizeStallGuardFieldValue(input[SCRIPT_STALL_GUARD_FIELD])
+      : (options.creating ? null : undefined);
 
     let errors = [];
     for (let key of Object.keys(config || {})) {
@@ -470,6 +478,7 @@ export class AgentManager {
       [BEHAVIOR_SCRIPT_PC_FIELD]: behaviorScriptPC,
       vision,
       mission,
+      [SCRIPT_STALL_GUARD_FIELD]: scriptStallGuard,
       config,
       secrets,
       clearSecrets: input.clearSecrets,
