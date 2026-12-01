@@ -34,11 +34,11 @@ export class RuntimeEventGateway {
     this.frameRuntime.on('event', this._onEvent);
   }
 
-  subscribe({ sessionID = '', onBatch } = {}) {
+  subscribe({ sessionID = '', onBatch, onDrop = null } = {}) {
     if (typeof onBatch !== 'function')
       throw new TypeError('RuntimeEventGateway.subscribe() requires onBatch');
 
-    let subscriber = { sessionID: normalizeSessionID(sessionID), onBatch };
+    let subscriber = { sessionID: normalizeSessionID(sessionID), onBatch, onDrop };
     this._subscribers.add(subscriber);
     return () => this._subscribers.delete(subscriber);
   }
@@ -85,6 +85,10 @@ export class RuntimeEventGateway {
       } catch (error) {
         this.logger?.error?.('RuntimeEventGateway failed to dispatch a batch', error);
         this._subscribers.delete(subscriber);
+        // A subscriber that cannot be written to must not keep a live socket
+        // behind it: ending the transport makes the client reconnect and resync
+        // instead of heartbeating into the void forever.
+        try { subscriber.onDrop?.(); } catch { /* the transport is already gone */ }
       }
     }
   }

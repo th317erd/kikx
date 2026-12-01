@@ -88,7 +88,7 @@ function createApp() {
   app._onRuntimeEventsError = (event) => onRuntimeEventsError(app, event);
   app._onRuntimeEvent = (event) => app.handled.push(event);
   app._runtimeEventsDispatch = (event) => {
-    noteRuntimeEvent(app);
+    noteRuntimeEvent(app, event);
     app._onRuntimeEvent(event);
   };
   return app;
@@ -286,6 +286,57 @@ test('the watchdog leaves a healthy stream alone', async () => {
     onRuntimeEventsOpen(app);
 
     assert.equal(checkRuntimeEventsConnection(app), false);
+    assert.equal(FakeEventSource.instances.length, 1);
+    disconnectRuntimeEvents(app);
+  });
+});
+
+test('heartbeats refresh liveness but not the data clock', async () => {
+  await withFakeEventSource(async () => {
+    let app = createApp();
+    connectRuntimeEvents(app);
+    onRuntimeEventsOpen(app);
+    app._eventSource.readyState = FakeEventSource.OPEN;
+
+    app._runtimeEventsLastDataAt = 1000;
+    noteRuntimeEvent(app, { type: 'heartbeat' });
+    assert.equal(app._runtimeEventsLastDataAt, 1000, 'a heartbeat is not data');
+
+    noteRuntimeEvent(app, { type: 'frame.updated' });
+    assert.ok(app._runtimeEventsLastDataAt > 1000, 'a real event advances the data clock');
+    disconnectRuntimeEvents(app);
+  });
+});
+
+test('a live frame starved of data reconnects even while heartbeats arrive', async () => {
+  await withFakeEventSource(async () => {
+    let app = createApp();
+    app._state.framesBySessionID = { s1: [{ id: 'f1', type: 'AgentThinking' }] };
+    connectRuntimeEvents(app);
+    onRuntimeEventsOpen(app);
+    app._eventSource.readyState = FakeEventSource.OPEN;
+
+    let started = app._runtimeEventsLastDataAt;
+    noteRuntimeEvent(app, { type: 'heartbeat' });
+    assert.equal(checkRuntimeEventsConnection(app, started + 1000), false);
+
+    assert.equal(checkRuntimeEventsConnection(app, started + 46000), true);
+    assert.equal(FakeEventSource.instances.length, 2);
+    disconnectRuntimeEvents(app);
+  });
+});
+
+test('data starvation alone does not reconnect an idle session', async () => {
+  await withFakeEventSource(async () => {
+    let app = createApp();
+    app._state.framesBySessionID = { s1: [{ id: 'f1', type: 'AgentMessage', content: { status: 'done' } }] };
+    connectRuntimeEvents(app);
+    onRuntimeEventsOpen(app);
+    app._eventSource.readyState = FakeEventSource.OPEN;
+
+    let started = app._runtimeEventsLastDataAt;
+    noteRuntimeEvent(app, { type: 'heartbeat' });
+    assert.equal(checkRuntimeEventsConnection(app, started + 46000), false);
     assert.equal(FakeEventSource.instances.length, 1);
     disconnectRuntimeEvents(app);
   });

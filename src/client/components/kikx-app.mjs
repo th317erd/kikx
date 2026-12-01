@@ -305,7 +305,7 @@ export class KikxApp extends HTMLElement {
     this._onRuntimeEvent = (event) => onRuntimeEvent(this, event);
     // Any event, handled or not, proves the stream is alive.
     this._runtimeEventsDispatch = (event) => {
-      noteRuntimeEvent(this);
+      noteRuntimeEvent(this, event);
       onRuntimeEvent(this, event);
     };
     this._queueFrameRuntimeEvent = (data) => queueFrameRuntimeEvent(this, data);
