@@ -25,7 +25,7 @@ import {
 } from './agent-participants.mjs';
 import { sessionGeneration } from './agent-normalizers.mjs';
 import { resolveCompressedCharacter } from '../agents/character-limits.mjs';
-import { BEHAVIOR_SCRIPT_FIELD } from '../agents/script-limits.mjs';
+import { BEHAVIOR_SCRIPT_FIELD, BEHAVIOR_SCRIPT_IR_FIELD, BEHAVIOR_SCRIPT_PC_FIELD } from '../agents/script-limits.mjs';
 import { AGIS_EXECUTOR_PREAMBLE } from '../scripts/executor-preamble.mjs';
 
 // P8.3: language that nudges a model to hurry or act out of fear of missing
@@ -148,6 +148,23 @@ export function buildStartBrief(context = {}) {
   if (behaviorScript !== '') {
     lines.push('');
     lines.push('Behavior script (AGIS — execute it genuinely, stroke by stroke; it is your operating loop, not decoration):');
+    // P6 slice (d): the cursor — active phase and lap, plus the active
+    // phase's prose guidance when the compiled IR carries it.
+    let pc = context.agent?.[BEHAVIOR_SCRIPT_PC_FIELD];
+    if (pc && typeof pc.phase === 'string' && pc.phase !== '') {
+      let lap = Number.isFinite(pc.lap) && pc.lap >= 1 ? pc.lap : 1;
+      lines.push(`Cursor — phase: ${pc.phase} (lap ${lap})`);
+      let ir = context.agent?.[BEHAVIOR_SCRIPT_IR_FIELD];
+      let phase = Array.isArray(ir?.phases)
+        ? ir.phases.find((entry) => entry.id === pc.phase)
+        : null;
+      if (Array.isArray(phase?.prose) && phase.prose.length > 0) {
+        lines.push('');
+        lines.push(`Phase ${pc.phase} — guidance:`);
+        for (const prose of phase.prose)
+          lines.push(prose);
+      }
+    }
     lines.push(AGIS_EXECUTOR_PREAMBLE);
     lines.push('');
     lines.push('--- BEGIN BEHAVIOR SCRIPT ---');
