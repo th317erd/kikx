@@ -41,7 +41,7 @@ as current merely because it appears in the archive.
 
 | Need | Start here | Then read |
 | --- | --- | --- |
-| Understand Kikx quickly | [Overview](./overview.md) | [Architecture map](./architecture/README.md), [source map](./reference/source-map.md) |
+| Understand Kikx quickly | [Overview](./overview.md) | [Vision](./vision.md), [Architecture map](./architecture/README.md), [source map](./reference/source-map.md) |
 | Change frames or routing | [Frames/runtime/routing](./architecture/frames-runtime-routing.md) | [Actors/routing](./architecture/actors-and-routing.md), [agent behavior](./reference/agent-behavior.md) |
 | Change agents or providers | [Agentic script](./architecture/agentic-script.md) | [Plugins/providers/persistence](./architecture/plugins-providers-persistence.md) |
 | Change sessions, teams, or delegation | [Sessions/teams/cross-session](./architecture/sessions-teams-cross-session.md) | [Actors/routing](./architecture/actors-and-routing.md) |
