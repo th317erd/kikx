@@ -4,6 +4,7 @@ import { ToolExecutionService } from '../tools/tool-execution-service.mjs';
 import { refuseScriptedEndTurn } from '../agents/turn-completion.mjs';
 import { BEHAVIOR_SCRIPT_PC_FIELD, SCRIPT_STALL_GUARD_FIELD } from '../agents/script-limits.mjs';
 import { resolveScriptEvent } from '../scripts/script-events.mjs';
+import { resolveScriptIRForSet } from '../scripts/script-compile-on-set.mjs';
 import { nextStallGuardState, buildStallNotice } from '../scripts/stall-guard.mjs';
 import { logScriptExec } from '../scripts/script-logger.mjs';
 import { advanceAgentNextStep } from './script-step-tool.mjs';
@@ -514,7 +515,10 @@ export async function setAgentCharacter(input, context = {}) {
 
 export async function setAgentBehaviorScript(input, context = {}) {
   let scriptID = normalizeOptionalPromptString(readToolString(input, [ 'scriptID', 'templateID', 'template' ]));
-  let script = normalizeOptionalPromptString(readToolString(input, [ 'behaviorScript', 'script', 'text' ]));
+  let sourceField = [ 'behaviorScript', 'script', 'text' ]
+    .find((name) => typeof input?.[name] === 'string');
+  let sourceProvided = sourceField !== undefined;
+  let script = sourceProvided ? normalizeOptionalPromptString(input[sourceField]) : '';
   let templateIR = null;
 
   if (scriptID) {
@@ -528,13 +532,31 @@ export async function setAgentBehaviorScript(input, context = {}) {
       templateIR = template.ir;
   }
 
-  if (!script)
+  // Defect 1 (docs/reports/2026-12-01-agentic-scripts-p6-defect-report.md): an
+  // ABSENT source is an error, but a PRESENT empty source clears the script —
+  // the advertised behaviour. The old `if (!script)` conflated the two, so no
+  // agent could ever clear its own script.
+  if (scriptID === '' && !sourceProvided)
     throw new TypeError('script-set requires behaviorScript text or a scriptID');
 
   script = normalizeBehaviorScript(script);
 
-  let ir = input?.ir ?? input?.behaviorScriptIR ?? templateIR;
-  if (ir !== undefined && ir !== null && (typeof ir !== 'object' || Array.isArray(ir)))
+  // Source is authoritative, so the IR must be DERIVED from it. An agent that
+  // writes its own script can never hand-supply IR (the schema is
+  // additionalProperties:false), and the old `input?.ir ?? templateIR` stored a
+  // null IR behind a success result — a script that passed script-set and then
+  // threw on the next turn's next-step. Clearing the script is the one case
+  // that legitimately has no IR.
+  let explicitIR = input?.ir !== undefined && input?.ir !== null
+    ? input.ir
+    : input?.behaviorScriptIR;
+  let { ir, irCompiled } = resolveScriptIRForSet({
+    source: script,
+    ir: explicitIR,
+    templateIR,
+  });
+
+  if (ir !== null && (typeof ir !== 'object' || Array.isArray(ir)))
     throw new TypeError('script-set ir must be a compiled IR object');
   let compiledAt = normalizeOptionalPromptString(readToolString(input, [ 'compiledAt' ]));
 
@@ -583,6 +605,8 @@ export async function setAgentBehaviorScript(input, context = {}) {
       ...(ir
         ? {
             irValidated: true,
+            irCompiled,
+            phases: Array.isArray(ir.phases) ? ir.phases.length : null,
             behaviorScriptCompiledAt: updated?.behaviorScriptCompiledAt ?? null,
           }
         : {}),

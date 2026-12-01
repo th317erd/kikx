@@ -9,6 +9,81 @@ import {
 } from '../http-helpers.mjs';
 import { matchAgentCompactionCrownRoute, matchAgentCrownRoute, matchAgentRoute } from './route-matchers.mjs';
 import { validateAgentBody } from './validators.mjs';
+import { resolveScriptIRForSet } from '../../core/scripts/script-compile-on-set.mjs';
+
+const SCRIPT_PATCH_FIELDS = [
+  'behaviorScript',
+  'behaviorScriptIR',
+  'behaviorScriptCompiledAt',
+  'behaviorScriptPC',
+];
+
+// P6 defect 2 (docs/reports/2026-12-01-agentic-scripts-p6-defect-report.md):
+// PATCH used to hand the raw body to updateAgent, so script fields bypassed
+// updateAgentScript. Measured consequences: a structurally invalid IR was
+// persisted with HTTP 200, a program counter naming a phase the IR does not
+// declare was persisted, and a text-only patch left the previous script's IR
+// and cursor in place. Script-set already refuses all three; the route must
+// not be a second, weaker door into the same record.
+//
+// Non-script fields keep the plain updateAgent path. Script fields go through
+// updateAgentScript, which validates the IR, initializes the cursor, and clears
+// stale IR on a text-only set. A bad script is client input, so it is a 400.
+async function applyAgentPatch(agentManager, agentID, body) {
+  let present = (name) => Object.prototype.hasOwnProperty.call(body, name);
+  let scriptFields = SCRIPT_PATCH_FIELDS.filter(present);
+  if (scriptFields.length === 0)
+    return await agentManager.updateAgent(agentID, body);
+
+  let patch = { ...body };
+  for (const name of SCRIPT_PATCH_FIELDS)
+    delete patch[name];
+
+  let agent = Object.keys(patch).length > 0
+    ? await agentManager.updateAgent(agentID, patch)
+    : await agentManager.getAgent(agentID);
+
+  if (present('behaviorScript') || present('behaviorScriptIR') || present('behaviorScriptCompiledAt')) {
+    let source = present('behaviorScript')
+      ? body.behaviorScript
+      : (agent?.['behaviorScript'] ?? '');
+    let ir = present('behaviorScriptIR') ? body.behaviorScriptIR : undefined;
+    let compiledAt = present('behaviorScriptCompiledAt') ? body.behaviorScriptCompiledAt : undefined;
+
+    let sourceText = typeof source === 'string' ? source : '';
+    if (sourceText.trim() === '' && ir != null)
+      throw httpError(400, 'behaviorScriptIR requires a non-empty behaviorScript');
+
+    let resolved;
+    try {
+      resolved = resolveScriptIRForSet({ source: sourceText, ir });
+      agent = await agentManager.updateAgentScript(agentID, source, { ir: resolved.ir, compiledAt });
+    } catch (error) {
+      throw httpError(400, error?.message || 'behaviorScript rejected');
+    }
+  }
+
+  if (present('behaviorScriptPC')) {
+    let pc = body.behaviorScriptPC;
+    if (pc == null)
+      return await agentManager.updateAgent(agentID, { behaviorScriptPC: null });
+
+    let current = await agentManager.getAgent(agentID);
+    let labels = Array.isArray(current?.['behaviorScriptIR']?.phases)
+      ? current['behaviorScriptIR'].phases.map((phase) => phase?.id).filter((id) => typeof id === 'string')
+      : [];
+    let phase = typeof pc?.phase === 'string' ? pc.phase : null;
+    if (phase !== null && !labels.includes(phase))
+      throw httpError(
+        400,
+        `behaviorScriptPC.phase "${phase}" is not a declared phase `
+        + `(known: ${labels.join(', ') || 'none'})`,
+      );
+    agent = await agentManager.updateAgent(agentID, { behaviorScriptPC: pc });
+  }
+
+  return agent;
+}
 
 export async function handleAgentRoutes({ request, response, url, context }) {
   if (request.method === 'GET' && url.pathname === '/api/v1/tag-definitions') {
@@ -160,7 +235,7 @@ export async function handleAgentRoutes({ request, response, url, context }) {
       validateAgentBody(body, { creating: false });
       writeJSON(response, 200, {
         data: {
-          agent: await agentManager.updateAgent(agentRoute.agentID, body),
+          agent: await applyAgentPatch(agentManager, agentRoute.agentID, body),
         },
       });
       return true;

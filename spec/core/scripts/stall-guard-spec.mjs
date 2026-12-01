@@ -128,14 +128,27 @@ test('next-step stays quiet when todos are being accepted, and without a store',
   let manager = createManager();
   let agent = await manager.createAgent({ name: 'S', pluginID: 'stall-test' });
   await manager.updateAgentScript(agent.id, 'SCRIPT stall_demo', { ir: compileScriptSource(SOURCE) });
+  // P6 defect 3: this case used to hold the completed count FIXED at 5 and
+  // assert the guard never fired. A frozen total means nothing is being
+  // accepted, so that expectation pinned the bug rather than the contract.
+  // Genuine acceptance is a RISING total between advances.
   let accepting = createLoopTools(createLoopState(), {
-    services: { agentManager: manager, agentTodoStore: todosWithDone(5) },
+    services: {
+      agentManager: manager,
+      agentTodoStore: {
+        async getTodoState() {
+          return { items: [ ...Array(complete).keys() ].map((i) => ({ id: `t${i}`, status: 'complete' })) };
+        },
+      },
+    },
     agent: { id: agent.id },
     isCoordinator: false,
   });
-  for (let i = 0; i < 4; i++) {
+  let complete = 5;
+  for (let i = 0; i < 6; i++) {
+    complete += 1;
     let r = await accepting['next-step']({});
-    assert.equal(r.stall, undefined, `lap ${i} must not stall with 5 accepted`);
+    assert.equal(r.stall, undefined, `lap ${i} accepted work and must not stall`);
   }
   let noStore = createLoopTools(createLoopState(), {
     services: { agentManager: manager },

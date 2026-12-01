@@ -227,7 +227,7 @@ export const AGENT_TOOL_DEFINITIONS = [
       'Use next-step when your behaviorScript has phases and you have finished the current one.',
       'Omit to to advance to the next phase in order; wrapping back to the first phase increments your lap.',
       'Pass to (or phase/goto) to jump to a specific declared phase.',
-      'Requires a compiled script: script-set the source with IR first. Unscripted agents are refused.',
+      'Requires a compiled script: script-set the phase/branch source (script-set compiles it). Unscripted and legacy text-only agents are refused.',
       'Same authority as script-set: yourself, or a coordinator over descendants.',
     ].join(' '),
     parameters: {
@@ -249,7 +249,7 @@ export const AGENT_TOOL_DEFINITIONS = [
     description: 'Persistently update a behavioral script (AGIS) — for yourself, or for a coordinator: a descendant agent. The script defines how the agent works through its todos, turn after turn.',
     help: [
       'Use script-set when the user asks to change how an agent works through its todos: its behavioral loop, phases, or continuation discipline.',
-      'Provide either behaviorScript (raw AGIS text) or scriptID to materialize a library template. Known template IDs include coordinator-loop.',
+      'Provide either behaviorScript (AGIS phase/branch source — it is compiled on set, and text that will not compile is refused with the compiler\'s own message) or scriptID to materialize a library template. Known template IDs include coordinator-loop.',
       'Omit agent to change yourself. A coordinator may set a descendant agent; nobody may change anything upstream.',
       'An empty behaviorScript string clears the script (agent returns to default behavior).',
     ].join(' '),
@@ -268,6 +268,10 @@ export const AGENT_TOOL_DEFINITIONS = [
         agent: {
           type: 'string',
           description: 'Optional target agent ID or exact name. Omit to change yourself. Requires coordinator authority to name another agent.',
+        },
+        ir: {
+          type: 'object',
+          description: 'Pre-compiled IR. Optional — omit it and script-set compiles behaviorScript for you, which is the normal path. Supply it only when you already hold compiled IR; it is validated before storing.',
         },
       },
       additionalProperties: false,
