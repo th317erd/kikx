@@ -8,6 +8,14 @@ import {
   CHARACTER_COMPRESSED_FIELD,
   MAX_CHARACTER_COMPRESSED_LENGTH,
 } from '../agents/character-limits.mjs';
+import {
+  BEHAVIOR_SCRIPT_FIELD,
+  BEHAVIOR_SCRIPT_COMPILED_AT_FIELD,
+  BEHAVIOR_SCRIPT_IR_FIELD,
+  BEHAVIOR_SCRIPT_PC_FIELD,
+  SCRIPT_STALL_GUARD_FIELD,
+} from '../agents/script-limits.mjs';
+import { CHAIN_DEPTH_RESET_FIELD } from '../runtime/autonomous-chain.mjs';
 import { writeIndexConfigs } from '../database/index-configs.mjs';
 
 const DEFAULT_ROOT_PATH = '/kikx';
@@ -264,6 +272,17 @@ export class AeorDBAgentStore {
       compactionCrownedAt: agent.compactionCrownedAt ?? null,
       compactionCrownedClock: agent.compactionCrownedClock ?? null,
       updatedAt: input.updatedAt || this.clock(),
+      // P6 live-store gate: the script feature set persists with hasOwn
+      // semantics — an explicit null clears (IR/PC/guard), an absent key
+      // preserves the prior value (the ?? trap is why this is not ??).
+      [BEHAVIOR_SCRIPT_FIELD]: Object.hasOwn(input, BEHAVIOR_SCRIPT_FIELD) ? input[BEHAVIOR_SCRIPT_FIELD] : agent[BEHAVIOR_SCRIPT_FIELD],
+      [BEHAVIOR_SCRIPT_IR_FIELD]: Object.hasOwn(input, BEHAVIOR_SCRIPT_IR_FIELD) ? input[BEHAVIOR_SCRIPT_IR_FIELD] : agent[BEHAVIOR_SCRIPT_IR_FIELD],
+      [BEHAVIOR_SCRIPT_COMPILED_AT_FIELD]: Object.hasOwn(input, BEHAVIOR_SCRIPT_COMPILED_AT_FIELD) ? input[BEHAVIOR_SCRIPT_COMPILED_AT_FIELD] : agent[BEHAVIOR_SCRIPT_COMPILED_AT_FIELD],
+      [BEHAVIOR_SCRIPT_PC_FIELD]: Object.hasOwn(input, BEHAVIOR_SCRIPT_PC_FIELD) ? input[BEHAVIOR_SCRIPT_PC_FIELD] : agent[BEHAVIOR_SCRIPT_PC_FIELD],
+      [SCRIPT_STALL_GUARD_FIELD]: Object.hasOwn(input, SCRIPT_STALL_GUARD_FIELD) ? input[SCRIPT_STALL_GUARD_FIELD] : agent[SCRIPT_STALL_GUARD_FIELD],
+      [CHAIN_DEPTH_RESET_FIELD]: Object.hasOwn(input, CHAIN_DEPTH_RESET_FIELD) ? input[CHAIN_DEPTH_RESET_FIELD] : agent[CHAIN_DEPTH_RESET_FIELD],
+      vision: Object.hasOwn(input, 'vision') ? input.vision : agent.vision,
+      mission: Object.hasOwn(input, 'mission') ? input.mission : agent.mission,
     });
 
     await this.saveAgent(next, agent);
@@ -549,6 +568,14 @@ export function sanitizeAgent(agent) {
     compactionCrownedClock: normalizeCrownClock(agent.compactionCrownedClock),
     createdAt: agent.createdAt || null,
     updatedAt: agent.updatedAt || null,
+    [BEHAVIOR_SCRIPT_FIELD]: typeof agent.behaviorScript === 'string' ? agent.behaviorScript : '',
+    [BEHAVIOR_SCRIPT_IR_FIELD]: isPlainObject(agent.behaviorScriptIR) ? agent.behaviorScriptIR : null,
+    [BEHAVIOR_SCRIPT_COMPILED_AT_FIELD]: typeof agent.behaviorScriptCompiledAt === 'string' ? agent.behaviorScriptCompiledAt : null,
+    [BEHAVIOR_SCRIPT_PC_FIELD]: isPlainObject(agent.behaviorScriptPC) ? agent.behaviorScriptPC : null,
+    [SCRIPT_STALL_GUARD_FIELD]: isPlainObject(agent.scriptStallGuard) ? agent.scriptStallGuard : null,
+    [CHAIN_DEPTH_RESET_FIELD]: agent.chainDepthReset === true,
+    vision: typeof agent.vision === 'string' ? agent.vision : '',
+    mission: typeof agent.mission === 'string' ? agent.mission : '',
   };
 }
 
@@ -568,6 +595,14 @@ function normalizeAgent(agent) {
     compactionCrownedClock: normalizeCrownClock(agent.compactionCrownedClock),
     createdAt: agent.createdAt,
     updatedAt: agent.updatedAt,
+    [BEHAVIOR_SCRIPT_FIELD]: typeof agent.behaviorScript === 'string' ? agent.behaviorScript : '',
+    [BEHAVIOR_SCRIPT_IR_FIELD]: isPlainObject(agent.behaviorScriptIR) ? agent.behaviorScriptIR : null,
+    [BEHAVIOR_SCRIPT_COMPILED_AT_FIELD]: typeof agent.behaviorScriptCompiledAt === 'string' ? agent.behaviorScriptCompiledAt : null,
+    [BEHAVIOR_SCRIPT_PC_FIELD]: isPlainObject(agent.behaviorScriptPC) ? agent.behaviorScriptPC : null,
+    [SCRIPT_STALL_GUARD_FIELD]: isPlainObject(agent.scriptStallGuard) ? agent.scriptStallGuard : null,
+    [CHAIN_DEPTH_RESET_FIELD]: agent.chainDepthReset === true,
+    vision: typeof agent.vision === 'string' ? agent.vision : '',
+    mission: typeof agent.mission === 'string' ? agent.mission : '',
   };
 }
 

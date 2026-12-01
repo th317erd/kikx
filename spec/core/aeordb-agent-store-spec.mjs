@@ -103,6 +103,14 @@ test('AeorDBAgentStore persists plugin-owned agent config and sanitizes secrets'
     pluginID: 'test-agent',
     character: 'You are a careful engineering partner.',
     characterCompressed: '',
+    behaviorScript: '',
+    behaviorScriptIR: null,
+    behaviorScriptCompiledAt: null,
+    behaviorScriptPC: null,
+    scriptStallGuard: null,
+    chainDepthReset: false,
+    vision: '',
+    mission: '',
     config: { model: 'sonnet' },
     secretState: {
       apiKey: { present: true, last4: '1234' },
@@ -508,4 +516,56 @@ test('AeorDBAgentStore rejects designating a missing compaction bot', async () =
     () => store.setAgentCompactionBotCrowned('missing', true),
     /Unknown agent/,
   );
+});
+
+test('updateAgent persists the full script feature set (P6 live-store gate)', async () => {
+  let aeordb = createClient();
+  let store = new AeorDBAgentStore({
+    aeordb,
+    clock: (() => {
+      let now = 1000;
+      return () => now++;
+    })(),
+    idGenerator: () => 'agent_1',
+  });
+  await store.createAgent({ name: 'Coord', pluginID: 'test-agent', config: {}, secrets: {} });
+
+  let ir = {
+    version: 1,
+    events: { endTurn: { say: 'x' } },
+    phases: [ { id: 'p1', branch: [ { when: 'a', then: [ { continue: true } ] } ] } ],
+  };
+  await store.updateAgent('agent_1', {
+    behaviorScript: 'SCRIPT coordinator_v6 ... END',
+    behaviorScriptIR: ir,
+    behaviorScriptCompiledAt: '2026-12-01T00:00:00.000Z',
+    behaviorScriptPC: { phase: 'p1', lap: 1, updatedAt: 'x' },
+    vision: 'Ship it.',
+    mission: 'Auth now.',
+    scriptStallGuard: { lap: 1, acceptCount: 0, zeroAcceptStreak: 0, stalled: false },
+    chainDepthReset: true,
+  });
+
+  let read = await store.getAgent('agent_1');
+  assert.equal(read.behaviorScript, 'SCRIPT coordinator_v6 ... END');
+  assert.deepEqual(read.behaviorScriptIR, ir);
+  assert.equal(read.behaviorScriptCompiledAt, '2026-12-01T00:00:00.000Z');
+  assert.equal(read.behaviorScriptPC.phase, 'p1');
+  assert.equal(read.vision, 'Ship it.');
+  assert.equal(read.mission, 'Auth now.');
+  assert.equal(read.chainDepthReset, true);
+  assert.ok(read.scriptStallGuard, 'stall guard survives the store round trip');
+
+  let raw = aeordb.files.get('/kikx/agents/agent_1/agent.json');
+  assert.equal(raw.behaviorScript, 'SCRIPT coordinator_v6 ... END');
+  assert.deepEqual(raw.behaviorScriptIR, ir);
+  assert.equal(raw.vision, 'Ship it.');
+
+  await store.updateAgent('agent_1', { behaviorScriptIR: null, behaviorScriptPC: null, chainDepthReset: false });
+  let cleared = await store.getAgent('agent_1');
+  assert.equal(cleared.behaviorScriptIR, null, 'null clears must survive hasOwn semantics (the ?? trap)');
+  assert.equal(cleared.behaviorScriptPC, null);
+  assert.equal(cleared.chainDepthReset, false);
+  assert.equal(cleared.behaviorScript, 'SCRIPT coordinator_v6 ... END', 'untouched fields survive a patch');
+  assert.equal(cleared.vision, 'Ship it.');
 });
