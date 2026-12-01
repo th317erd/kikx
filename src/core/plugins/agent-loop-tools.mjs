@@ -86,6 +86,10 @@ export function createLoopTools(state, context) {
       agent: context?.agent,
       reason: endReason,
       todos,
+      // P5(e): the raw (pre-normalisation) reply text is the evidence for a
+      // responding-to-user exit - the gate judges what the user will read.
+      summary: typeof content?.summary === 'string' ? content.summary : '',
+      details: typeof content?.details === 'string' ? content.details : '',
     });
     if (gateMessage)
       throw new TypeError(gateMessage);

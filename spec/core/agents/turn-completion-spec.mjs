@@ -141,3 +141,48 @@ test('P5(d5): evidence never rescues silence — empty/none reasons stay refused
   for (const reason of [ '', 'none', 'progress', 'step-complete' ])
     assert.equal(typeof refuseScriptedEndTurn({ agent, reason, todos: { open: 0, total: 4 } }), 'string', `reason ${JSON.stringify(reason)} must refuse`);
 });
+
+// P5(e) — owner 2026-12-01: "we need to make an end-turn type of 'responding to
+// user'". A reply to the user is a legitimate yield of the TURN, not completion
+// of the SCRIPT: the agent stops because it is waiting on the user, and must not
+// be re-woken into inventing work while the user reads. Because §12.1(a) exists
+// to stop silent stops, the exit is EVIDENCE-BASED and derived by the gate
+// itself: permitted only when the reply text (summary or details) is non-empty.
+// A caller-supplied boolean is deliberately NOT trusted — it would be a forged
+// excuse; the reply is the evidence.
+
+test('P5(e): responding-to-user is permitted with open todos when the agent actually replied', () => {
+  let agent = {
+    behaviorScript: 'SCRIPT x ... END',
+    behaviorScriptIR: { version: 1, phases: [ { id: 'p', branch: [ { when: 'a', then: [ { continue: true } ] } ] } ] },
+    behaviorScriptPC: { phase: 'p', lap: 1 },
+  };
+  let todos = { open: 19, total: 37 };
+  assert.equal(refuseScriptedEndTurn({ agent, reason: 'responding-to-user', summary: 'Here is the answer you asked for.', todos }), null);
+  assert.equal(refuseScriptedEndTurn({ agent, reason: 'responding_to_user', details: 'Long form reply body.', todos }), null);
+  assert.equal(refuseScriptedEndTurn({ agent, reason: 'Responding To User', summary: 'Reply.', todos }), null);
+});
+
+test('P5(e): responding-to-user with no reply text is refused — evidence never rescues silence', () => {
+  let agent = { behaviorScript: 'SCRIPT x', behaviorScriptIR: { version: 1, phases: [ { id: 'p', branch: [ { when: 'a', then: [ { continue: true } ] } ] } ] }, behaviorScriptPC: { phase: 'p', lap: 1 } };
+  for (const extra of [ {}, { summary: '' }, { summary: '   ', details: '' }, { hasReply: true } ]) {
+    let message = refuseScriptedEndTurn({ agent, reason: 'responding-to-user', todos: { open: 3, total: 5 }, ...extra });
+    assert.equal(typeof message, 'string', `responding-to-user with no reply must refuse (${JSON.stringify(extra)})`);
+    assert.match(message, /not complete|refus/i);
+  }
+});
+
+test('P5(e): a caller-supplied hasReply flag cannot forge the exit', () => {
+  let agent = { behaviorScript: 'SCRIPT x', behaviorScriptIR: { version: 1, phases: [ { id: 'p', branch: [ { when: 'a', then: [ { continue: true } ] } ] } ] }, behaviorScriptPC: { phase: 'p', lap: 1 } };
+  let forged = refuseScriptedEndTurn({ agent, reason: 'responding-to-user', hasReply: true, summary: '', details: '' });
+  assert.equal(typeof forged, 'string', 'hasReply alone must not permit the exit');
+});
+
+ test('P5(e): the reply exit is turn-scoped, not a done exit — it does not need a complete list', () => {
+  let agent = { behaviorScript: 'SCRIPT x', behaviorScriptIR: { version: 1, phases: [ { id: 'p', branch: [ { when: 'a', then: [ { continue: true } ] } ] } ] }, behaviorScriptPC: { phase: 'p', lap: 1 } };
+  assert.equal(refuseScriptedEndTurn({ agent, reason: 'responding-to-user', summary: 'Reply.', todos: { open: 37, total: 37 } }), null);
+});
+
+test('P5(e): unscripted agents are unaffected by the new reason', () => {
+  assert.equal(refuseScriptedEndTurn({ agent: { behaviorScript: '' }, reason: 'responding-to-user' }), null);
+});

@@ -46,13 +46,55 @@ export function resolveTurnCompletionContinuation({ agent, continuation, finaliz
 // silent stop — exactly the §12.1(a) complaint.
 const PERMITTED_SCRIPT_END_REASONS = new Set([ 'blocked', 'error' ]);
 
-export function refuseScriptedEndTurn({ agent, reason, todos } = {}) {
+// Reason spellings an agent actually reaches for; normalised so a wrong
+// inflection cannot silently become an unpermitted exit.
+function normalizeRespondReason(reason) {
+  if (typeof reason !== 'string')
+    return '';
+  let squashed = reason.trim().toLowerCase().replace(/[\s_]+/g, '-');
+  return squashed === 'responding-to-user' ? 'responding-to-user' : '';
+}
+
+export function refuseScriptedEndTurn({ agent, reason, todos, summary, details } = {}) {
   if (typeof agent?.behaviorScript !== 'string' || agent.behaviorScript.trim() === '')
     return null;
 
   let normalizedReason = typeof reason === 'string' ? reason.trim() : '';
   if (PERMITTED_SCRIPT_END_REASONS.has(normalizedReason))
     return null;
+
+  // P5(e) - owner 2026-12-01: "we need to make an end-turn type of 'responding
+  // to user'". A reply yields the TURN without claiming the SCRIPT is done, so
+  // the agent stops while the user reads instead of being re-woken into
+  // inventing work. The exit is EVIDENCE-BASED: the reply text IS the evidence,
+  // read from the end-turn payload itself. A caller-supplied boolean is not
+  // trusted - it would be a forged excuse. Silence stays refused (section
+  // 12.1(a)); an empty reply is the old silent stop under a new name.
+  if (normalizeRespondReason(normalizedReason) !== '') {
+    let replied = (typeof summary === 'string' && summary.trim() !== '')
+      || (typeof details === 'string' && details.trim() !== '');
+    let phaseName = typeof agent?.behaviorScriptPC?.phase === 'string' ? agent.behaviorScriptPC.phase : null;
+    if (replied) {
+      logScriptExec('end-turn-permitted', {
+        agent: typeof agent?.id === 'string' ? agent.id : null,
+        phase: phaseName,
+        reason: 'responding-to-user',
+        source: 'reply',
+      });
+      return null;
+    }
+    logScriptExec('end-turn-refused', {
+      agent: typeof agent?.id === 'string' ? agent.id : null,
+      phase: phaseName,
+      reason: normalizedReason || 'none',
+      source: 'reply-empty',
+    });
+    return 'end-turn reason "responding-to-user" is refused: this exit is for '
+      + 'answering the user, so it needs the reply itself (a non-empty summary or '
+      + 'details). An empty reply is the silent stop section 12.1(a) forbids. '
+      + 'If work remains, take the next unblocked todo; if you are waiting on the '
+      + 'user, question-create and continue.';
+  }
 
   // Defect 5 fix (owner 2026-12-01, "let's fix this"): the EVIDENCE-BASED
   // done exit. task-complete/done is permitted only when the todo list is
@@ -80,7 +122,7 @@ export function refuseScriptedEndTurn({ agent, reason, todos } = {}) {
       open: todos ? todos.open : null,
       total: todos ? todos.total : null,
     });
-    return `${detail} Permitted exits: blocked, error. If work remains, take the next unblocked todo; if you are waiting on the user, question-create and continue.`;
+    return `${detail} Permitted exits: blocked, error, responding-to-user (with a reply), task-complete (only when every todo is complete). If work remains, take the next unblocked todo; if you are waiting on the user, question-create and continue.`;
   }
 
   // Teleprompter rule (section 12.2(7)): when the script (or its active
@@ -111,6 +153,6 @@ export function refuseScriptedEndTurn({ agent, reason, todos } = {}) {
     + phase
     + '", and end-turn reason "'
     + shown
-    + '" is not a permitted exit (permitted: blocked, error). The script has no terminal exit yet. '
+    + '" is not a permitted exit (permitted: blocked, error, or responding-to-user with a reply). The script has no terminal exit yet. '
     + 'If you have questions, ask the user with the question-create tool, then continue.';
 }

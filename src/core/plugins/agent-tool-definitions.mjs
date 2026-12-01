@@ -17,7 +17,7 @@ export const AGENT_TOOL_DEFINITIONS = [
       'details is optional for evidence, proof, failures/risks, and remaining work. The user can expand the collapsed end-turn frame to read it.',
       'Omit both only when you did no visible work and have nothing new to report; the completion or reply will wake you.',
       'If you have actionable work you can do right now, use continue-turn instead and name the next step.',
-      'If your work is genuinely finished, end with reason task-complete — for a scripted agent the gate ALLOWS this only when every todo is complete (it verifies the list), so close the todos first. With open todos (or none), end-turn is refused: use continue-turn with your next step, or question-create and continue.',
+      'If you are answering the user and will wait on them, end with reason responding-to-user and put the reply in summary/details — that yields the turn without claiming the script is done. If your work is genuinely finished, end with reason task-complete — for a scripted agent the gate ALLOWS this only when every todo is complete (it verifies the list), so close the todos first. With open todos (or none), end-turn is refused: use continue-turn with your next step, or question-create and continue.',
     ].join(' '),
     parameters: {
       type: 'object',
@@ -32,7 +32,7 @@ export const AGENT_TOOL_DEFINITIONS = [
         },
         reason: {
           type: 'string',
-          description: 'Optional exit reason: task-complete (ONLY when every todo is complete — a scripted agent\'s gate verifies the list before allowing the exit), blocked, or error; anything else acts as a short internal note. Included in the coordinator notice when present; not shown to the user directly.',
+          description: 'Optional exit reason: task-complete (ONLY when every todo is complete — a scripted agent\'s gate verifies the list before allowing the exit), responding-to-user (you are answering the user this turn and waiting on them; requires a non-empty summary or details, and does NOT claim the script is done), blocked, or error; anything else acts as a short internal note. Included in the coordinator notice when present; not shown to the user directly.',
         },
       },
       required: [ 'summary' ],
