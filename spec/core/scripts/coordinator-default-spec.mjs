@@ -423,3 +423,37 @@ test('the default also lands when a same-titled child is reused, not created', a
   let stored = await manager.getAgent(creator.id);
   assert.ok(stored.behaviorScript.includes('SCRIPT coordinator_default'));
 });
+
+// Defect 7 (found 2026-12-01 by dogfooding this template as a live coordinator):
+// the template told the agent "stopping requires a permitted exit" and then never
+// named one. When an agent used a reason the gate refuses, the teleprompter rule
+// echoed the global endTurn line -- "you are at your active phase" -- which points
+// at the PHASE when the real cause was the REASON. Four consecutive refusals in
+// one session came from exactly that blind spot. The prose must name the exits,
+// because the teleprompter text is the only steering a refused agent receives.
+test('the end-turn refusal names the permitted exits the coordinator must use', async () => {
+  let manager = createManager();
+  let agent = await manager.createAgent({ name: 'Coord', pluginID: 'coord-default-test' });
+  await setAgentBehaviorScript({ scriptID: 'coordinator-default' }, {
+    services: { agentManager: manager },
+    agent: { id: agent.id },
+    isCoordinator: true,
+  });
+  let stored = await manager.getAgent(agent.id);
+  let message = refuseScriptedEndTurn({ agent: stored, reason: 'paused-for-now' });
+  assert.equal(typeof message, 'string');
+
+  // The exits themselves, not just the existence of a rule.
+  assert.match(message, /responding-to-user/, 'a coordinator must be told it can stop to answer the user');
+  assert.match(message, /task-complete/, 'a coordinator must be told a fully-complete list is an exit');
+  assert.match(message, /blocked/, 'a coordinator must be told a real blocker is an exit');
+
+  // The reply requirement is the part agents get wrong: the reason alone is not
+  // enough, the summary IS the evidence. Naming the exit without its condition
+  // would swap one blind spot for another.
+  assert.match(message, /summary|reply/i, 'the responding-to-user exit must state it needs the reply itself');
+
+  // Negative control on the wrong diagnosis: the old text blamed the PHASE, which
+  // is what misled a live agent. Keep it from coming back.
+  assert.doesNotMatch(message, /you are at your active phase/);
+});

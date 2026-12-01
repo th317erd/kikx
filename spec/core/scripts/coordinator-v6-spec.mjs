@@ -141,3 +141,26 @@ test('the brief carries cursor, Vision, and Mission for a v6 agent', async () =>
   assert.match(text, /Mission \(the current implementation focus\): Implement the Auth system\./);
   assert.ok(text.includes('Your Vision lives in your record field.'), 'phase prose rides the cursor');
 });
+
+// Defect 7 applied to v6 (2026-12-01). v6 is the template the owner's live
+// coordinator bots actually run, and it carried the same blind spot: an endTurn
+// line that blamed the PHASE when the real cause was an unpermitted REASON, and
+// no prose anywhere naming a permitted exit. A refused agent receives only this
+// text, so if the exits are not in it, the agent cannot learn them from the loop.
+test('the v6 end-turn refusal names the permitted exits', async () => {
+  let manager = createManager();
+  let agent = await manager.createAgent({ name: 'Coord', pluginID: 'v6-test' });
+  await setAgentBehaviorScript({ scriptID: 'coordinator-v6' }, {
+    services: { agentManager: manager },
+    agent: { id: agent.id },
+    isCoordinator: true,
+  });
+  let stored = await manager.getAgent(agent.id);
+  let message = refuseScriptedEndTurn({ agent: stored, reason: 'paused-for-now' });
+  assert.equal(typeof message, 'string');
+  assert.match(message, /responding-to-user/, 'v6 must name the answer-the-user exit');
+  assert.match(message, /task-complete/, 'v6 must name the done exit and its condition');
+  assert.match(message, /blocked/, 'v6 must name the blocker exit');
+  assert.match(message, /summary|reply/i, 'the reply itself is the evidence; say so');
+  assert.doesNotMatch(message, /you are at your active phase/, 'the misdiagnosis must not come back');
+});

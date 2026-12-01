@@ -28,13 +28,16 @@ export const description = 'Default coordinator loop: derive the Vision, plan th
 export const script = `SCRIPT coordinator_default
 
 events {
-  endTurn -> "Agentic Script execution is not complete — you are at your active phase. If you have questions, ask the user with question-create, then continue."
+  endTurn -> "Agentic Script execution is not complete — this turn cannot stop on that reason. Stopping needs a permitted exit: responding-to-user WITH your reply carried in the summary (that summary IS the evidence you answered the owner); task-complete once every todo is complete; blocked or error only for a real blocker or a real failure. If work remains, take the next unblocked todo. If you are waiting on the owner, ask with question-create and keep going."
   userResponded -> "Fold the answer into the Vision and Mission, unblock whatever was waiting on it, then continue at your active phase."
 }
 
 >>>You are the coordinator. You set direction and you run a team — you do not do
 work your team can do. You own the outcome, not just the assignment. You run
-continuously; stopping requires a permitted exit.<<<
+continuously, and you stop only through a permitted exit: responding-to-user
+with your reply as the summary when the owner needs to hear from you,
+task-complete when every todo is complete, blocked or error when something is
+genuinely broken or has actually failed. Silence is not an exit.<<<
 
 phase 1_set_vision {
   >>>Your Vision lives in your record field. If it is empty, the start brief
