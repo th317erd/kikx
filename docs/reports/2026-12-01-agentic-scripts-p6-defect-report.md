@@ -2,16 +2,18 @@
 
 **Date:** 2026-12-01
 **Tested at:** `kikx2` @ `67f32d15` (feature work first measured at `c16fd5b7`)
-**Re-verified at:** `8910ce62` — all four defects below were re-measured against the
-current `main` and are unchanged (see "Re-verification at HEAD" at the end). The four
-owner dispositions in this report are approvals to fix; they are not yet implemented.
+**Re-verified at:** `8910ce62` — all four defects in the summary table were re-measured
+against the current `main` and are unchanged (see "Re-verification at HEAD" at the end).
+Defect 5 was found afterwards by getting stuck in it, and is confirmed on `38e50472`.
+The four owner dispositions in this report are approvals to fix; they are not yet
+implemented.
 **Author:** Zav (testing lane — not the author of the feature)
 **Scope:** the Script-Driven / AGIS feature as shipped in P6: compiler, IR validator,
 registry templates, `script-set` / `next-step`, the event layer, the stall guard,
 and the HTTP surface that can mutate agent records.
 
 This report exists because the owner asked for a written defect list to hand to the
-feature's author rather than having the fixes made in the testing lane. Four defects
+feature's author rather than having the fixes made in the testing lane. Five defects
 are open. Everything below was **measured**, not inferred from reading source:
 each item names the probe and the observed output.
 
@@ -25,10 +27,16 @@ each item names the probe and the observed output.
 | 2 | `PATCH /api/v1/agents/:id` replaces `behaviorScript` without recompiling — stale IR and stale program counter persist | **High** (latent today) | Open |
 | 3 | The stall guard measures cumulative completed todos, so after the first acceptance it can never fire | **Medium** | Open |
 | 4 | The remediation that defect 1's error message names is unreachable from the tool surface (`script-set` has no `ir` parameter) | **Medium** | Open |
+| 5 | A scripted agent has **no permitted exit when its work is genuinely done** — `done`/`task-complete` are refused in every phase; only `blocked`/`error` are allowed | **High** | Open |
 
 Defect 4 is really a facet of defect 1 but is listed separately because it means the
 error message actively misleads: it tells the agent to supply an IR that the schema
 forbids.
+
+Defect 5 is listed last only because it was found last. It is the highest-impact item
+for anyone running a scripted agent to completion, and it is the one that refused this
+testing turn from ending after the report itself was written and pushed. Full detail
+is in "Defect 5" below.
 
 **Fixed in the testing lane (not part of this report):** four of the five registry
 templates could not be compiled at all; they are migrated to the phase/branch grammar
