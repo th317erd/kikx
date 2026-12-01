@@ -564,8 +564,50 @@ of the next one. The failure direction is safe (it can never permit a false done
 is a one-turn-late exit, and it means "close your todos, then end" only works if the closes
 and the end-turn fall in different turns.
 
-### Still open at this HEAD
+### Still open at this HEAD — and reproduced functionally, not merely re-read
 
-Defects 1, 2, 3 and 4. The unit lane at `76f7132e` is green
-(3780 executed / 3812 registered / 32 skipped, exit 0), which is evidence for the suite,
-not for those four defects being fixed — they are behaviours no spec covers yet.
+The unit lane at `76f7132e` is green (3780 executed / 3812 registered / 32 skipped,
+exit 0). That is evidence for the suite, not for these defects being fixed: they are
+behaviours no spec covers, so a green lane says nothing about them. Probe:
+`/tmp/zav-d5/probe-defects-at-head.mjs`, run at this HEAD.
+
+**Defect 3 — stall guard (measured).** Fed a lifetime `acceptCount` of 1 (one todo
+accepted once, earlier) for ten consecutive advances:
+
+```
+10 advances after one lifetime acceptance -> acceptCount=1 zeroAcceptStreak=0 stalled=false
+control: 5 advances, zero acceptances     -> zeroAcceptStreak=5 stalled=true
+```
+
+The guard fires only when an agent has accepted *zero* todos for its whole life. One
+acceptance, ever, disables it permanently. The fix is the one the owner approved:
+carry `lastAcceptCount` and score the per-advance delta.
+
+**Defect 4 — the unreachable remedy (measured).** Read from the live tool definition:
+
+```
+script-set properties      = behaviorScript, scriptID, agent
+additionalProperties       = false
+has an 'ir' parameter      = false
+```
+
+**Defect 1 — free text stays uncompiled (measured).** `setAgentBehaviorScript` called with
+free AGIS text and no template produced:
+
+```
+[script-exec] script-set {"agent":"probe","scriptID":null,"phases":null}
+persisted options keys = compiledAt, ir
+ir value               = null
+compiledAt             = ""
+```
+
+It returns a success `ToolResult` and logs `phases: null`. The text is stored, nothing is
+compiled, and the caller has no signal that the script will never run. This is exactly
+what "compile the text and syntax-check it" (the owner's decision) would close.
+
+**Defect 2 — PATCH bypass.** Still latent, and still only source-read at this HEAD: the
+route calls `agentManager.updateAgent(id, body)` and never `updateAgentScript`
+(`agent-routes.mjs:158-166`). No client surface writes `behaviorScript` today
+(`grep -rn 'behaviorScript|scriptID|script-set' src/client/` returns nothing), so there is
+no live path to exercise; the earlier live measurement on a disposable agent stands as
+the evidence.
