@@ -478,6 +478,7 @@ export async function setAgentCharacter(input, context = {}) {
 export async function setAgentBehaviorScript(input, context = {}) {
   let scriptID = normalizeOptionalPromptString(readToolString(input, [ 'scriptID', 'templateID', 'template' ]));
   let script = normalizeOptionalPromptString(readToolString(input, [ 'behaviorScript', 'script', 'text' ]));
+  let templateIR = null;
 
   if (scriptID) {
     let template = getBehaviorScript(scriptID);
@@ -486,6 +487,8 @@ export async function setAgentBehaviorScript(input, context = {}) {
       throw new TypeError(`Unknown behavior script template: ${scriptID}. Known templates: ${known}`);
     }
     script = template.script;
+    if (template.ir)
+      templateIR = template.ir;
   }
 
   if (!script)
@@ -493,7 +496,7 @@ export async function setAgentBehaviorScript(input, context = {}) {
 
   script = normalizeBehaviorScript(script);
 
-  let ir = input?.ir ?? input?.behaviorScriptIR;
+  let ir = input?.ir ?? input?.behaviorScriptIR ?? templateIR;
   if (ir !== undefined && ir !== null && (typeof ir !== 'object' || Array.isArray(ir)))
     throw new TypeError('script-set ir must be a compiled IR object');
   let compiledAt = normalizeOptionalPromptString(readToolString(input, [ 'compiledAt' ]));

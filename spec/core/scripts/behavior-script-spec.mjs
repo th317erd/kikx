@@ -33,10 +33,10 @@ test('unknown template IDs resolve to null', () => {
 
 test('registry ships the four library templates', () => {
   let ids = listBehaviorScripts().map((entry) => entry.id).sort();
-  assert.deepEqual(ids, [ 'coordinator-loop', 'design', 'engineer', 'qa' ]);
+  assert.deepEqual(ids, [ 'coordinator-loop', 'coordinator-v6', 'design', 'engineer', 'qa' ]);
   for (let id of ids) {
     let template = getBehaviorScript(id);
-    assert.ok(template.script.includes(`SCRIPT ${id === 'coordinator-loop' ? 'coordinator_loop' : id === 'design' ? 'design_loop' : id === 'engineer' ? 'engineer_loop' : 'qa_loop'}`));
+    assert.ok(template.script.includes(`SCRIPT ${id === 'coordinator-loop' ? 'coordinator_loop' : id === 'coordinator-v6' ? 'coordinator_v6' : id === 'design' ? 'design_loop' : id === 'engineer' ? 'engineer_loop' : 'qa_loop'}`));
   }
 });
 

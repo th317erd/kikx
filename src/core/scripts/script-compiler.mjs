@@ -159,6 +159,14 @@ class Parser {
 
     const ir = { version: 1, events: {}, phases: [] };
     while (!this.atEnd()) {
+      // Legacy trailer convention: top-level prose (the fixed terminator)
+      // and a closing END marker are authoring-time structure, not
+      // executable nodes — skip them the way the four original templates
+      // carry them.
+      if (this.accept('END'))
+        break;
+      if (this.readProse() !== null)
+        continue;
       if (this.accept('events')) {
         Object.assign(ir.events, this.parseEventBlock());
         continue;

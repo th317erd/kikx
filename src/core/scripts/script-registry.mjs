@@ -4,12 +4,14 @@ import * as coordinatorLoop from './library/coordinator-loop.mjs';
 import * as engineer from './library/engineer.mjs';
 import * as qa from './library/qa.mjs';
 import * as design from './library/design.mjs';
+import * as coordinatorV6 from './library/coordinator-v6.mjs';
 
 const REGISTRY = new Map([
   [ coordinatorLoop.id, coordinatorLoop ],
   [ engineer.id, engineer ],
   [ qa.id, qa ],
   [ design.id, design ],
+  [ coordinatorV6.id, coordinatorV6 ],
 ]);
 
 export function getBehaviorScript(id) {
@@ -22,6 +24,7 @@ export function getBehaviorScript(id) {
     name: entry.name,
     description: entry.description,
     script: entry.script,
+    ir: entry.ir,
   };
 }
 
