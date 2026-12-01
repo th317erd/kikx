@@ -340,3 +340,112 @@ not tracked.
 reading the refusal path, not by a failing test in the repo. A red-first spec per defect
 (defect 1's syntax-error rejection and defect 3's delta arithmetic in particular) is the
 missing half of the fix, and is the author's call to add alongside the code change.
+
+---
+
+## Defect 5 — a scripted agent has no permitted exit when its work is genuinely DONE
+
+**Severity:** High. This is the one I can demonstrate from the inside: it blocked this very
+turn from ending, with the owner's requested deliverable already finished and pushed.
+
+### What happens
+
+`refuseScriptedEndTurn` (`src/core/agents/turn-completion.mjs:47`) permits exactly two end
+reasons:
+
+```js
+const PERMITTED_SCRIPT_END_REASONS = new Set([ 'blocked', 'error' ]);
+```
+
+Its own comment states the cause: *"done / task-complete is retired until done-semantics
+exist"*. So a scripted agent may end a turn only when it is **stuck** (`blocked`) or
+**broken** (`error`) — never when it is **finished**. Every honest completion reason is
+refused, and the agent's only escapes are to declare itself blocked or to loop until the
+harness intervenes.
+
+### Measured evidence
+
+Probe: `/tmp/zav-probe/exit-matrix.mjs` (fixture: the shipped `coordinator-v6` template's
+own `script` text and `ir`, PC set to each of its six phases in turn).
+
+| end-turn `reason` | exit permitted? |
+|---|---|
+| `done` | **NEVER** (refused in all 6 phases) |
+| `task-complete` | **NEVER** |
+| `complete` | **NEVER** |
+| `finished` | **NEVER** |
+| `progress` | **NEVER** |
+| `step-complete` | **NEVER** |
+| `""` (absent) | **NEVER** |
+| `none` / `"none"` | **NEVER** |
+| `blocked` | allowed (6/6) |
+| `error` | allowed (6/6) |
+
+Negative control: an **unscripted** agent with `reason: "done"` returns `null` (allowed), so
+the refusal is scripted-agent-specific and not a fixture artefact.
+
+What a finished scripted agent is actually told (phase `5_prove`, reason `done`):
+
+```
+Agentic Script execution is not complete — you are at your active phase.
+If you have questions, ask the user with question-create, then continue.
+```
+
+### The contradiction that makes this a documented defect, not an oversight
+
+The `end-turn` **tool** advertises the opposite of the gate. Its own description says to use
+`reason: "task-complete"` for finished work:
+
+> `task-complete`: goals completed — one or two sentences on the goals completed, then 2-5
+> Markdown bullets of the steps taken
+
+and the harness contract tells the agent to report this way on every turn. The gate then
+refuses precisely that reason. An agent following its instructions is guaranteed to be
+refused; an agent that wants to stop must **lie** and pass `blocked`.
+
+This is not hidden: `spec/core/scripts/coordinator-v6-spec.mjs:117` and
+`spec/core/scripts/script-events-spec.mjs:78` both assert that `reason: 'done'` is refused,
+so the suite is green on the defect. That is the same trap as defects 1–4: a passing test
+that encodes the wrong contract reads as coverage.
+
+### Why it matters
+
+- **The teleprompter refusal text is the trap.** `coordinator_v6` supplies a global `endTurn`
+  handler saying "execution is not complete … then continue" — honest when mid-work,
+  actively misleading when the work is done. The agent is instructed to keep going by text
+  that cannot know whether it is finished.
+- **It manufactures the behaviour the stall guard exists to catch.** A scripted agent that
+  cannot exit on completion can only re-wake and advance again — which is exactly the
+  "spinning without accepting work" shape defect 3 is supposed to detect, and (per defect 3)
+  cannot detect once anything has been accepted.
+- **It applies to every scripted agent**, including self-scripted ones, and to long-running
+  autonomous sessions where "stop when the requested outcome has sufficient evidence" is
+  the correct behaviour.
+
+### Owner's decision needed
+
+The gate is a deliberate, owner-approved deferral pending "done-semantics" (plan §12.1,
+§12.2(8) — silence must not escape the loop). The question is what replaces it, because the
+current state is unsatisfiable for a finished agent:
+
+- **(a) Add `task-complete` (and `done`) to the permitted set.** Smallest change; makes the
+  tool and the gate agree. Risk: it re-opens the §12.1 complaint unless completion is
+  *checked* rather than declared.
+- **(b) Verify completion before permitting it.** Permit `task-complete` only when the
+  script's own phase condition is satisfied (e.g. `6_check_vision` says the Vision is fully
+  met) — the script, not the agent, decides it may stop. This is the version that keeps the
+  §12.1 guarantee honest, and it uses machinery that already exists (phase branch arms).
+- **(c) Make the refusal actionable.** At minimum, when the active phase's own prose says
+  the phase is terminal, the refusal must name the permitted exit instead of telling a
+  finished agent to continue. Today it says "then continue" with no path out.
+
+My recommendation is **(b)** with **(c)** as the interim: the whole point of §12.1 is that
+silence does not escape the loop, so a bare `task-complete` pass-through trades one defect
+for the one it was built to prevent. But a gate that no honest agent can satisfy is worse
+than either, and it is currently shipping.
+
+### Scope note
+
+This defect is **not** in the four-item summary table above because it was found after that
+table was written, by getting stuck in it. It is the highest-impact of the five for anyone
+running a scripted agent to completion.
