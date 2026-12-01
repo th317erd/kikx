@@ -7,11 +7,14 @@
 //
 // Grammar (coordinator_v6 authoring syntax):
 //   SCRIPT <name>
-//   events { <event> -> <chain> }
+//   events { <event> -> <directive> }
 //   phase <id> { >>>prose<<< | branch { "<when>" -> <chain | { chain }> } | events { ... } }
 //   chain := item ("->" item)*   item := "say" | goto <label> | continue | ask ["…"] | end
-// A chain WITHOUT braces after a branch condition is exactly one directive;
-// WITH braces it chains until the closing brace.
+//
+// A branch arm WITHOUT braces after its condition is exactly one directive;
+// WITH braces it chains until the closing brace. An EVENT HANDLER is always
+// exactly one directive — see mergeChain() for why that is refused rather
+// than merged.
 
 const EVENT_NAME_RE = /^[A-Za-z0-9_]+/;
 const KEYWORDS = new Set([ 'SCRIPT', 'events', 'phase', 'branch', 'goto', 'continue', 'ask', 'end' ]);
@@ -97,6 +100,10 @@ class Parser {
     this.fail('unterminated string');
   }
 
+  // Prose is terminated by the FIRST '<<<' after the opener. '<<<' therefore
+  // cannot appear inside a thought block — that is a real (if minor) limit of
+  // the authoring syntax, recorded here rather than papered over with a scan
+  // that cannot distinguish the two cases anyway.
   readProse() {
     this.skipWs();
     if (!this.src.startsWith('>>>', this.pos))
@@ -146,8 +153,31 @@ class Parser {
     return items;
   }
 
+  // Chained directives are merged into ONE handler object. Merging is honest
+  // only when the keys are DISTINCT: `"text" -> goto x` becomes {say, goto}
+  // with nothing lost, which is exactly what coordinator_v6 relies on for its
+  // todoListEmpty handler. The old Object.assign() kept the LAST value for a
+  // repeated key, so `"first" -> "second"` silently produced {say: "second"}
+  // (the first string vanished from the IR with no error) and
+  // `goto x -> goto y` quietly collapsed to one target. Those lossy shapes
+  // are the ones refused; distinct-key merges are preserved.
   mergeChain(items) {
-    return Object.assign({}, ...items);
+    if (items.length === 1)
+      return { ...items[0] };
+    const merged = {};
+    for (const item of items) {
+      for (const key of Object.keys(item)) {
+        if (Object.hasOwn(merged, key)) {
+          const rendered = items.map((entry) => JSON.stringify(entry)).join(' -> ');
+          this.fail(
+            `an event handler repeats the "${key}" directive, so all but the last would be dropped (${rendered}); `
+            + 'give each event handler at most one of each directive',
+          );
+        }
+        merged[key] = item[key];
+      }
+    }
+    return merged;
   }
 
   parse() {
@@ -165,6 +195,11 @@ class Parser {
       // carry them.
       if (this.accept('END'))
         break;
+      // A closing brace here belongs to no open block. Previously it fell
+      // through to the generic "expected phase or events" message, which hid
+      // the real problem (a brace imbalance earlier in the file).
+      if (this.src[this.pos] === '}')
+        this.fail(`unexpected "}" outside any block, found ${JSON.stringify(this.peek(24))}`);
       if (this.readProse() !== null)
         continue;
       if (this.accept('events')) {
@@ -184,10 +219,16 @@ class Parser {
   parseEventBlock() {
     this.expect('{', 'opening brace of events block');
     const handlers = {};
+    const seen = new Set();
     while (!this.accept('}')) {
       if (this.atEnd())
         this.fail('unterminated events block');
       const name = this.readIdent('event name');
+      // A repeated key in one block is last-wins via Object.assign below, which
+      // is the same silent-loss shape mergeChain now refuses.
+      if (seen.has(name))
+        this.fail(`event "${name}" is declared twice in the same events block`);
+      seen.add(name);
       this.expect('->', "'->' after event name");
       handlers[name] = this.mergeChain(this.directiveChain());
     }

@@ -1,6 +1,7 @@
 'use strict';
 
 import { MAX_BEHAVIOR_SCRIPT_LENGTH } from '../agents/script-limits.mjs';
+import { SCRIPT_EVENT_NAMES } from './script-events.mjs';
 
 // P5(a) — deterministic structural validation of compiled script IR
 // (plan §12.2(5), §7 P5). The model is the compiler; this proves SHAPE only:
@@ -40,6 +41,61 @@ export function normalizeScriptPCFieldValue(value) {
 
 const DIRECTIVE_KEYS = new Set([ 'goto', 'say', 'continue', 'ask', 'end' ]);
 
+// Event names the runtime can actually raise. Imported from script-events.mjs
+// rather than copied: a second hardcoded list would reject a newly added event
+// as "unknown" while the runtime happily raised it. That module has no imports
+// of its own, so this cannot form a cycle. An unknown name is still worth
+// surfacing, because a handler the runtime never looks up is dead text that
+// reads like a working guard.
+const KNOWN_EVENTS = new Set(SCRIPT_EVENT_NAMES);
+
+// Shared directive check, used for BOTH branch arms and event handlers. Before
+// this the validator never walked `events` at all, so every rule below was
+// bypassable one line away inside `events { }`: a dangling goto, a banned
+// "end", an empty handler, a duplicate key. One function, one rule set.
+function validateDirective(directive, labels, errors, where) {
+  if (directive == null || typeof directive !== 'object' || Array.isArray(directive)) {
+    errors.push(`${where}: directive must be an object`);
+    return;
+  }
+  const keys = Object.keys(directive);
+  if (keys.length === 0) {
+    errors.push(`${where}: empty directive`);
+    return;
+  }
+  if (!keys.some((k) => DIRECTIVE_KEYS.has(k))) {
+    errors.push(`${where}: unknown directive ${truncate(JSON.stringify(directive))}`);
+    return;
+  }
+  if ('goto' in directive) {
+    const target = directive.goto;
+    if (typeof target !== 'string' || target.trim() === '')
+      errors.push(`${where}: goto requires a label string`);
+    else if (!labels.has(target))
+      errors.push(`${where}: unknown label "${target}" in goto`);
+  }
+  if ('end' in directive)
+    errors.push(`${where}: "end" is not permitted — v1 has no terminal branch (§12.2(7))`);
+  if ('say' in directive && (typeof directive.say !== 'string' || directive.say.trim() === ''))
+    errors.push(`${where}: say requires a non-empty string`);
+}
+
+function validateEventBlock(events, labels, errors, where) {
+  if (events == null)
+    return false;
+  if (typeof events !== 'object' || Array.isArray(events)) {
+    errors.push(`${where}: events must be an object when present`);
+    return false;
+  }
+  const names = Object.keys(events);
+  for (const name of names) {
+    if (!KNOWN_EVENTS.has(name))
+      errors.push(`${where}: unknown event "${name}" (known: ${[ ...KNOWN_EVENTS ].join(', ')})`);
+    validateDirective(events[name], labels, errors, `${where} event ${name}`);
+  }
+  return names.length > 0;
+}
+
 export function validateScriptIR(ir) {
   const errors = [];
 
@@ -60,37 +116,28 @@ export function validateScriptIR(ir) {
     return fail(errors);
   }
 
-  if (ir.events != null && (typeof ir.events !== 'object' || Array.isArray(ir.events)))
-    errors.push('events must be an object when present');
-
-  const labels = [];
-  const seen = new Set();
+  const labels = new Set();
   for (const phase of ir.phases) {
-    if (phase == null || typeof phase !== 'object') {
-      errors.push('phase must be an object');
+    if (phase == null || typeof phase !== 'object')
       continue;
-    }
     const id = typeof phase.id === 'string' ? phase.id.trim() : '';
     if (id === '')
       errors.push('phase is missing a string id');
-    else if (seen.has(id))
+    else if (labels.has(id))
       errors.push(`duplicate phase id: ${id}`);
-    else {
-      seen.add(id);
-      labels.push(id);
-    }
+    else
+      labels.add(id);
   }
+
+  // Script-global handlers, validated against the full label set.
+  validateEventBlock(ir.events, labels, errors, 'script');
 
   for (const phase of ir.phases) {
     if (phase == null || typeof phase !== 'object')
       continue;
     const id = typeof phase.id === 'string' ? phase.id : '<missing id>';
     const branch = phase.branch;
-    const phaseEvents = phase.events;
-    const hasEvents = phaseEvents != null
-      && typeof phaseEvents === 'object'
-      && !Array.isArray(phaseEvents)
-      && Object.keys(phaseEvents).length > 0;
+    const hasEvents = validateEventBlock(phase.events, labels, errors, `phase ${id}`);
 
     if (!Array.isArray(branch) || branch.length === 0) {
       if (!hasEvents)
@@ -114,34 +161,14 @@ export function validateScriptIR(ir) {
         errors.push(`phase ${id}: empty directive list for "${truncate(arm.when)}"`);
         continue;
       }
-      for (const directive of then) {
-        if (directive == null || typeof directive !== 'object' || Array.isArray(directive)) {
-          errors.push(`phase ${id}: directive must be an object`);
-          continue;
-        }
-        const keys = Object.keys(directive);
-        if (keys.length === 0 || !keys.some((k) => DIRECTIVE_KEYS.has(k))) {
-          errors.push(`phase ${id}: unknown directive ${truncate(JSON.stringify(directive))}`);
-          continue;
-        }
-        if ('goto' in directive) {
-          const target = directive.goto;
-          if (typeof target !== 'string' || target.trim() === '')
-            errors.push(`phase ${id}: goto requires a label string`);
-          else if (!seen.has(target))
-            errors.push(`phase ${id}: unknown label "${target}" in goto`);
-        }
-        if ('end' in directive)
-          errors.push(`phase ${id}: "end" is not permitted — v1 has no terminal branch (§12.2(7))`);
-        if ('say' in directive && (typeof directive.say !== 'string' || directive.say.trim() === ''))
-          errors.push(`phase ${id}: say requires a non-empty string`);
-      }
+      for (const directive of then)
+        validateDirective(directive, labels, errors, `phase ${id}`);
     }
   }
 
   if (errors.length > 0)
     return fail(errors);
-  return { ok: true, errors: [], labels };
+  return { ok: true, errors: [], labels: [ ...labels ] };
 }
 
 function fail(errors) {

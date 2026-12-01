@@ -72,6 +72,19 @@ export class AeorDBAgentStore {
       compactionCrownedClock: null,
       createdAt: input.createdAt || now,
       updatedAt: input.updatedAt || now,
+      // P6 live-store gate, CREATE side. createAgent used to rebuild the record
+      // from this literal and drop the whole P5/P6 set, so POST /api/v1/agents
+      // returned 201 with vision/mission/IR/PC reading back empty — the same
+      // whitelist bug c16fd5b7 fixed in updateAgent, left open on create.
+      // normalizeAgent supplies the ''/null defaults when a key is absent.
+      [BEHAVIOR_SCRIPT_FIELD]: input[BEHAVIOR_SCRIPT_FIELD],
+      [BEHAVIOR_SCRIPT_IR_FIELD]: input[BEHAVIOR_SCRIPT_IR_FIELD],
+      [BEHAVIOR_SCRIPT_COMPILED_AT_FIELD]: input[BEHAVIOR_SCRIPT_COMPILED_AT_FIELD],
+      [BEHAVIOR_SCRIPT_PC_FIELD]: input[BEHAVIOR_SCRIPT_PC_FIELD],
+      [SCRIPT_STALL_GUARD_FIELD]: input[SCRIPT_STALL_GUARD_FIELD],
+      [CHAIN_DEPTH_RESET_FIELD]: input[CHAIN_DEPTH_RESET_FIELD],
+      vision: input.vision,
+      mission: input.mission,
     });
 
     await this.saveAgent(agent);
