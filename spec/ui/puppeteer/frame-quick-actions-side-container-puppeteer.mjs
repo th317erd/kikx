@@ -417,3 +417,109 @@ test('Puppeteer: frame quick actions live in a container on the SIDE of the mess
     await fixture.close();
   }
 });
+
+// Owner report (2026-12-01): "AS SOON as my mouse cursor comes off the
+// message DIV, the quick-action buttons disappear, making it so I am unable
+// to use the buttons at all." The rail sits 8px+border OUTSIDE the card and
+// is pointer-events:none while hidden, so the gap is a dead zone: crossing
+// it un-hovers the card, and the hidden rail cannot catch the cursor — the
+// only recovery is returning to the card. This case REPRODUCES that: park
+// the cursor in the gap (between card right edge and rail left edge) and
+// require the rail to stay visible and hit-testable; then land on a button
+// and require it to be the element under the cursor (clickable).
+test('the gap between card and rail keeps the rail reachable (owner: buttons must not vanish)', async (t) => {
+  let chromePath = findChromeExecutable();
+  if (!chromePath) {
+    t.skip('Puppeteer quick-action coverage requires Chrome');
+    return;
+  }
+  let fixture = await startStagehandUIServer({
+    sessions: [ { id: 'session_side_container', title: 'Side container', messageCount: 3 } ],
+  });
+  fixture.frameRuntime.framesBySessionID.set('session_side_container', [
+    frame(NARROW_ID, 'UserMessage', 1, 'ss'),
+    frame(WIDE_ID, 'UserMessage', 2, 'wide card for gap geometry'),
+  ]);
+  let browser = await puppeteer.launch({
+    executablePath: chromePath,
+    headless: 'new',
+    args: [ '--no-sandbox', '--disable-setuid-sandbox' ],
+  });
+  try {
+    let page = await browser.newPage();
+    await page.setViewport({ width: 1280, height: 900 });
+    await page.evaluateOnNewDocument(() => {
+      sessionStorage.setItem('kikx.auth.session', JSON.stringify({
+        token: 'side-container-token', refresh_token: 'side-container-refresh',
+      }));
+    });
+    await page.goto(`${fixture.baseURL}/?session=session_side_container`, { waitUntil: 'domcontentloaded', timeout: 15000 });
+    await page.waitForSelector(`kikx-frame-item[data-frame-id="${NARROW_ID}"]`, { timeout: 15000 });
+
+    let geo = await page.evaluate((id) => {
+      let host = document.querySelector(`kikx-frame-item[data-frame-id="${id}"]`);
+      let card = host.querySelector('.kikx-frame') || host;
+      let rail = host.querySelector('.kikx-frame__quick-actions');
+      if (!rail)
+        return { error: 'no rail' };
+      let c = card.getBoundingClientRect();
+      let r = rail.getBoundingClientRect();
+      return {
+        gapX: c.right + (r.left - c.right) / 2,
+        y: c.y + c.height / 2,
+        railLeft: r.left,
+        cardRight: c.right,
+      };
+    }, NARROW_ID);
+    assert.equal(geo.error, undefined, 'the rail must exist before hover choreography');
+
+    // 1) hover the card first (rail reveals), then step INTO the gap.
+    await page.mouse.move(geo.cardRight - 20, geo.y);
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    await page.mouse.move(geo.gapX, geo.y);
+    await new Promise((resolve) => setTimeout(resolve, 350));
+
+    let gapState = await page.evaluate((id) => {
+      let host = document.querySelector(`kikx-frame-item[data-frame-id="${id}"]`);
+      let rail = host.querySelector('.kikx-frame__quick-actions');
+      let style = getComputedStyle(rail);
+      return { opacity: Number(style.opacity), visibility: style.visibility, pointerEvents: style.pointerEvents };
+    }, NARROW_ID);
+    t.diagnostic(`gap-hover: opacity=${gapState.opacity} visibility=${gapState.visibility} pointer-events=${gapState.pointerEvents}`);
+    assert.ok(gapState.opacity >= 0.9,
+      `rail must stay visible while the cursor is in the gap (owner bug: buttons vanish leaving the card) — saw opacity ${gapState.opacity}`);
+    assert.notEqual(gapState.visibility, 'hidden');
+
+    // 2) land on the first button: it must be the top element under the
+    //    cursor (i.e. clickable — pointer-events actually re-enabled).
+    let buttonPoint = await page.evaluate((id) => {
+      let host = document.querySelector(`kikx-frame-item[data-frame-id="${id}"]`);
+      let button = host.querySelector('.kikx-frame__quick-action, .kikx-frame__quick-actions button, .kikx-frame__quick-actions [role="button"]');
+      if (!button)
+        return null;
+      let b = button.getBoundingClientRect();
+      return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+    }, NARROW_ID);
+    assert.ok(buttonPoint, 'the rail must contain a clickable action');
+    await page.mouse.move(buttonPoint.x, buttonPoint.y);
+    await new Promise((resolve) => setTimeout(resolve, 250));
+
+    let landing = await page.evaluate((id, x, y) => {
+      let host = document.querySelector(`kikx-frame-item[data-frame-id="${id}"]`);
+      let rail = host.querySelector('.kikx-frame__quick-actions');
+      let el = document.elementFromPoint(x, y);
+      let style = getComputedStyle(rail);
+      return {
+        reachable: Boolean(el) && (el === rail || rail.contains(el)),
+        opacity: Number(style.opacity),
+      };
+    }, NARROW_ID, buttonPoint.x, buttonPoint.y);
+    t.diagnostic(`button-land: reachable=${landing.reachable} opacity=${landing.opacity}`);
+    assert.equal(landing.reachable, true, 'the cursor on a quick-action button must hit THAT button, not a layer above it');
+    assert.ok(landing.opacity >= 0.9, `rail must be fully visible over its own button — saw ${landing.opacity}`);
+  } finally {
+    await browser.close();
+    if (typeof fixture.close === 'function')
+      await fixture.close();
+  }
+});

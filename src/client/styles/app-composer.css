@@ -483,6 +483,29 @@
   transition: opacity 120ms ease, transform 120ms ease;
 }
 
+/* Owner fix (2026-12-01): "as soon as my mouse cursor comes off the message
+   DIV, the quick-action buttons disappear" — the rail sits 8px+border OUTSIDE
+   the card and is pointer-events:none while hidden, so the gap was a dead zone:
+   crossing it un-hovers the card and an unrevealable rail can never catch the
+   cursor, leaving the buttons unreachable.
+
+   The bridge hangs off the RAIL and reaches BACK to the card edge (leftward,
+   inside the frame's own box — a frame-level pseudo was tried first and failed
+   tool-output-overflow-puppeteer by adding 11px of horizontal scroll). Explicit
+   pointer-events: auto re-enables hit-testing on a child of a none parent, so
+   the rail's own box stays click-through while hidden, neighbors stay safe, and
+   hovering the gap still counts as .kikx-frame:hover — the reveal stays live
+   across the crossing. Proven e2e by the side-container gap-hover case. */
+.kikx-frame__quick-actions::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(-1 * (var(--kikx-frame-border-width, 1px) + 8px));
+  width: calc(var(--kikx-frame-border-width, 1px) + 8px + 2px);
+  pointer-events: auto;
+}
+
 .kikx-frame:hover .kikx-frame__quick-actions,
 .kikx-frame:focus-within .kikx-frame__quick-actions,
 .kikx-frame__quick-actions:hover,
