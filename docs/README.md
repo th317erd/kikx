@@ -258,3 +258,4 @@ Historical, evidence, and superseded plans:
   treats an unindexed document as a failure.
 - Update `last_verified` when source is re-audited; do not update it for wording
   changes alone.
+- [SSE reconnect catch-up — live-browser verification, 2026-12-01](./reports/2026-12-01-sse-reconnect-live-verification.md)
