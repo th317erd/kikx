@@ -1,6 +1,7 @@
 'use strict';
 
 import { resolveScriptEvent } from '../scripts/script-events.mjs';
+import { logScriptExec } from '../scripts/script-logger.mjs';
 
 // P5(b) — turn-completion hook (plan §12.2(6)): "scheduler re-wake —
 // silence does not escape the loop." Called at the route seam where a turn
@@ -29,6 +30,10 @@ export function resolveTurnCompletionContinuation({ agent, continuation, finaliz
     return null;
   if (!agent?.behaviorScript)
     return null;
+  logScriptExec('rewake-continue', {
+    agent: typeof agent?.id === 'string' ? agent.id : null,
+    finalized: finalized === true,
+  });
   return { continuationPrompt: REWAKE_NEXT_ACTION, delayMs: 0 };
 }
 
@@ -52,14 +57,27 @@ export function refuseScriptedEndTurn({ agent, reason } = {}) {
   // Teleprompter rule (section 12.2(7)): when the script (or its active
   // phase) defines an endTurn handler, THAT text is the refusal — verbatim.
   const scripted = resolveScriptEvent(agent, 'endTurn');
-  if (typeof scripted?.say === 'string' && scripted.say.trim() !== '')
+  if (typeof scripted?.say === 'string' && scripted.say.trim() !== '') {
+    logScriptExec('end-turn-refused', {
+      agent: typeof agent?.id === 'string' ? agent.id : null,
+      phase: typeof agent?.behaviorScriptPC?.phase === 'string' ? agent.behaviorScriptPC.phase : null,
+      reason: normalizedReason || 'none',
+      source: scripted.source,
+    });
     return scripted.say;
+  }
 
   let phase = typeof agent.behaviorScriptPC?.phase === 'string' && agent.behaviorScriptPC.phase !== ''
     ? agent.behaviorScriptPC.phase
     : 'your behaviorScript (no compiled phase — legacy text script)';
   let shown = normalizedReason === '' ? 'none' : normalizedReason;
 
+  logScriptExec('end-turn-refused', {
+    agent: typeof agent?.id === 'string' ? agent.id : null,
+    phase: typeof agent?.behaviorScriptPC?.phase === 'string' ? agent.behaviorScriptPC.phase : null,
+    reason: normalizedReason || 'none',
+    source: 'fallback',
+  });
   return 'Agentic Script execution is not complete — you are at phase "'
     + phase
     + '", and end-turn reason "'

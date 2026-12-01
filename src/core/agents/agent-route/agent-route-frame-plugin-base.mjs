@@ -6,6 +6,7 @@ import {
   resolveMentionActors,
 } from '../../mentions/index.mjs';
 import { normalizeProviderUsage } from '../../tokens/index.mjs';
+import { logScriptExec } from '../../scripts/script-logger.mjs';
 
 import {
   delayMsToClockUnits,
@@ -449,6 +450,10 @@ export class AgentRouteFramePluginBase extends BaseFramePlugin {
     // that make NO progress can grow toward the 64-step pause.
     if (agent?.[CHAIN_DEPTH_RESET_FIELD] === true) {
       chainDepth = 1;
+      logScriptExec('chain-refresh', {
+        agent: typeof agent?.id === 'string' ? agent.id : null,
+        depth: 1,
+      });
       try {
         await services?.agentManager?.updateAgent?.(agent.id, { [CHAIN_DEPTH_RESET_FIELD]: false });
       } catch (_error) {

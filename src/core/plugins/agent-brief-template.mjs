@@ -27,6 +27,7 @@ import { sessionGeneration } from './agent-normalizers.mjs';
 import { resolveCompressedCharacter } from '../agents/character-limits.mjs';
 import { BEHAVIOR_SCRIPT_FIELD, BEHAVIOR_SCRIPT_IR_FIELD, BEHAVIOR_SCRIPT_PC_FIELD } from '../agents/script-limits.mjs';
 import { AGIS_EXECUTOR_PREAMBLE } from '../scripts/executor-preamble.mjs';
+import { logScriptExec } from '../scripts/script-logger.mjs';
 
 // P8.3: language that nudges a model to hurry or act out of fear of missing
 // out. The two-tier briefs must never reintroduce it; the brief spec greps both
@@ -167,6 +168,11 @@ export function buildStartBrief(context = {}) {
     if (pc && typeof pc.phase === 'string' && pc.phase !== '') {
       let lap = Number.isFinite(pc.lap) && pc.lap >= 1 ? pc.lap : 1;
       lines.push(`Cursor — phase: ${pc.phase} (lap ${lap})`);
+      logScriptExec('brief-cursor', {
+        agent: typeof context.agent?.id === 'string' ? context.agent.id : null,
+        phase: pc.phase,
+        lap,
+      });
       let ir = context.agent?.[BEHAVIOR_SCRIPT_IR_FIELD];
       let phase = Array.isArray(ir?.phases)
         ? ir.phases.find((entry) => entry.id === pc.phase)
