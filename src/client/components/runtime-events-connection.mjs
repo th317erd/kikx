@@ -46,6 +46,14 @@ const RECONNECTING_DISPLAY_DELAY_MS = 1000;
 // forever from the browser's point of view: without a liveness check the status
 // would keep reading Connected while nothing is arriving at all.
 const STALE_STREAM_MS = 90000;
+// Heartbeats prove the socket is alive, not that the runtime is still
+// delivering. While a frame is live (thinking/streaming) a healthy stream
+// produces data constantly, so this much silence means the subscription was
+// lost while heartbeats kept the plain staleness check satisfied.
+const STALE_DATA_MS = 45000;
+// Mirrors LIVE_FRAME_TYPES in state/thinking-state.mjs. Kept inline because
+// this module stays import-free so it can be unit tested in plain Node.
+const LIVE_FRAME_TYPES = new Set(['AgentThinking', 'AgentMessageDelta', 'BeginTyping', 'EndTyping']);
 // The browser backs off on its own, but it never retries a CLOSED stream, so we
 // do -- and we must back off too, or a permanently closed stream (a proxy
 // returning 502 during a restart) becomes a 1 Hz retry loop.
@@ -151,6 +159,7 @@ export function onRuntimeEventsOpen(app) {
   clearReconnectingStatusTimer(app);
   app._runtimeEventsConnectingSince = 0;
   app._runtimeEventsLastEventAt = Date.now();
+  app._runtimeEventsLastDataAt = Date.now();
   app._runtimeEventsRetryCount = 0;
   setConnectionStatus(app, CONNECTED_STATUS, 'ready');
   app._runtimeEventsOpenedOnce = true;
@@ -161,8 +170,12 @@ export function onRuntimeEventsOpen(app) {
 
 // Every runtime event means bytes arrived on this stream, which is the only
 // liveness signal the client has.
-export function noteRuntimeEvent(app) {
+export function noteRuntimeEvent(app, runtimeEvent = null) {
   app._runtimeEventsLastEventAt = Date.now();
+  // Heartbeats are liveness, not data: letting them refresh the data clock is
+  // what made a live-but-silent stream look healthy forever.
+  if (runtimeEvent?.type !== 'heartbeat')
+    app._runtimeEventsLastDataAt = Date.now();
   clearReconnectingStatusTimer(app);
   // A flagged-but-unfinished catch-up retries on the first proof of life:
   // liveness is exactly when a backfill can succeed, and the in-flight guard
@@ -236,6 +249,17 @@ export function checkRuntimeEventsConnection(app, now = Date.now()) {
     return true;
   }
 
+  if (source.readyState === OPEN
+    && hasLiveFrames(app)
+    && now - (app._runtimeEventsLastDataAt || app._runtimeEventsLastEventAt || now) >= STALE_DATA_MS) {
+    // Alive (heartbeats) but starved of data while a frame is streaming: the
+    // subscription is dead. Reconnecting re-runs the resync in
+    // onRuntimeEventsOpen — exactly what a manual page reload fixes.
+    setConnectionStatus(app, RECONNECTING_STATUS, 'pending');
+    connectRuntimeEvents(app);
+    return true;
+  }
+
   if (source.readyState === OPEN && now - (app._runtimeEventsLastEventAt || now) >= STALE_STREAM_MS) {
     // Nothing (not even a heartbeat) has arrived for far too long: treat the
     // stream as dead instead of reporting a healthy connection forever.
@@ -244,6 +268,28 @@ export function checkRuntimeEventsConnection(app, now = Date.now()) {
     return true;
   }
 
+  return false;
+}
+
+/// True while any session holds a frame that is actively streaming, i.e. the
+/// only time the client can expect a steady flow of runtime events.
+function hasLiveFrames(app) {
+  let bySession = app?._state?.framesBySessionID;
+  if (!bySession || typeof bySession !== 'object')
+    return false;
+  let collections = bySession instanceof Map ? [ ...bySession.values() ] : Object.values(bySession);
+  for (let frames of collections) {
+    if (!Array.isArray(frames))
+      continue;
+    for (let frame of frames) {
+      if (!frame || frame.hidden === true || frame.deleted === true)
+        continue;
+      if (LIVE_FRAME_TYPES.has(frame.type))
+        return true;
+      if (frame.type === 'AgentMessage' && frame.content?.status === 'streaming')
+        return true;
+    }
+  }
   return false;
 }
 

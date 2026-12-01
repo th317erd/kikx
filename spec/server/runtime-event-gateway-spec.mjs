@@ -89,3 +89,26 @@ test('closing the gateway cancels a pending batch', async () => {
   await wait(30);
   assert.equal(batches.length, 0);
 });
+
+test('a subscriber that cannot be written to is dropped and told to close', async () => {
+  let runtime = new EventEmitter();
+  let gateway = new RuntimeEventGateway({ frameRuntime: runtime, batchIntervalMs: 5, logger: { error() {} } });
+  let good = [];
+  let dropped = 0;
+  gateway.subscribe({ onBatch: () => { throw new Error('EPIPE'); }, onDrop: () => { dropped += 1; } });
+  gateway.subscribe({ onBatch: (events) => good.push(...events) });
+
+  runtime.emit('event', frameEvent('thinking'));
+  await wait(15);
+
+  // The failing subscriber is removed AND its transport is closed, so the client
+  // reconnects instead of heartbeating on a dead subscription; the healthy one
+  // keeps receiving events.
+  assert.equal(dropped, 1);
+  assert.equal(good.length, 1);
+
+  runtime.emit('event', frameEvent('thinking-2'));
+  await wait(15);
+  assert.equal(good.length, 2, 'a dropped subscriber does not stop the others');
+  gateway.close();
+});
