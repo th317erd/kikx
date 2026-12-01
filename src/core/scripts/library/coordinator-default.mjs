@@ -155,6 +155,17 @@ phase 6_prove {
 }
 
 phase 7_check_vision {
+  >>>The person works out of their Inbox, and you are the only relay into it. When
+  a milestone is real — proved, not announced — put it in front of them. The
+  update that travels is the SUMMARY ALONE: the one high-signal line you had to
+  write anyway to close the turn. Never the detail, the reasoning, or the step
+  list; the session holds those, and the Inbox is the front page, not the
+  archive. A person who has to read the transcript to find the news will stop
+  reading either.<<<
+  >>>Relay only what they must act on or would want to know: a milestone landed,
+  a decision is waiting, work stopped. Not every turn is news — a feed of
+  "still working" is how an Inbox becomes noise, and an Inbox people ignore is
+  worse than none at all.<<<
   >>>The Vision is almost never finished — that is the point of it. Compare what
   now exists against the aim, not against the todo list. Then either continue
   this Mission, close it, expand the Vision into new territory, or take an
