@@ -28,6 +28,7 @@ each item names the probe and the observed output.
 | 3 | The stall guard measures cumulative completed todos, so after the first acceptance it can never fire | **Medium** | Open |
 | 4 | The remediation that defect 1's error message names is unreachable from the tool surface (`script-set` has no `ir` parameter) | **Medium** | Open |
 | 5 | A scripted agent has **no permitted exit when its work is genuinely done** — `done`/`task-complete` are refused in every phase; only `blocked`/`error` are allowed | **High** | **Fixed upstream in `76f7132e`** — verified, see addendum |
+| 6 | The defect-5 fix made "done" mean "the whole todo list is complete", so a scripted agent whose turn work is finished but whose list carries **unrelated open todos has no honest end-turn at all** — every reason except `blocked`/`error` is refused | **High** | Open — found by being unable to end the verification turn |
 
 Defect 4 is really a facet of defect 1 but is listed separately because it means the
 error message actively misleads: it tells the agent to supply an IR that the schema
@@ -611,3 +612,63 @@ route calls `agentManager.updateAgent(id, body)` and never `updateAgentScript`
 (`grep -rn 'behaviorScript|scriptID|script-set' src/client/` returns nothing), so there is
 no live path to exercise; the earlier live measurement on a disposable agent stands as
 the evidence.
+
+---
+
+## Defect 6 — after the fix, a scripted agent with unrelated open todos can never end a turn
+
+Found at `76f7132e` by failing to end the verification turn myself. This is a **regression
+introduced by the defect-5 fix**, not a pre-existing gap: before it, `done`/`task-complete`
+were refused too, but so was everything else, so the shape was uniform. The fix gave
+`task-complete` a meaning — "the whole todo list is complete" — and in doing so made the
+ordinary case (turn work finished, list still has other work) unrepresentable.
+
+### Measured (`/tmp/zav-d5/probe-defect6.mjs`)
+
+Scripted agent at phase `5_prove`; todo list `open: 19, total: 37` (the real shape of this
+session's list — twenty installer/USB items from a different mission):
+
+| reason | result |
+|---|---|
+| *(omitted)* / `""` / `progress` / `step-complete` | **REFUSED** (`source: fallback`) |
+| `task-complete` / `done` | **REFUSED** — "19 todo(s) are still open" |
+| `blocked` / `error` | PERMITTED |
+
+Control 1 — same agent, list contains only this turn's work, all complete: `task-complete`
+and `done` PERMITTED. So the fix itself works; the problem is what it keys on.
+
+Control 2 — unscripted agent with the same 19 open todos, no reason: PERMITTED. So the
+trap is specific to scripted agents.
+
+### Why this is the common case, not an edge
+
+The gate asks "is every todo in the agent's entire list complete?", but a todo list is
+long-lived across turns and missions. Any scripted agent that keeps a backlog — which is
+what the brief's todo primer encourages — has open items at almost every turn boundary.
+The result is that the **only** permitted exits are the two words that assert the work is
+*not* finished. An agent that did a turn's work and wants to report it must either claim
+`blocked`/`error` (a lie) or use `continue-turn` (which re-enters the loop immediately
+rather than pausing).
+
+This is the same class of defect as defect 5 — an exit that no honest agent can satisfy —
+narrowed rather than closed. It is also strictly worse for the specific agent that
+reported defect 5: `Zav` runs `coordinator_v6` on the live server.
+
+### Suggested shape of a fix (author's call)
+
+The natural rule is **per-turn scope**, not whole-list: permit `task-complete` when the
+todos the turn was working on are complete, or keep `task-complete` for whole-list and
+add a distinct reason (e.g. `turn-complete`) that the gate permits without demanding an
+empty list — the latter is cheaper and keeps the §12.1 anti-silence guarantee intact,
+because a reason is still declared explicitly, never inferred from silence.
+
+An interim option that is already supported and honest: an agent may end a *pause* with
+`continue-turn`, which is a model-supplied continuation and passes through
+`resolveTurnCompletionContinuation` without hitting this gate. It is what this turn will
+use, and it is why this defect is recoverable rather than blocking.
+
+### Not the same as defect 5
+
+Defect 5: *no* done-exit existed. This is: a done-exit exists but is defined against the
+wrong scope. The author should not read the verification addendum above as "the exit
+problem is closed".
