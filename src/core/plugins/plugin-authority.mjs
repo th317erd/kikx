@@ -51,6 +51,25 @@
 // textually match the unique index expression
 // (<pluginId>_capability_unique ON (actor, action, COALESCE(scope_json::text, ''))).
 // ---------------------------------------------------------------------------
+// ACTOR CASE - read this before changing any actor predicate.
+//
+// Every actor parameter crosses SQL text equality (`WHERE actor = $1`), and text
+// equality is case-sensitive. Before this fold, the Discord transport sent
+// actor "Miri" while the owner's standing grant was stored as actor 'miri'
+// (unscoped discord.send, decision-A-wyatt-20261104): authorize() got zero rows
+// back and denied a fully composed reply with `no grant for discord.send`
+// (production 2026-12-01, tool output 7466496FA9F83F2F). Deny-by-default is the
+// policy; an actor the check cannot SEE is not the policy.
+//
+// Actors are therefore case-folded ONCE, at this boundary - lower() on both sides
+// would double-fold, so only the parameter is folded, and storage folds too so
+// newly granted rows match what reads will send. Existing rows need no migration
+// because they are already lowercase (and the read path folds its parameter, so it
+// sees them either way).
+//
+// Scope KEYS stay case-sensitive: scopes are caller-defined key/value pairs and
+// folding them would silently widen a channel key. Only actors fold.
+// ---------------------------------------------------------------------------
 
 // Table-safe and prefix-safe: lowercase, leading letter, then word characters. Rejects
 // anything that could terminate or comment out the statement.
@@ -91,10 +110,17 @@ export class PluginAuthority {
     return scope === null || scope === undefined ? null : JSON.stringify(scope);
   }
 
+  // The single actor fold. See ACTOR CASE above: every actor parameter is folded here so
+  // one rule governs every statement this class issues. Trimming happens too - a stray
+  // space in an LLM-supplied actor would deny exactly the same way a case mismatch does.
+  #actorFold(actor) {
+    return String(actor).trim().toLowerCase();
+  }
+
   async listGrants(actor) {
     let rows = await this.db.many(
       `SELECT actor, action, scope_json, granted_at FROM ${this.tableName} WHERE actor = $1 ORDER BY action`,
-      [actor],
+      [this.#actorFold(actor)],
     );
     return rows;
   }
@@ -106,7 +132,7 @@ export class PluginAuthority {
        VALUES ($1, $2, $3::jsonb, $4)
        ON CONFLICT (actor, action, COALESCE(scope_json::text, '')) DO UPDATE
          SET granted_at = now(), granted_by = EXCLUDED.granted_by`,
-      [actor, action, this.#scopeParam(scope), grantedBy],
+      [this.#actorFold(actor), action, this.#scopeParam(scope), grantedBy],
     );
     return true;
   }
@@ -123,7 +149,7 @@ export class PluginAuthority {
       `DELETE FROM ${this.tableName}
         WHERE actor = $1 AND action = $2
           AND scope_json IS NOT DISTINCT FROM $3::jsonb`,
-      [actor, action, this.#scopeParam(scope)],
+      [this.#actorFold(actor), action, this.#scopeParam(scope)],
     );
 
     let deleted = result?.rowCount ?? 0;
@@ -147,7 +173,7 @@ export class PluginAuthority {
 
     let grants = await this.db.many(
       `SELECT action, scope_json FROM ${this.tableName} WHERE actor = $1 AND action = $2`,
-      [actor, action],
+      [this.#actorFold(actor), action],
     );
 
     if (!grants.length)
