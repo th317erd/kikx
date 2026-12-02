@@ -37,6 +37,13 @@ export const PROJECT_VISION = [
   'A milestone reaches the Inbox as the summary alone — the highest-signal line an',
   'agent must already write to close a turn — while the whole turn stays in the',
   'session, because the front page is not the archive.',
+  'The surface itself stays quiet: the message input carries no Send button and no',
+  'STOP button, and the placeholder says "(Enter sends)" so the only thing beside a',
+  'person\'s words is a note, not a control.',
+  'Stopping belongs to a mind, not to a conversation — each agent\'s brain shows a',
+  'STOP, and stopping the one agent is a scalpel while stopping the coordinator',
+  'stops the whole team, because a team whose decider has halted must not keep',
+  'spending on work nobody can direct.',
 ].join(' ');
 
 // Two labels, deliberately: a reader of the brief must be able to tell a
