@@ -58,6 +58,14 @@ export const PROJECT_VISION = [
   'spending on work nobody can direct.',
   'The window for that brain opens upward, never downward, so it clears both the',
   'icon and the message input beneath it, on a desktop window and on a phone.',
+  // Working memory (property 7). Added after the owner supplied the context-rot
+  // research: the brief an agent receives must not teach it to fill its window.
+  'A mind works from a small, curated memory rather than a full context: recall',
+  'degrades as input grows even on simple tasks, so the system compacts well',
+  'before the window is full — roughly a third of it by default — while keeping',
+  'the full record, so whatever was shed can be found again.',
+  'A mind that forgets at the right moment is the goal; one that forgets at an',
+  'arbitrary moment is just lossy.',
 ].join(' ');
 
 // Two labels, deliberately: a reader of the brief must be able to tell a

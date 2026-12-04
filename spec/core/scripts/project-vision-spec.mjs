@@ -272,3 +272,52 @@ test('the brain window placement is decided in the Vision, not per implementer',
   assert.ok(doc.includes(ABOVE_BRAIN), 'docs/vision.md must state the window clears the brain');
   assert.ok(code.includes(OPENS_UP_CODE), 'the executable copy must carry the upward-placement rule');
 });
+
+// ---------------------------------------------------------------------------
+// Property 7: working memory. Added when the owner supplied the context-rot
+// research. The Vision must carry it because the *posture* towards context is a
+// property of the finished system, not a tuning constant someone may quietly
+// raise again — the constant is pinned in frame-context-builder-spec.mjs, and
+// the reason for it is pinned here.
+// ---------------------------------------------------------------------------
+
+const MEMORY_DOC = 'stays small enough to think in';
+const MEMORY_FULL_HURTS = 'a full context hurts';
+const MEMORY_THIRD = 'roughly a third of the window';
+const MEMORY_LOSSY = 'forgets at the right moment';
+const MEMORY_CODE = 'small, curated memory rather than a full context';
+const MEMORY_CODE_LOSSY = 'forgets at the right moment';
+
+test('the working-memory property is stated in both surfaces', () => {
+  let doc = readFileSync(QUIET_DOC, 'utf8').replace(/\s+/g, ' ');
+  let code = String(QUIET_CODE.PROJECT_VISION).replace(/\s+/g, ' ');
+
+  assert.ok(doc.includes(MEMORY_DOC), 'docs/vision.md must name the working-memory property');
+  assert.ok(
+    doc.includes(MEMORY_FULL_HURTS),
+    'docs/vision.md must state the research finding plainly: a full context hurts',
+  );
+  assert.ok(
+    doc.includes(MEMORY_THIRD),
+    'docs/vision.md must state the working target, or the number floats free of the doctrine',
+  );
+  assert.ok(code.includes(MEMORY_CODE), 'the executable copy must carry the small-memory posture');
+  assert.ok(
+    code.includes(MEMORY_CODE_LOSSY),
+    'the executable copy must carry the discrimination: right moment vs arbitrary moment',
+  );
+});
+
+test('the Vision says the memory property is only partly built', () => {
+  // Same discipline as property 5 and 6: a Vision that claims a shipped
+  // capability it does not have is the failure mode this project keeps hitting.
+  let doc = readFileSync(QUIET_DOC, 'utf8').replace(/\s+/g, ' ');
+  assert.ok(
+    doc.includes('Partly built, and the hard half is the untested half'),
+    'docs/vision.md must not present the memory property as done',
+  );
+  assert.ok(
+    doc.includes('no cooldown preventing a session that has just compacted'),
+    'docs/vision.md must name the re-compaction hazard, not hide it',
+  );
+});

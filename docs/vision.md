@@ -69,11 +69,11 @@ them without opening a source file:
 - **One place to stand.** The Inbox: questions waiting for judgement and
   milestones delivered as the summary alone, so the front page stays signal.
 
-A note on how to read the six properties that follow. They are properties of the
+A note on how to read the seven properties that follow. They are properties of the
 **thinking**, not an inventory of screens. The parts listed above are what those
 properties require the system to be made of. Both are the map; neither is a plan.
 
-## Six properties the aim implies
+## Seven properties the aim implies
 
 **1. Progression — work that continues.** A turn is a step, not a product. The
 system must carry a task forward across many turns, sessions and agents without
@@ -165,6 +165,33 @@ resolves to a single agent (`src/core/agents/agent-cancellation.mjs`). The one
 rule that does **not** exist is the cascade: an untargeted STOP suspends every
 participant, and a targeted one suspends only its target, so "stopping the
 coordinator stops all other agents" is a new behaviour to build, not to wire.
+
+**7. A working memory that stays small enough to think in.** Evidence beats
+intuition here, and the evidence is blunt: a full context hurts. Studies of
+long-context models find recall degrading as input grows even on simple tasks,
+worsened by distractors and by material placed mid-context; of the models
+claiming 32K, only four handled it well; and an analysis of 66K data rows found
+each model's real effective window falls far short of its advertised one. A
+1M-token model is better, not immune — 78.3% on MRCR v2 at 1M tokens is strong
+and still not perfect recall. So the destination is not "use the whole window".
+It is a mind that thinks from a deliberately small, curated, high-signal memory:
+compacting well before the window is full, summarising rather than hoarding, and
+keeping the full record so that whatever was shed can be found again. The working
+target is roughly a third of the window rather than nine tenths, and the correct
+response to that number is to tune it against real tasks, not to assume it. A
+mind that forgets at the right moment is the goal; a mind that forgets at an
+arbitrary moment is just lossy.
+
+**Partly built, and the hard half is the untested half.** The compaction
+machinery exists and is real: a trigger ratio, a hard limit, a background
+compaction that never blocks a turn, a summary frame that becomes the new
+start-of-memory, and the frames before it retained so nothing is destroyed. What
+the research changes is the number and the posture — the trigger now sits at 30%
+of the window rather than 70%, which is a tuned starting point, not a solution.
+There is still no measurement that a compacted memory preserves the facts its
+task still needs, and no cooldown preventing a session that has just compacted
+from compacting again immediately. Those two are the difference between
+forgetting well and forgetting.
 
 ## Who this is for, and what their day looks like
 
@@ -263,6 +290,10 @@ could be checked, because a condition that cannot be checked is a slogan.
    plan with owners, rather than decaying into repeated instruction.
 7. **Extension does not fork.** New capability arrives as a plugin, and the core
    stays one thing.
+8. **Working memory stays small, and forgetting is deliberate.** A long session
+   compacts well before its window fills, and the compaction keeps the facts the
+   task still needs — checkable by asking a session, after a compaction,
+   something it knew before one.
 
 None of these is met today in full. Stating them is the point: the Mission can
 then be chosen *against* the map rather than against whatever is nearest to hand.
