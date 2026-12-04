@@ -37,7 +37,21 @@ export class KikxThinkingRack extends HTMLElement {
       // Firefox, which makes the brain twitch instead of animate.
       if (panel.parentNode !== this)
         this.appendChild(panel);
-      panel.setEntry({ name: agent.name, text: agent.text });
+      // Identity travels with the entry. Without `agentID` the panel knows what
+      // an agent is thinking but not WHICH agent it is, so the STOP inside its
+      // window would have nothing to target -- and a targeted cancel is the only
+      // way to stop one mind without stopping the team.
+      //
+      // The producer already supplies the field (thinking-state.mjs
+      // `thinkingAgents` returns { id, agentID, sessionID, name, text }); it was
+      // being dropped here at the last hop.
+      panel.setEntry({
+        id: agent.id,
+        agentID: agent.agentID,
+        sessionID: agent.sessionID,
+        name: agent.name,
+        text: agent.text,
+      });
     }
 
     for (let [ id, panel ] of [ ...this._panels ]) {

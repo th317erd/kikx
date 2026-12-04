@@ -69,16 +69,26 @@ export class KikxThinkingPanel extends HTMLElement {
     this._tipLines = null;
   }
 
+  // `agentID` is the identity of the mind this brain belongs to. It is what a
+  // STOP in this window targets: without it the panel can show what an agent is
+  // thinking but cannot name which agent to stop, and an untargeted cancel
+  // stops the whole team.
+  get agentID() {
+    return this._entry?.agentID || '';
+  }
+
   setEntry(entry = {}) {
     let next = entry || {};
     let name = next.name || 'Agent';
     let text = next.text || '';
-    if (this._entry && this._entryName === name && this._entryText === text)
+    let agentID = next.agentID || '';
+    if (this._entry && this._entryName === name && this._entryText === text && this._entryAgentID === agentID)
       return;
 
     this._entry = next;
     this._entryName = name;
     this._entryText = text;
+    this._entryAgentID = agentID;
     if (this.isConnected)
       this._applyEntry();
   }
