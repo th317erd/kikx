@@ -8,7 +8,14 @@ import {
 const DEFAULT_CHARS_PER_TOKEN = 4;
 const DEFAULT_CONTEXT_WINDOW_TOKENS = 128000;
 const DEFAULT_PROMPT_RESERVE_TOKENS = 8000;
-const DEFAULT_COMPACTION_TRIGGER_RATIO = 0.7;
+// 0.3, not 0.7: context-rot research (Chroma's 18-model study, RULER, and
+// Paulsen's 66K-row effective-window analysis) shows recall degrades well before
+// a window is full, and that 25-30% fill is a sensible compaction starting point
+// even for frontier 1M-token models, where degradation is still measurable at
+// 1M (Claude scored 78.3% on MRCR v2, not perfect recall). The old 0.7 let a
+// session reach the region where degradation is already measured.
+// See docs/reference/configuration.md.
+const DEFAULT_COMPACTION_TRIGGER_RATIO = 0.3;
 const DEFAULT_HARD_LIMIT_RATIO = 1;
 
 export class FrameContextBuilder {

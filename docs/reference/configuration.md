@@ -54,7 +54,7 @@ Current environments explicitly select PostgreSQL. The source fallback for an un
 | `/kikx/compaction/agent/id` | `KIKX_COMPACTION_AGENT_ID` | selected by runtime/tag rules when absent |
 | `/kikx/compaction/agent/context/tokens` | `KIKX_COMPACTION_AGENT_CONTEXT_TOKENS` | 128000 |
 | `/kikx/context/prompt/reserve/tokens` | `KIKX_CONTEXT_PROMPT_RESERVE_TOKENS` | 8000 |
-| `/kikx/compaction/trigger/ratio` | `KIKX_COMPACTION_TRIGGER_RATIO` | 0.7 |
+| `/kikx/compaction/trigger/ratio` | `KIKX_COMPACTION_TRIGGER_RATIO` | 0.3 |
 | `/kikx/compaction/hard/ratio` | `KIKX_COMPACTION_HARD_RATIO` | 1.0 |
 
 Positive-integer and ratio values are parsed and normalized during server composition.

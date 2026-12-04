@@ -10,6 +10,7 @@ import {
   serializeFrameForContext,
   serializeFramesForCompaction,
 } from '../../../src/core/compaction/index.mjs';
+import { CompactionService } from '../../../src/core/compaction/index.mjs';
 
 test('FrameContextBuilder starts agent memory at latest compaction frame', () => {
   let frames = [
@@ -277,6 +278,72 @@ function frame(id, type, text, order) {
     content: { text },
   };
 }
+
+// The compaction threshold is a product decision backed by published evidence,
+// not a tuning knob: context-rot studies (Chroma's 18-model study, RULER,
+// Paulsen's 66K-row effective-window analysis) put the useful fill of a large
+// window far below 100%, with 25-30% as the recommended compaction starting
+// point. This test exists so the value cannot drift back up unnoticed, and it
+// asserts BEHAVIOUR (whether the trigger fires) rather than the constant's text,
+// because a text match would still pass if the constant were never read.
+test('FrameContextBuilder compacts at 30% fill by default, not 70%', () => {
+  // 2 frames x 50 tokens = 100 history. window 500, reserve 0 -> hardLimit 500.
+  // 30% of 500 = 150 (not reached) ; 40% would be 200. Use 3 frames for 150.
+  let frames = [
+    frame('msg_1', 'UserMessage', 'one', 1),
+    frame('msg_2', 'UserMessage', 'two', 2),
+    frame('msg_3', 'UserMessage', 'three', 3),
+  ];
+  let builder = new FrameContextBuilder({
+    contextWindowTokens: 500,
+    baseReserveTokens: 0,
+    estimateTokens: () => 50,
+  });
+
+  // At exactly the 30% boundary (150 tokens of 500) the trigger has fired.
+  let atThreshold = builder.build(frames, { agentContextWindowTokens: 500 });
+  assert.equal(atThreshold.hardLimit, 500);
+  assert.equal(atThreshold.contextTokens, 150);
+  assert.equal(atThreshold.shouldCompact, true);
+
+  // Just under the boundary it has not. This is the discriminating half: under
+  // the old 0.7 default BOTH of these were false.
+  let below = builder.build(frames.slice(0, 2), { agentContextWindowTokens: 500 });
+  assert.equal(below.contextTokens, 100);
+  assert.equal(below.shouldCompact, false);
+
+  // And the trigger is genuinely earlier than the old default: 40% of the
+  // window compacts now, while 0.7 would have left it alone.
+  let fortyPercent = builder.build(
+    [ ...frames, frame('msg_4', 'UserMessage', 'four', 4) ],
+    { agentContextWindowTokens: 500 },
+  );
+  assert.equal(fortyPercent.contextTokens, 200);
+  assert.equal(fortyPercent.shouldCompact, true);
+  assert.ok(
+    fortyPercent.contextTokens < Math.floor(fortyPercent.hardLimit * 0.7),
+    'fixture must sit below the retired 0.7 threshold, or it cannot discriminate',
+  );
+});
+
+test('the compaction service default agrees with the context builder default', () => {
+  // Two constants in two modules; if they disagree, the trigger a session is
+  // measured against depends on which code path built it. Compare behaviour.
+  let builder = new FrameContextBuilder({
+    contextWindowTokens: 500,
+    baseReserveTokens: 0,
+    estimateTokens: () => 50,
+  });
+  let service = new CompactionService({
+    contextWindowTokens: 500,
+    promptReserveTokens: 0,
+    baseReserveTokens: 0,
+    estimateTokens: () => 50,
+  });
+
+  assert.equal(service.compactionTriggerRatio, builder.compactionTriggerRatio);
+  assert.equal(service.compactionTriggerRatio, 0.3);
+});
 
 test('context estimation uses the same captured user message text the provider replays', () => {
   let frame = {

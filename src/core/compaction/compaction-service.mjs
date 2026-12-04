@@ -30,7 +30,9 @@ import { projectFrameMessages } from '../../shared/frame-manager/frame-manager.m
 const DEFAULT_CONTEXT_WINDOW_TOKENS = 128000;
 const DEFAULT_COMPACTION_AGENT_CONTEXT_TOKENS = 128000;
 const DEFAULT_PROMPT_RESERVE_TOKENS = 8000;
-const DEFAULT_COMPACTION_TRIGGER_RATIO = 0.7;
+// Kept in step with frame-context-builder.mjs: 30% fill, per context-rot
+// research. See docs/reference/configuration.md.
+const DEFAULT_COMPACTION_TRIGGER_RATIO = 0.3;
 const DEFAULT_HARD_LIMIT_RATIO = 1;
 export class CompactionService {
   constructor(options = {}) {
