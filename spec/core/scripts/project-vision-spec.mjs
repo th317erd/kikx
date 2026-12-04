@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, resolve } from 'node:path';
 
 import {
@@ -121,4 +121,97 @@ test('the start brief prefers the agent own Vision and never shows the derived o
   assert.match(text, /Vision \(the whole project\): Ship the whole suite\./);
   assert.ok(!text.includes(DERIVED_VISION_LABEL), 'the override must not be shadowed by the derivation');
   assert.ok(!text.includes(AIM), 'the derived aim must not leak over a declared Vision');
+});
+
+// ---------------------------------------------------------------------------
+// Property 6 — the quiet surface, and the stop where the mind is.
+//
+// The same reason as the Inbox pins above: the document states a direction and
+// the executable copy must not quietly say less. But this property has a second
+// failure mode the others do not. It also describes what is NOT built ("the
+// composer still carries both controls"), and that description is falsifiable
+// against source. A Vision that keeps calling a built thing unbuilt is the
+// staleness this document exists to prevent, so one test below reads the
+// composer source and flips its expectation the day the description stops being
+// true.
+//
+// Both surface paths are env-overridable ONLY so the red arm of the
+// red/green pair can point the SAME assertions at the parent tree. Nothing is
+// relaxed when the override is set.
+// ---------------------------------------------------------------------------
+
+const QUIET_DOC = process.env.VISION_SPEC_DOC === undefined
+  ? VISION_DOC
+  : resolve(process.env.VISION_SPEC_DOC);
+const QUIET_CODE = process.env.VISION_SPEC_CODE === undefined
+  ? { PROJECT_VISION }
+  : await import(pathToFileURL(resolve(process.env.VISION_SPEC_CODE)).href);
+
+const NO_SEND = 'no Send button';
+const NO_STOP = 'no STOP button';
+const ENTER_SENDS = '(Enter sends)';
+const HEX_STOP = 'big red hexagonal STOP';
+const SCALPEL = 'scalpel';
+// The two surfaces word the cascade differently on purpose: the document names
+// the mechanism ("every other agent"), the compressed brief names the outcome
+// ("the whole team"). Pin each to the phrasing it actually carries.
+const CASCADE_DOC = 'stops every other agent automatically';
+const CASCADE_CODE = 'stops the whole team';
+const UNBUILT = 'The composer still carries both controls';
+
+const COMPOSER = resolve(HERE, '../../../src/client/components/kikx-shell-builders.mjs');
+
+test('the quiet-surface property is stated in both surfaces', () => {
+  let doc = readFileSync(QUIET_DOC, 'utf8').replace(/\s+/g, ' ');
+  let code = String(QUIET_CODE.PROJECT_VISION).replace(/\s+/g, ' ');
+  for (let fact of [ NO_SEND, NO_STOP, ENTER_SENDS ]) {
+    assert.ok(doc.includes(fact), `docs/vision.md must state "${fact}"`);
+    assert.ok(
+      code.includes(fact),
+      `the executable copy must carry "${fact}", or a brief teaches a surface the document no longer describes`,
+    );
+  }
+});
+
+test('the quiet-surface property moves STOP onto the brain, not the composer', () => {
+  let doc = readFileSync(QUIET_DOC, 'utf8').replace(/\s+/g, ' ');
+  let code = String(QUIET_CODE.PROJECT_VISION).replace(/\s+/g, ' ');
+  // Where the control lives is the whole point of the property: a big red
+  // hexagon on the agent's brain, not a stray button beside the message box.
+  assert.ok(doc.includes(HEX_STOP), 'docs/vision.md must place a big red hexagonal STOP on the brain');
+  assert.ok(doc.includes(SCALPEL), 'docs/vision.md must state the per-agent/team asymmetry');
+  assert.ok(doc.includes(CASCADE_DOC), 'docs/vision.md must state that stopping the coordinator stops the team');
+  assert.ok(code.includes(SCALPEL), 'the executable copy must carry the asymmetry, not just the removal');
+  assert.ok(code.includes(CASCADE_CODE), 'the executable copy must carry the cascade rule');
+});
+
+test('the quiet-surface property stays honest about the composer it describes', () => {
+  // Deliberately self-invalidating. While the composer still carries the
+  // controls the Vision names, the "Not yet built" paragraph must be there. The
+  // day they are removed, this test demands the paragraph disappear. Whoever
+  // builds the quiet composer is therefore forced to update the Vision in the
+  // same change: the document can neither drift into claiming unbuilt work it
+  // shipped, nor claim shipped work it has not built.
+  let doc = readFileSync(QUIET_DOC, 'utf8').replace(/\s+/g, ' ');
+  let composer = readFileSync(COMPOSER, 'utf8');
+  let hasSend = composer.includes('kikx-send-button');
+  let hasStop = composer.includes('buildStopControl');
+  let saysUnbuilt = doc.includes(UNBUILT);
+
+  if (hasSend || hasStop) {
+    let which = [ hasSend && 'a Send button', hasStop && 'a STOP control' ].filter(Boolean).join(' and ');
+    assert.ok(saysUnbuilt, `the composer still carries ${which}, so docs/vision.md must keep saying it is not yet built`);
+    if (hasStop) assert.ok(doc.includes('buildStopControl'), 'the honesty note must name the control it refers to');
+  } else {
+    assert.ok(!saysUnbuilt, 'the composer no longer carries Send/STOP, so docs/vision.md must stop calling this unbuilt');
+  }
+});
+
+test('the quiet-surface property and the Inbox property do not contradict', () => {
+  // A quiet composer that swallows updates would make the Inbox unusable, and
+  // an Inbox that floods the surface would undo the quiet. Both are pinned
+  // together so a later change cannot satisfy one by breaking the other.
+  let doc = readFileSync(QUIET_DOC, 'utf8').replace(/\s+/g, ' ');
+  assert.ok(doc.includes(INBOX), 'the Inbox property must survive the quiet-surface addition');
+  assert.ok(doc.includes(SUMMARY_ONLY), 'the summary-only gate must survive the quiet-surface addition');
 });

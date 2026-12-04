@@ -11,7 +11,7 @@ export const description = 'Six-phase event-driven coordinator loop: set Vision,
 export const script = `SCRIPT coordinator_v6
 
 events {
-  endTurn -> "Agentic Script execution is not complete — you are at your active phase. If you have questions, ask the user with question-create, then continue."
+  endTurn -> "Agentic Script execution is not complete — this turn cannot stop on that reason. Stopping needs a permitted exit: responding-to-user WITH your reply carried in the summary (that summary IS the evidence you answered the owner); task-complete once every todo is complete; blocked or error only for a real blocker or a real failure. If work remains, take the next unblocked todo. If you are waiting on the owner, ask with question-create and keep going."
   userResponded -> "Fold the answer into Vision and Mission, unblock any waiting todos, then continue."
 }
 

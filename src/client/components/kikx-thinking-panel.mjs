@@ -4,13 +4,16 @@ import { createIcon } from '../lib/icons.mjs';
 import { thinkingLines } from '../state/thinking-state.mjs';
 
 const MAX_RENDERED_LINES = 200;
-const CURSOR_OFFSET = 16;
+// Distance between the brain icon and the popup, and the smallest gap kept
+// between the popup and the viewport edge.
+const TIP_GAP = 8;
+const VIEWPORT_MARGIN = 8;
 
 // One agent's live "thinking" affordance: a brain icon that giggles while the
-// agent thinks. Hovering it reveals the live thinking text in a cursor-following tooltip
-// (newest line pinned to the bottom; older lines fade out the top). The tooltip is
-// attached to document.body and positioned `fixed`, so no ancestor's overflow or
-// transform can clip it.
+// agent thinks. Hovering it reveals the live thinking text in a tooltip that
+// opens UPWARD from the icon (newest line pinned to the bottom; older lines fade
+// out the top). The tooltip is attached to document.body and positioned
+// `fixed`, so no ancestor's overflow or transform can clip it.
 const TEMPLATE_HTML = `
   <button type="button" class="kikx-thinking-brain" aria-label="Agent is thinking"></button>
 `;
@@ -36,7 +39,7 @@ export class KikxThinkingPanel extends HTMLElement {
     this._entry = null;
     this._lines = [];
     this._tip = null;
-    this._onPointerMove = (event) => this._positionTip(event.clientX, event.clientY);
+    this._onPointerShow = () => this._positionTip();
     this._onPointerLeave = () => this._hideTip();
   }
 
@@ -49,8 +52,8 @@ export class KikxThinkingPanel extends HTMLElement {
       this._brainArt.className = 'kikx-thinking-brain__art';
       this._brainArt.appendChild(createIcon('brain'));
       this._brainElement.appendChild(this._brainArt);
-      this._brainElement.addEventListener('mouseenter', this._onPointerMove);
-      this._brainElement.addEventListener('mousemove', this._onPointerMove);
+      this._brainElement.addEventListener('mouseenter', this._onPointerShow);
+      this._brainElement.addEventListener('mousemove', this._onPointerShow);
       this._brainElement.addEventListener('mouseleave', this._onPointerLeave);
       this._brainElement.addEventListener('blur', this._onPointerLeave);
     }
@@ -143,18 +146,48 @@ export class KikxThinkingPanel extends HTMLElement {
     this._lines = next;
   }
 
-  _positionTip(x, y) {
+  // Place the popup relative to the BRAIN, and prefer UPWARD.
+  //
+  // Downward was the old preference and it is wrong here: the rack is pinned to
+  // the lower edge of the viewport, immediately above the composer, so the one
+  // direction with no room is the one it chose. A 96px-tall popup starting 16px
+  // below the icon still fitted inside the viewport, so the old overflow
+  // fallback never fired and the popup sat on the message input.
+  //
+  // The anchor is the icon rather than the pointer for two reasons: a
+  // pointer-anchored popup lands beside the cursor and, once flipped, covers
+  // the brain the operator is inspecting; and touch has no hover to follow, so
+  // the placement has to exist before any pointer movement (the rack is a
+  // long-press target on mobile).
+  _positionTip() {
     let tip = this._ensureTip();
     tip.hidden = false;
     this._scrollTipToBottom();
-    let rect = tip.getBoundingClientRect();
-    let left = x + CURSOR_OFFSET;
-    let top = y + CURSOR_OFFSET;
 
-    if (left + rect.width > window.innerWidth - 8)
-      left = Math.max(8, x - rect.width - CURSOR_OFFSET);
-    if (top + rect.height > window.innerHeight - 8)
-      top = Math.max(8, y - rect.height - CURSOR_OFFSET);
+    let brain = this._brainElement?.getBoundingClientRect?.();
+    let rect = tip.getBoundingClientRect?.();
+    // Nothing measurable to anchor to: leave the previous coordinates rather
+    // than writing NaN into the inline style.
+    if (!brain || !rect)
+      return;
+
+    let viewportWidth = window.innerWidth;
+    let viewportHeight = window.innerHeight;
+
+    let above = brain.top - TIP_GAP - rect.height;
+    let below = brain.bottom + TIP_GAP;
+    let top = above >= VIEWPORT_MARGIN ? above : below;
+
+    // A viewport too short to fit the popup on either side: clamp it to the
+    // top edge instead of letting it run off screen.
+    if (top + rect.height > viewportHeight - VIEWPORT_MARGIN)
+      top = Math.max(VIEWPORT_MARGIN, above);
+
+    // Aligned to the icon's left edge, clamped so the wider popup still fits.
+    let left = Math.min(
+      Math.max(VIEWPORT_MARGIN, brain.left),
+      Math.max(VIEWPORT_MARGIN, viewportWidth - rect.width - VIEWPORT_MARGIN),
+    );
 
     tip.style.left = `${left}px`;
     tip.style.top = `${top}px`;

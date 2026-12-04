@@ -127,6 +127,36 @@ test('Puppeteer clears the thinking rack on EndTyping and keeps one brain per ag
     assert.ok(tipWindow.scrollHeight > tipWindow.clientHeight, 'the tooltip content overflows its fixed window');
     assert.ok(tipWindow.scrollTop + tipWindow.clientHeight >= tipWindow.scrollHeight - 2, 'the tooltip is pinned to its newest line');
 
+    // The brain rack is pinned to the lower edge of the viewport, right above
+    // the composer. A popup that prefers to open DOWNWARD therefore lands on
+    // the message input and is the exact thing the owner reported as awkward.
+    // The preference must be upward: the room below the rack is the composer,
+    // and there is a whole conversation above it.
+    let flip = await page.evaluate(() => {
+      let tip = document.querySelector('.kikx-thinking-tip');
+      let brain = document.querySelector('.kikx-thinking-brain');
+      if (!tip || !brain)
+        return null;
+      let t = tip.getBoundingClientRect();
+      let b = brain.getBoundingClientRect();
+      return {
+        tipTop: t.top,
+        tipBottom: t.bottom,
+        brainTop: b.top,
+        brainBottom: b.bottom,
+        viewportHeight: window.innerHeight,
+      };
+    });
+    assert.ok(flip, 'the popup and its brain are both measurable');
+    assert.ok(
+      flip.tipBottom <= flip.brainTop + 1,
+      `the thinking popup must open UPWARD from the brain (tip bottom ${flip.tipBottom} must not fall below brain top ${flip.brainTop}); opening downward buries it in the composer`,
+    );
+    assert.ok(
+      flip.tipTop >= 0,
+      `the upward popup must stay inside the viewport (tip top ${flip.tipTop})`,
+    );
+
     // Another thinking packet must update the panel without resetting the
     // running CSS animation.
     await inject('session_1', [

@@ -27,7 +27,7 @@ a loop that keeps moving, keeps asking, keeps projecting forward — and a syste
 that mimics it must be able to do the same *under supervision*, over hours and
 across many participants, without becoming unreadable or unfalsifiable.
 
-## Five properties the aim implies
+## Six properties the aim implies
 
 **1. Progression — work that continues.** A turn is a step, not a product. The
 system must carry a task forward across many turns, sessions and agents without
@@ -77,6 +77,42 @@ piece is the coordinator-gated relay into the Inbox, not a new record. A relay
 must pick the high-signal field per tool rather than assume one name: `end-turn`
 requires `summary`, while `progress` has no `summary` field at all and requires
 `text`.
+
+**6. A quiet surface, and the stop where the mind is.** A conversation
+surface that carries two permanent buttons — Send and STOP — teaches the person to
+operate the machine instead of thinking with it. Kikx is working towards a Message
+input with **no Send button and no STOP button at all**. The placeholder carries the
+only affordance note, `(Enter sends)`, so the mechanism stays discoverable without
+occupying the one place a person looks when they want to speak.
+
+Stopping is not a property of a conversation; it is a property of a mind. So the
+STOP control moves onto each **brain** — the per-agent icon that already animates
+while that agent is working. A hover, or a long press on touch, opens that brain's
+information window, and inside it sits the one deliberately loud control in the
+interface: a **big red hexagonal STOP**. Pressing it stops *that* agent and no one
+else. Stopping the **coordinator** stops every other agent automatically, because
+the coordinator is where the team's next step is decided: a team whose decider has
+been halted must not keep spending on work nobody can now direct.
+
+The asymmetry is the point. Per-agent stop is a scalpel and belongs on the agent.
+Team stop is a circuit breaker and belongs on the one agent that holds the plan.
+Neither belongs next to the message box, where every message would carry the
+suggestion that it might need stopping.
+
+**Not yet built, and closer than it looks.** The composer still carries both
+controls: a `kikx-send-button` labelled "Send" over "(Enter)", and
+`buildStopControl` beside it (`src/client/components/kikx-shell-builders.mjs`),
+with the placeholder still reading "Send a message". The brain is real and already
+animates (`.kikx-thinking-brain__art`, a 3.6s breathe over a 0.6s shiver), and
+hovering it already opens a cursor-following window
+(`kikx-thinking-panel.mjs`) — but that window shows live thinking text only: it
+has no STOP, no hexagon, and no long-press path. Per-agent cancellation already
+exists one layer down and needs no new capability — `POST
+/api/v1/sessions/:id/cancel` accepts a `target` that `suspendSessionAgents`
+resolves to a single agent (`src/core/agents/agent-cancellation.mjs`). The one
+rule that does **not** exist is the cascade: an untargeted STOP suspends every
+participant, and a targeted one suspends only its target, so "stopping the
+coordinator stops all other agents" is a new behaviour to build, not to wire.
 
 ## What the system is built out of
 
