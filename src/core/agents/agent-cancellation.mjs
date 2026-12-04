@@ -1,5 +1,22 @@
 'use strict';
 
+// Stop one mind, or stop the session — never silently widen a narrow request.
+//
+// Vision property 6 puts STOP on each brain: "Pressing it stops *that* agent and
+// no one else. Stopping the **coordinator** stops every other agent
+// automatically, because the coordinator is where the team's next step is
+// decided: a team whose decider has been halted must not keep spending on work
+// nobody can now direct."
+//
+// The cascade is therefore part of the contract, not a convenience: a targeted
+// stop aimed at the coordinator resolves to the whole session. Two hazards are
+// pinned below because both turn a precise stop into the wrong blast radius:
+//
+//   1. An unresolvable target used to fall through to `participantAgentIDs`,
+//      i.e. a mistyped name stopped EVERY agent. A STOP that was meant for one
+//      mind must fail closed instead.
+//   2. A targeted stop never cascaded from the coordinator, so halting the
+//      decider left the rest of the team spending against a plan nobody owned.
 export async function suspendSessionAgents({ sessionID, target = null, frameRuntime, agentManager, processManager } = {}) {
   if (!sessionID)
     throw new TypeError('sessionID is required');
@@ -14,6 +31,12 @@ export async function suspendSessionAgents({ sessionID, target = null, frameRunt
       throw new Error('Targeted cancellation requires an agent manager');
     let agent = await agentManager.resolveAgent(reference);
     targetAgentID = agent?.id || null;
+    // Fail closed. `reference` names a specific mind; if it does not resolve we
+    // do not know which mind was meant, and the untargeted path means "stop
+    // everything". Widening an uncertain narrow request is the one wrong answer,
+    // so refuse and leave every agent running.
+    if (!targetAgentID)
+      throw targetNotFound(reference);
   }
 
   let entry = typeof frameRuntime.requireSessionEntry === 'function'
@@ -22,23 +45,46 @@ export async function suspendSessionAgents({ sessionID, target = null, frameRunt
   let participantAgentIDs = Array.isArray(entry?.session?.participantAgentIDs)
     ? entry.session.participantAgentIDs
     : [];
-  let suspendedAgentIDs = targetAgentID ? [ targetAgentID ] : participantAgentIDs;
+  let coordinatorAgentID = entry?.session?.coordinatorAgentID || null;
+
+  // Stopping the coordinator is stopping the team. The decider is where the next
+  // step is chosen, so leaving the specialists running spends against a plan
+  // nobody can now direct. The cascade is limited to THIS session: a sibling
+  // session's agents are not this team.
+  let cascadeToSession = Boolean(targetAgentID) && targetAgentID === coordinatorAgentID;
+  let suspendedAgentIDs = !targetAgentID || cascadeToSession
+    ? participantAgentIDs
+    : [ targetAgentID ];
+
+  // Per-agent suspension is what actually gates a later tool call; the
+  // session-level flag alone does not. Do it for each agent we are freezing so a
+  // cascade is as real per-agent as a direct stop.
+  if (typeof frameRuntime.suspendAgent === 'function') {
+    for (let agentID of suspendedAgentIDs)
+      frameRuntime.suspendAgent(sessionID, agentID);
+  }
+
   frameRuntime.suspendSession?.(sessionID, {
     agentIDs: suspendedAgentIDs,
-    coordinatorAgentID: entry?.session?.coordinatorAgentID || null,
+    coordinatorAgentID,
     userID: null,
     reason: 'user-suspend',
   });
 
-  let cancelledAgentIDs = frameRuntime.cancelAgentRuns(sessionID, targetAgentID) || [];
+  // A cascade must cancel every frozen mind, not just the one that was clicked;
+  // `cancelAgentRuns(sessionID, null)` is the existing "every agent in this
+  // session" form, so the cascade reuses it rather than looping per agent.
+  let cancelTarget = !targetAgentID || cascadeToSession ? null : targetAgentID;
+  let cancelledAgentIDs = frameRuntime.cancelAgentRuns(sessionID, cancelTarget) || [];
   let suspendedCommandIDs = await processManager?.suspendSession?.(sessionID, {
-    agentID: targetAgentID || null,
+    agentID: cancelTarget,
   }) || [];
   let suspensionFrame = await appendSuspensionNotice({
     frameRuntime,
     sessionID,
     target: reference || null,
     targetAgentID,
+    cascaded: cascadeToSession,
     cancelledAgentIDs,
     suspendedAgentIDs,
     suspendedCommandIDs,
@@ -51,17 +97,54 @@ export async function suspendSessionAgents({ sessionID, target = null, frameRunt
     suspendedCommandIDs,
     targetAgentID,
     target: reference || null,
+    cascaded: cascadeToSession,
     suspensionFrameID: suspensionFrame?.id || null,
   };
 }
 
-async function appendSuspensionNotice({ frameRuntime, sessionID, target, targetAgentID, cancelledAgentIDs, suspendedAgentIDs = [], suspendedCommandIDs = [] }) {
+// 404 so a client can tell "no such mind" apart from "the request was malformed",
+// and so the UI can say which name failed to resolve instead of silently
+// reporting a team-wide stop that the user never asked for.
+function targetNotFound(reference) {
+  let error = new Error(`No agent matches ${reference}.`);
+  error.status = 404;
+  error.code = 'AGENT_NOT_FOUND';
+  return error;
+}
+
+async function appendSuspensionNotice({ frameRuntime, sessionID, target, targetAgentID, cascaded = false, cancelledAgentIDs, suspendedAgentIDs = [], suspendedCommandIDs = [] }) {
   let entry = typeof frameRuntime.requireSessionEntry === 'function'
     ? frameRuntime.requireSessionEntry(sessionID)
     : await frameRuntime.ensureSessionEntry?.(sessionID, { loadFrames: false });
   let engine = entry?.frameEngine;
   if (!engine?.merge || typeof engine.idGenerator !== 'function')
     return null;
+
+  let platformNote = process.platform === 'win32'
+    ? 'in-flight commands were aborted'
+    : 'in-flight commands are paused';
+
+  // Three distinct notices, because they describe three different blast radii and
+  // the transcript is how the next reader learns what was actually stopped.
+  let text;
+  if (cascaded) {
+    text = `User Suspended the Coordinator\n\n`
+      + `The user stopped ${target}, which is this session's coordinator, so every other agent in `
+      + `this session was suspended with it: the coordinator is where the team's next step is decided, `
+      + `and a team whose decider has been halted must not keep spending on work nobody can now direct. `
+      + `In-flight commands are paused. Nothing resumes until you decide what happens next.`;
+  } else if (target) {
+    text = `User Suspended ${target}\n\n`
+      + `The user requested cancellation for this agent. Its ${platformNote} and it will remain `
+      + `suspended until the coordinator resumes it.`;
+  } else {
+    text = `User Suspended the Session\n\n`
+      + `You just suspended the session. All bots except the coordinator remain asleep until you decide `
+      + `what happens next. All ${platformNote} and remain suspended. The coordinator can still be `
+      + `interacted with and can help you recover.\n\n`
+      + `Tell your coordinator what is wrong and what you want to have happen next. This session remains `
+      + `suspended until you instruct the coordinator how to resume it.`;
+  }
 
   let now = Date.now();
   let frame = {
@@ -79,9 +162,7 @@ async function appendSuspensionNotice({ frameRuntime, sessionID, target, targetA
     hidden: false,
     deleted: false,
     content: {
-      text: target
-        ? `User Suspended ${target}\n\nThe user requested cancellation for this agent. ${process.platform === 'win32' ? 'Its in-flight commands were aborted' : 'Its in-flight commands are paused'} and it will remain suspended until the coordinator resumes it.`
-        : `User Suspended the Session\n\nYou just suspended the session. All bots except the coordinator remain asleep until you decide what happens next. ${process.platform === 'win32' ? 'All in-flight commands were aborted.' : 'All in-flight commands are paused and remain suspended.'} The coordinator can still be interacted with and can help you recover.\n\nTell your coordinator what is wrong and what you want to have happen next. This session remains suspended until you instruct the coordinator how to resume it.`,
+      text,
       status: 'error',
       kind: 'session-suspend',
       suspendedAgentIDs: suspendedAgentIDs,
@@ -91,6 +172,7 @@ async function appendSuspensionNotice({ frameRuntime, sessionID, target, targetA
       commandsAborted: process.platform === 'win32',
       target: target || null,
       targetAgentID: targetAgentID || null,
+      cascaded: cascaded === true,
     },
   };
 

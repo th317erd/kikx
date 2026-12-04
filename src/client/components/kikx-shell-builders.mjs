@@ -543,6 +543,11 @@ export function buildThreadSection(app, sessionID) {
   // Pinned to the lower-left (participant space): per-agent "thinking" panels,
   // so the thread never grows/collapses as an agent streams.
   let thinkingRack = document.createElement('kikx-thinking-rack');
+  // The brain's STOP calls the app's existing cancellation path
+  // (`app._cancelAgents(target)` -> `cancelAgents(app, target)` ->
+  // `POST /api/v1/sessions/:id/cancel {target}`). Configured here rather than
+  // looked up from the panel, which has no route to the app.
+  thinkingRack.configure?.({ app });
   let composerHistory = document.createElement('kikx-composer-history');
   composerHistory.configure({ app, sessionID });
   // Owner request 2026-10-30: a Slack/Discord-style `:` typeahead, mounted

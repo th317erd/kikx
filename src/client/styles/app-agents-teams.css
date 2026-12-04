@@ -434,7 +434,8 @@ kikx-thinking-panel {
   position: fixed;
   z-index: 60;
   display: grid;
-  grid-template-rows: auto 1fr;
+  /* head | scrolling thinking text | STOP */
+  grid-template-rows: auto 1fr auto;
   width: 22rem;
   max-width: min(22rem, 60vw);
   height: 6rem;
@@ -443,9 +444,80 @@ kikx-thinking-panel {
   background: #0f1317;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
   overflow: hidden;
+  /* POINTER-EVENTS SCOPING.
+     The window must not block the thread it floats above, so the container stays
+     transparent to the pointer. Only the STOP re-enables events: "inside it sits
+     the one deliberately loud control in the interface". Without this scoping the
+     window would either swallow clicks over the transcript or the STOP would be
+     visible but dead. */
   pointer-events: none;
 }
 
 .kikx-thinking-tip[hidden] {
   display: none;
+}
+
+/* The hexagon.
+   `clip-path` rather than a rotated wrapper: a hexagon is a SHAPE, and rotating a
+   square also rotates the label, which then needs a counter-rotation and reads as
+   a tilted button. The inset keeps the fill off the clip edge so the border shows. */
+.kikx-thinking-tip__stop {
+  justify-self: center;
+  align-self: center;
+  margin: 2px 0 6px;
+  min-width: 76px;
+  min-height: 40px;
+  padding: 0 14px;
+  pointer-events: auto;
+  cursor: pointer;
+  border: 0;
+  color: #fff;
+  font-size: calc(12px * 1.25);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  background: linear-gradient(#d23b3b, #a82323);
+  clip-path: polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%);
+  filter: drop-shadow(0 0 6px rgba(210, 59, 59, 0.55));
+  transition: transform 0.08s ease, filter 0.12s ease;
+}
+
+/* Hovering anywhere over the window must keep it open long enough to reach this
+   control; `:hover` alone is not enough because the pointer crosses a gap. The
+   panel owns the timing (HOVER_GRACE_MS); CSS only reports the press state. */
+.kikx-thinking-tip__stop:hover,
+.kikx-thinking-tip__stop:focus-visible {
+  outline: none;
+  transform: scale(1.06);
+  filter: drop-shadow(0 0 10px rgba(210, 59, 59, 0.85));
+}
+
+.kikx-thinking-tip__stop:active {
+  transform: scale(0.97);
+}
+
+.kikx-thinking-tip__stop.is-busy {
+  cursor: progress;
+  filter: saturate(0.6) drop-shadow(0 0 6px rgba(210, 59, 59, 0.35));
+}
+
+.kikx-thinking-tip__stop[hidden] {
+  display: none;
+}
+
+/* Touch has no hover, so the whole brain is the long-press target: the window is
+   opened by the panel's pointer handlers, and the hexagon is already pressable
+   because `pointer-events: auto` does not depend on hover. Enlarging the control
+   where the viewport is coarse keeps it a comfortable target. */
+@media (pointer: coarse) {
+  .kikx-thinking-tip__stop {
+    min-width: 88px;
+    min-height: 44px;
+    margin: 4px 0 8px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kikx-thinking-tip__stop {
+    transition: none;
+  }
 }

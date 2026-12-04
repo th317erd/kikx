@@ -9,10 +9,24 @@ export class KikxThinkingRack extends HTMLElement {
   constructor() {
     super();
     this._panels = new Map();
+    this._app = null;
   }
 
   get thinkingIDs() {
     return [ ...this._panels.keys() ];
+  }
+
+  // The STOP inside a panel must reach the app's existing cancel path, and the
+  // rack is the only thing that knows the app. `configure` keeps that wiring in
+  // one place, mirroring how `kikx-composer-history` is configured by the same
+  // shell builder. Panels created before a reconfigure are updated too, so the
+  // order of `configure` and `update` does not matter.
+  configure({ app = null } = {}) {
+    if (app)
+      this._app = app;
+    for (let panel of this._panels.values())
+      panel.configure?.({ app: this._app });
+    return this;
   }
 
   // `agents` is an ordered list of { id, agentID, name, text }.
@@ -29,6 +43,7 @@ export class KikxThinkingRack extends HTMLElement {
       if (!panel) {
         panel = document.createElement('kikx-thinking-panel');
         panel.dataset.thinkingId = agent.id;
+        panel.configure?.({ app: this._app });
         this._panels.set(agent.id, panel);
       }
 

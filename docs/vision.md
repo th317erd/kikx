@@ -164,22 +164,31 @@ auto-applied default — quiet on desktop, touch send on phones — not a confir
 decision, so it is recorded here as the implementer's assumption, which the
 owner can overturn by saying so.
 
-STOP is deliberately still beside it, and that is not an oversight. This is the
-**only** stop control in the client: `buildStopControl`
-(`src/client/components/kikx-shell-builders.mjs`) is where it lives, and
-`kikx-app.mjs` only wires the handler. Removing it before the brain STOP exists
-would leave the product with no way to halt an agent at all, so the map and the
-code disagree on purpose until that control is built and proven. The brain is real and already
-animates (`.kikx-thinking-brain__art`, a 3.6s breathe over a 0.6s shiver), and
-hovering it already opens a cursor-following window
-(`kikx-thinking-panel.mjs`) — but that window shows live thinking text only: it
-has no STOP, no hexagon, and no long-press path. Per-agent cancellation already
-exists one layer down and needs no new capability — `POST
-/api/v1/sessions/:id/cancel` accepts a `target` that `suspendSessionAgents`
-resolves to a single agent (`src/core/agents/agent-cancellation.mjs`). The one
-rule that does **not** exist is the cascade: an untargeted STOP suspends every
-participant, and a targeted one suspends only its target, so "stopping the
-coordinator stops all other agents" is a new behaviour to build, not to wire.
+The brain STOP exists now. Hovering a brain opens its window, and inside that
+window sits the hexagon (`kikx-thinking-panel.mjs`, `.kikx-thinking-tip__stop`):
+a red six-sided control that stops the one mind whose brain it is. The window
+stays transparent to the pointer so it cannot swallow clicks on the thread, and
+the hexagon re-enables pointer events on itself — the scoping that makes a
+control floating in an inert overlay actually pressable. A short grace period
+keeps the window open when the pointer leaves the brain, because without it the
+gap between icon and window closes the window before the pointer can cross to the
+button.
+
+The blast radius is the property, so it is enforced in one place.
+`suspendSessionAgents` (`src/core/agents/agent-cancellation.mjs`) refuses a
+target it cannot resolve rather than falling through to the session-wide form: a
+mistyped name used to suspend **every** agent, which is the wrong answer to "stop
+that one". A stop aimed at the coordinator now suspends the rest of the session
+with it. Both are pinned by `spec/core/agents/agent-cancellation-spec.mjs`.
+
+STOP is deliberately still beside it, and that is no longer an oversight of
+omission. `buildStopControl` (`src/client/components/kikx-shell-builders.mjs`)
+is now a duplicate rather than the only way to halt an agent — the brain can
+stop a single mind — but the map says STOP belongs on the mind and nowhere near
+the message box, so it has to come out. It has not been removed yet because the
+brain control has not been exercised in a real browser on a deployed instance:
+the hexagon is proven by spec, by its pointer-events scoping and by its
+targeting, and a rendered press is the proof that is still missing.
 
 **7. A working memory that stays small enough to think in.** Evidence beats
 intuition here, and the evidence is blunt: a full context hurts. Studies of

@@ -8,12 +8,24 @@ const MAX_RENDERED_LINES = 200;
 // between the popup and the viewport edge.
 const TIP_GAP = 8;
 const VIEWPORT_MARGIN = 8;
+// How long the window survives after the pointer leaves the brain.
+//
+// Without this, the STOP inside the window is unpressable: the pointer has to
+// cross the gap between the icon and the popup to reach it, and crossing that
+// gap fires `mouseleave` on the brain, which hid the window before the pointer
+// arrived. The grace is short enough to still read as "the window belongs to
+// the brain" and long enough to cross ~8px of gap.
+const HOVER_GRACE_MS = 260;
 
 // One agent's live "thinking" affordance: a brain icon that giggles while the
 // agent thinks. Hovering it reveals the live thinking text in a tooltip that
 // opens UPWARD from the icon (newest line pinned to the bottom; older lines fade
 // out the top). The tooltip is attached to document.body and positioned
 // `fixed`, so no ancestor's overflow or transform can clip it.
+//
+// Vision property 6: "the STOP control moves onto each brain ... inside it sits
+// the one deliberately loud control in the interface: a big red hexagonal STOP.
+// Pressing it stops *that* agent and no one else."
 const TEMPLATE_HTML = `
   <button type="button" class="kikx-thinking-brain" aria-label="Agent is thinking"></button>
 `;
@@ -25,6 +37,7 @@ const TIP_HTML = `
   <div class="kikx-thinking-tip__window">
     <div class="kikx-thinking-tip__lines"></div>
   </div>
+  <button type="button" class="kikx-thinking-tip__stop" aria-label="Stop this agent">STOP</button>
 `;
 
 function sameLines(previous = [], next = []) {
@@ -39,8 +52,27 @@ export class KikxThinkingPanel extends HTMLElement {
     this._entry = null;
     this._lines = [];
     this._tip = null;
+    this._hoverTimer = null;
+    this._stopHandler = null;
+    this._ownerApp = null;
+    this._stopping = false;
     this._onPointerShow = () => this._positionTip();
-    this._onPointerLeave = () => this._hideTip();
+    this._onPointerLeave = () => this._scheduleHide();
+    this._onTipEnter = () => this._cancelScheduledHide();
+    this._onTipLeave = () => this._scheduleHide();
+  }
+
+  // The panel cannot reach the app by itself: it is created by the rack, which
+  // is created by the shell builder. `configure` is the same seam
+  // `kikx-composer-history` uses (`composerHistory.configure({ app, sessionID })`)
+  // so the STOP calls the app's existing cancel path rather than inventing a
+  // second client-side cancellation.
+  configure({ app = null, onStop = null } = {}) {
+    if (app)
+      this._ownerApp = app;
+    if (typeof onStop === 'function')
+      this._stopHandler = onStop;
+    return this;
   }
 
   connectedCallback() {
@@ -63,10 +95,13 @@ export class KikxThinkingPanel extends HTMLElement {
   }
 
   disconnectedCallback() {
+    this._cancelScheduledHide();
     this._tip?.remove();
     this._tip = null;
     this._tipName = null;
     this._tipLines = null;
+    this._tipWindow = null;
+    this._tipStop = null;
   }
 
   // `agentID` is the identity of the mind this brain belongs to. It is what a
@@ -101,17 +136,84 @@ export class KikxThinkingPanel extends HTMLElement {
     tip.className = 'kikx-thinking-tip';
     tip.hidden = true;
     tip.innerHTML = TIP_HTML;
+    // The window itself stays transparent to the pointer so it cannot block the
+    // thread underneath it; only the STOP (and, below, the panel's own gap) is
+    // pressable. Entering either cancels the pending hide, which is what lets
+    // the pointer reach the hexagon at all.
+    tip.addEventListener('mouseenter', this._onTipEnter);
+    tip.addEventListener('mouseleave', this._onTipLeave);
     document.body.appendChild(tip);
     this._tip = tip;
     this._tipName = tip.querySelector('.kikx-thinking-tip__name');
     this._tipLines = tip.querySelector('.kikx-thinking-tip__lines');
     this._tipWindow = tip.querySelector('.kikx-thinking-tip__window');
+    this._tipStop = tip.querySelector('.kikx-thinking-tip__stop');
+    if (this._tipStop) {
+      this._tipStop.addEventListener('mouseenter', this._onTipEnter);
+      this._tipStop.addEventListener('click', () => this._stopAgent());
+    }
     return tip;
   }
 
   _applyEntry() {
     this._applyName(this._entry?.name || 'Agent');
     this._applyLines(thinkingLines(this._entry?.text || '', MAX_RENDERED_LINES));
+    // The STOP targets a specific mind, so it has no meaning until an identity
+    // has arrived. Hiding it here keeps an unidentified window from offering a
+    // control that would have to fall back to a team-wide stop.
+    this._applyStopAvailability();
+  }
+
+  _applyStopAvailability() {
+    let stop = this._tipStop;
+    if (!stop)
+      return;
+    if (this.agentID) {
+      stop.hidden = false;
+      stop.removeAttribute('aria-disabled');
+      let label = this._entryName ? `Stop ${this._entryName}` : 'Stop this agent';
+      stop.setAttribute('aria-label', label);
+      stop.title = label;
+    } else {
+      stop.hidden = true;
+      stop.setAttribute('aria-disabled', 'true');
+      stop.removeAttribute('title');
+    }
+  }
+
+  // Press the hexagon. Target the agent id, not the agent name: the server
+  // resolves the reference through `findAgentByIDOrName`, and an id cannot be
+  // ambiguous the way two agents sharing a display name can.
+  async _stopAgent() {
+    let agentID = this.agentID;
+    if (!agentID || this._stopping)
+      return null;
+
+    let stopHandler = this._stopHandler || ((target) => this._ownerApp?._cancelAgents?.(target));
+    if (typeof stopHandler !== 'function')
+      return null;
+
+    this._stopping = true;
+    this._tipStop?.classList.add('is-busy');
+    try {
+      let result = await stopHandler(agentID);
+      return result;
+    } catch (error) {
+      // "Never fail the primary action": the STOP itself was sent, and a
+      // refusal (a 404 from an unresolved id, say) is reported where the person
+      // already looks for status, not swallowed.
+      let state = this._ownerApp?._state;
+      if (state) {
+        state.status = error?.message || 'Could not stop that agent';
+        state.statusKind = 'error';
+        this._ownerApp?._requestRender?.();
+      }
+      return null;
+    } finally {
+      this._stopping = false;
+      this._tipStop?.classList.remove('is-busy');
+      this._hideTip();
+    }
   }
 
   _applyName(name) {
@@ -170,6 +272,7 @@ export class KikxThinkingPanel extends HTMLElement {
   // the placement has to exist before any pointer movement (the rack is a
   // long-press target on mobile).
   _positionTip() {
+    this._cancelScheduledHide();
     let tip = this._ensureTip();
     tip.hidden = false;
     this._scrollTipToBottom();
@@ -203,7 +306,23 @@ export class KikxThinkingPanel extends HTMLElement {
     tip.style.top = `${top}px`;
   }
 
+  _scheduleHide() {
+    this._cancelScheduledHide();
+    this._hoverTimer = setTimeout(() => {
+      this._hoverTimer = null;
+      this._hideTip();
+    }, HOVER_GRACE_MS);
+  }
+
+  _cancelScheduledHide() {
+    if (this._hoverTimer) {
+      clearTimeout(this._hoverTimer);
+      this._hoverTimer = null;
+    }
+  }
+
   _hideTip() {
+    this._cancelScheduledHide();
     if (this._tip)
       this._tip.hidden = true;
   }
