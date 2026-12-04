@@ -321,3 +321,30 @@ test('the Vision says the memory property is only partly built', () => {
     'docs/vision.md must name the re-compaction hazard, not hide it',
   );
 });
+
+test('condition 8 names which memory answers, so it cannot pass on raw frames', () => {
+  // The map's completion condition must not conflate two different claims:
+  //   (a) nothing is destroyed  — pre-boundary frames stay in storage (BUILT,
+  //       pinned behaviourally in spec/core/compaction/frame-context-builder-spec.mjs)
+  //   (b) nothing needed is lost from the small memory the agent works in
+  //       (UNMEASURED)
+  // Without (a) and (b) stated separately, condition 8 passes by reading the raw
+  // frames — which are retained by design — and proves nothing about the summary.
+  let doc = readFileSync(QUIET_DOC, 'utf8').replace(/\s+/g, ' ');
+  assert.ok(
+    doc.includes('nothing is destroyed'),
+    'condition 8 must name retention as its own claim',
+  );
+  assert.ok(
+    doc.includes('nothing needed is lost from the small memory'),
+    'condition 8 must name the summary-keeps-what-matters claim separately',
+  );
+  assert.ok(
+    doc.includes('that answer may not be produced by reading the raw frames'),
+    'condition 8 must forbid raw frames as the evidence for the summary claim',
+  );
+  assert.ok(
+    doc.includes('The first is built and pinned; the second is unmeasured'),
+    'condition 8 must state plainly which half exists',
+  );
+});

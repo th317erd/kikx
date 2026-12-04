@@ -297,9 +297,17 @@ could be checked, because a condition that cannot be checked is a slogan.
 7. **Extension does not fork.** New capability arrives as a plugin, and the core
    stays one thing.
 8. **Working memory stays small, and forgetting is deliberate.** A long session
-   compacts well before its window fills, and the compaction keeps the facts the
-   task still needs — checkable by asking a session, after a compaction,
-   something it knew before one.
+   compacts well before its window fills, and what it sheds is shed on purpose.
+   The check names which memory answers, because otherwise it passes while the
+   mind is ignorant: after a compaction, an agent must still *know* what it knew
+   before — and that answer may not be produced by reading the raw frames, since
+   those are retained by design and would prove nothing about the summary. The
+   raw record answering is the fallback, not the goal, and it is a different
+   claim from the summary answering. Two things are therefore true and must stay
+   distinct: **nothing is destroyed** (the frames before a boundary stay in
+   storage, re-readable and re-compactable) and **nothing needed is lost from
+   the small memory the mind actually works in**. The first is built and pinned;
+   the second is unmeasured.
 
 None of these is met today in full. Stating them is the point: the Mission can
 then be chosen *against* the map rather than against whatever is nearest to hand.
