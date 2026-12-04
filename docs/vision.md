@@ -189,9 +189,15 @@ start-of-memory, and the frames before it retained so nothing is destroyed. What
 the research changes is the number and the posture — the trigger now sits at 30%
 of the window rather than 70%, which is a tuned starting point, not a solution.
 There is still no measurement that a compacted memory preserves the facts its
-task still needs, and no cooldown preventing a session that has just compacted
-from compacting again immediately. Those two are the difference between
-forgetting well and forgetting.
+task still needs, and no cooldown against re-compacting immediately. That second
+gap has now been measured rather than assumed: with the trigger at 30%, a
+session whose only remaining memory is its own summary stays quiet at every
+window size from 32,768 tokens upward, and re-compacts only when its window is
+small enough (under about 16.4k) that a maximum-size summary is a quarter of it.
+So the re-compaction risk is a narrow small-window case, not a consequence of
+lowering the threshold — and the default window sits on the safe side of it.
+Whether a compacted memory keeps what the task needs is still unmeasured, and
+that is the difference between forgetting well and forgetting.
 
 ## Who this is for, and what their day looks like
 

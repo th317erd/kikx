@@ -317,7 +317,7 @@ test('the Vision says the memory property is only partly built', () => {
     'docs/vision.md must not present the memory property as done',
   );
   assert.ok(
-    doc.includes('no cooldown preventing a session that has just compacted'),
+    doc.includes('no cooldown against re-compacting immediately'),
     'docs/vision.md must name the re-compaction hazard, not hide it',
   );
 });
