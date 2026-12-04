@@ -175,10 +175,18 @@ test('Stagehand updates account profile and uses the display name on user messag
     }
     assert.ok(filled, 'the composer accepted the fill after retrying the detached-node race');
 
+    // Vision property 6 (the quiet surface): the desktop composer has no Send
+    // button, so the only way to commit a message is Enter. Pressing the real
+    // key exercises the shipped path -- textarea keydown -> onComposerKeydown
+    // -> form.requestSubmit() -- instead of a control the map removes.
+    //
+    // This used to click `.kikx-send-button`. That control is now
+    // `display: none` above the touch breakpoint, and clicking a hidden node
+    // is what the old retry loop was hiding as a "detached-node race".
     let sent = false;
     for (let attempt = 0; attempt < 6 && !sent; attempt++) {
       try {
-        await page.locator('.kikx-composer .kikx-send-button').click();
+        await page.locator('.kikx-composer textarea[name="message"]').press('Enter');
         sent = true;
       } catch (error) {
         if (!String(error?.message || error).includes('notconnected'))
@@ -186,7 +194,7 @@ test('Stagehand updates account profile and uses the display name on user messag
         await new Promise((resolve) => setTimeout(resolve, 200));
       }
     }
-    assert.ok(sent, 'the send click landed after retrying the detached-node race');
+    assert.ok(sent, 'the Enter press landed after retrying the detached-node race');
     await page.waitForSelector('.kikx-frame--UserMessage', { timeout: 10000 });
 
     let result = await page.evaluate(() => {

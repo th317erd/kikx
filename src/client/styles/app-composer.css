@@ -625,3 +625,51 @@
     opacity 180ms ease,
     transform 220ms ease;
 }
+
+/* --- Vision property 6: the quiet surface (added 2026-12-04) ----------------
+   The map says the message input carries no Send button at all, and that the
+   placeholder carries the only affordance note. On a keyboard surface that is
+   exactly right: Enter sends, Shift+Enter inserts a newline, and a button
+   beside the words is a control the person did not ask for.
+
+   A phone has no Enter key, so a literally quiet surface everywhere would ship
+   a composer that can be typed into but never submitted. The composer
+   therefore shows its submit control ONLY where there is no keyboard to fall
+   back on.
+
+   Implementation note: the button is hidden with `display: none`, not removed
+   from the DOM. The form keeps a real submit control on every device, which
+   matters because `.type('submit')` drives native form submission -- hiding
+   the node preserves that path while removing it from the surface.
+
+   Specificity note: the accent-colour rules above are `.kikx-composer__actions
+   .kikx-send-button` (two classes). These selectors are written to the same or
+   greater specificity and appear later in the file, so they win without
+   `!important`.
+
+   Owner answer 2026-12-04 arrived as (b) -- quiet on desktop, touch-sized send
+   on phones only -- but as an auto-applied DEFAULT after a timeout rather than
+   a confirmed reply. It is implemented as the stated assumption of the
+   implementer, and this comment is deliberately explicit about that. */
+
+/* Desktop and any hover-capable pointer: no Send control on the surface. */
+.kikx-composer__actions .kikx-send-button--touch {
+  display: none;
+}
+
+/* Touch devices get it back, sized for a thumb rather than a cursor. The
+   `(hover: none)` query is the signal for "no precise hover pointer", which is
+   what actually predicts "no Enter key" better than a width breakpoint: a
+   small laptop window still has a keyboard, and a large tablet does not. */
+@media (hover: none), (max-width: 640px) {
+  .kikx-composer__actions .kikx-send-button--touch {
+    display: inline-flex;
+    min-width: 56px;
+    min-height: 44px; /* thumb target, WCAG 2.5.5 */
+  }
+
+  /* The two-line "Send" over "(Enter)" stack is left EXACTLY as the owner
+     pinned it on 2026-11-05. Hiding the hint here would have been neater on a
+     phone with no Enter key, but it would also silently retire an explicit
+     owner layout decision, and that is not a CSS file's call to make. */
+}

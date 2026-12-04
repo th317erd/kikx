@@ -581,7 +581,7 @@ export function buildThreadSection(app, sessionID) {
           .onClick(() => app._toggleComposerHistory?.())(historyChevron),
         textarea
           .name('message')
-          .placeholder(hasSelectedSession ? 'Send a message' : 'Create or select a session first')
+          .placeholder(hasSelectedSession ? '(Enter sends)' : 'Create or select a session first')
           .disabled(!hasSelectedSession)
           .onKeydown(app._onComposerKeydown)
           .onValuechange(app._onComposerValueChange)
@@ -589,7 +589,22 @@ export function buildThreadSection(app, sessionID) {
         div.class('kikx-composer__actions')(
           button
             .type('submit')
-            .class('kikx-send-button')
+            // Vision property 6 (the quiet surface): on a desktop surface this
+            // button is HIDDEN by CSS, leaving the placeholder as the only
+            // affordance note. On a touch viewport it is the send control,
+            // because a phone has no Enter key to submit with.
+            //
+            // It keeps `.kikx-send-button` (shared button box, also used by
+            // modal Save/Done/Create) and adds the modifier the composer CSS
+            // keys off. Hidden rather than unrendered so the form still has a
+            // submit control on every device, and so `.type('submit')` remains
+            // a truthful description of what the element is.
+            //
+            // Owner answer 2026-12-04 was (b) -- quiet on desktop, touch-sized
+            // send on phones only. That answer arrived as an auto-applied
+            // DEFAULT after a timeout, not as a confirmed reply, so it is
+            // treated here as the implementer's stated assumption.
+            .class('kikx-send-button kikx-send-button--touch')
             .title('Send message (Enter). Shift+Enter inserts a new line.')
             .ariaLabel('Send message')
             .disabled(!hasSelectedSession)(
@@ -607,6 +622,15 @@ export function buildThreadSection(app, sessionID) {
   );
 }
 
+// VISIBILITY, NOT PLACEMENT (measured 2026-12-04): this is the ONLY stop
+// control in the client. `grep -rl kikx-stop-button|_cancelAgents src/client/`
+// returns exactly two files -- this one and kikx-app.mjs, which merely wires
+// the handler. Vision property 6 wants STOP to move onto each agent's brain,
+// but that brain control does not exist yet, so removing STOP here would leave
+// the product with no way to stop an agent at all. It therefore stays until the
+// brain STOP is built and proven; the map and the code disagree on purpose in
+// the meantime, and the Vision's own "not built" note records it.
+//
 // STOP under Send as a NORMAL hold button (owner correction, 2026-11-05):
 // the label-first <aeor-confirm-button> — a rectangular button that SAYS
 // "STOP" and fills left-to-right over a 0.5s hold before the agents are

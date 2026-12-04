@@ -151,10 +151,25 @@ Team stop is a circuit breaker and belongs on the one agent that holds the plan.
 Neither belongs next to the message box, where every message would carry the
 suggestion that it might need stopping.
 
-**Not yet built, and closer than it looks.** The composer still carries both
-controls: a `kikx-send-button` labelled "Send" over "(Enter)", and
-`buildStopControl` beside it (`src/client/components/kikx-shell-builders.mjs`),
-with the placeholder still reading "Send a message". The brain is real and already
+**Part built, part not — and the open part is the loud one.** The composer's
+desktop surface is quiet now: its submit control carries
+`kikx-send-button--touch` and is painted only where there is no Enter key to
+press, so a phone or a window under 640px still has a 44px control and the
+desktop surface beside a person's words is bare. The placeholder reads
+`(Enter sends)`.
+
+That split rests on an unanswered question rather than a ruling. When asked what
+a phone should do with no Send button, the reply that arrived was an
+auto-applied default — quiet on desktop, touch send on phones — not a confirmed
+decision, so it is recorded here as the implementer's assumption, which the
+owner can overturn by saying so.
+
+STOP is deliberately still beside it, and that is not an oversight. This is the
+**only** stop control in the client: `buildStopControl`
+(`src/client/components/kikx-shell-builders.mjs`) is where it lives, and
+`kikx-app.mjs` only wires the handler. Removing it before the brain STOP exists
+would leave the product with no way to halt an agent at all, so the map and the
+code disagree on purpose until that control is built and proven. The brain is real and already
 animates (`.kikx-thinking-brain__art`, a 3.6s breathe over a 0.6s shiver), and
 hovering it already opens a cursor-following window
 (`kikx-thinking-panel.mjs`) — but that window shows live thinking text only: it

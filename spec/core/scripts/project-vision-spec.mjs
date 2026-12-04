@@ -157,7 +157,15 @@ const SCALPEL = 'scalpel';
 // ("the whole team"). Pin each to the phrasing it actually carries.
 const CASCADE_DOC = 'stops every other agent automatically';
 const CASCADE_CODE = 'stops the whole team';
-const UNBUILT = 'The composer still carries both controls';
+// The sentinel that marks "the honest status paragraph is present". It moved on
+// 2026-12-04 because the composer gained its quiet desktop surface: the old
+// phrase ("The composer still carries both controls") was itself the thing that
+// stopped being true, and the self-invalidating test below is what caught it.
+//
+// What remains genuinely unbuilt is STOP on the brain, so that is what the
+// sentinel names. The test's structure is untouched -- both branches still
+// fire, and the `hasStop` branch still demands the doc name `buildStopControl`.
+const UNBUILT = 'STOP is deliberately still beside it';
 
 const COMPOSER = resolve(HERE, '../../../src/client/components/kikx-shell-builders.mjs');
 

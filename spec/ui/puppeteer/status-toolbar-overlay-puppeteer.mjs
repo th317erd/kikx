@@ -57,6 +57,12 @@ function rectProbe(page) {
       const node = document.querySelector(selector);
       return node ? getComputedStyle(node).display : null;
     };
+    // Vision property 6: the send control is present in the DOM on every device
+    // but painted only on a touch surface. Reading `display` (rather than the
+    // rect) is what distinguishes "hidden" from "rendered at 0,0": a
+    // `display: none` node reports an all-zero rect, and the geometry
+    // assertions below would then pass as 0 >= 0 without measuring anything.
+    const sendDisplay = display('.kikx-send-button--touch');
     const stats = document.querySelector('.kikx-statusbar__stats');
     const tokens = document.querySelector('.kikx-statusbar__tokens');
     return {
@@ -128,6 +134,7 @@ function rectProbe(page) {
       sendHint: rect('.kikx-send-button__hint'),
       textarea: rect('textarea[name="message"]'),
       send: rect('.kikx-send-button'),
+      sendDisplay,
       viewport: { width: innerWidth, height: innerHeight },
       documentOverflowX: document.documentElement.scrollWidth > innerWidth + 1,
     };
@@ -185,12 +192,48 @@ function assertShared(bar) {
   assert.ok(bar.stop.height >= 20 && bar.stop.height <= 64,
     `the ring keeps a sane size (height=${bar.stop.height})`);
 
-  // Send reads as two stacked lines: "Send" over "(Enter)".
-  assert.ok(bar.sendLabel && bar.sendHint, 'the Send button renders both lines');
-  assert.ok(bar.sendHint.y >= bar.sendLabel.bottom,
-    `the (Enter) line must sit BELOW Send (label.bottom=${bar.sendLabel.bottom}, hint.y=${bar.sendHint.y})`);
-  assert.ok(Math.abs((bar.sendHint.x + bar.sendHint.width / 2) - (bar.sendLabel.x + bar.sendLabel.width / 2)) <= 2,
-    'both lines are centered on each other');
+  // Send on a TOUCH surface (Vision property 6 + owner answer (b), 2026-12-04).
+  //
+  // The map removes the Send button from the composer, but a phone has no Enter
+  // key, so the control survives on a touch viewport alone. That makes its
+  // visibility a per-viewport fact, and asserting it unconditionally would
+  // either fail on desktop (where it is correctly absent) or pass vacuously
+  // there (a `display: none` node measures 0,0,0,0, so `hint.y >= label.bottom`
+  // degenerates to `0 >= 0`).
+  if (bar.sendDisplay !== 'none') {
+    // Send reads as two stacked lines: "Send" over "(Enter)" -- the owner's
+    // 2026-11-05 layout, untouched by this change wherever Send still paints.
+    assert.ok(bar.sendLabel && bar.sendHint, 'the Send button renders both lines');
+    assert.ok(bar.sendLabel.height > 0,
+      `a painted Send button must have real height, got label.height=${bar.sendLabel?.height}`);
+    assert.ok(bar.sendHint.y >= bar.sendLabel.bottom,
+      `the (Enter) line must sit BELOW Send (label.bottom=${bar.sendLabel.bottom}, hint.y=${bar.sendHint.y})`);
+    assert.ok(Math.abs((bar.sendHint.x + bar.sendHint.width / 2) - (bar.sendLabel.x + bar.sendLabel.width / 2)) <= 2,
+      'both lines are centered on each other');
+  }
+}
+
+// Desktop and touch are asserted separately, because the quiet surface is a
+// difference BETWEEN them and a shared assertion cannot express it.
+function assertQuietDesktop(bar) {
+  assert.equal(bar.sendDisplay, 'none',
+    'Vision property 6: the desktop composer must paint no Send control; the placeholder is the only affordance note');
+  // The control stays in the DOM on desktop (it is the form's submit element),
+  // so the fact to pin is that it contributes NO layout: a `display: none` node
+  // measures an all-zero rect. Presence alone is therefore not a failure --
+  // but real width would be, because it would put a control back on the
+  // quiet surface.
+  assert.ok(!bar.send || bar.send.width === 0 || bar.sendDisplay === 'none',
+    'a hidden desktop Send must not occupy layout width');
+}
+
+function assertTouchSend(bar) {
+  assert.notEqual(bar.sendDisplay, 'none',
+    'a touch viewport has no Enter key, so it must be given a send control');
+  assert.ok(bar.send && bar.send.width > 0 && bar.send.height > 0,
+    `the touch send control must be really painted, got ${JSON.stringify(bar.send)}`);
+  assert.ok(bar.send.height >= 44 - 0.5,
+    `the touch target must reach 44px for a thumb (WCAG 2.5.5), got ${bar.send.height}`);
 }
 
 test('Puppeteer status bar + toolbar overflow + floating STOP on mobile and desktop', async (t) => {
@@ -226,6 +269,7 @@ test('Puppeteer status bar + toolbar overflow + floating STOP on mobile and desk
 
     let m = await rectProbe(mobile);
     assertShared(m);
+    assertTouchSend(m);
     assert.equal(m.connectionDisplay, 'none', 'mobile drops the connection TEXT');
     assert.equal(m.eyeDisplay, 'none', 'the eye gives its slot to the ⋮ on mobile');
     assert.equal(m.actionsDisplay, 'none', 'the actions cluster moves into the ⋮ menu on mobile');
@@ -313,6 +357,7 @@ test('Puppeteer status bar + toolbar overflow + floating STOP on mobile and desk
 
     let d = await rectProbe(desktop);
     assertShared(d);
+    assertQuietDesktop(d);
     assert.notEqual(d.connectionDisplay, 'none', 'desktop keeps the connection text');
     assert.notEqual(d.eyeDisplay, 'none', 'desktop keeps the eye');
     assert.notEqual(d.actionsDisplay, 'none', 'desktop keeps the actions cluster');

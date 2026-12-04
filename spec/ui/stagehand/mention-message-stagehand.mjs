@@ -92,7 +92,9 @@ test('Stagehand sends an @mention message and the API exposes mention metadata',
 
     await page.locator('.kikx-composer textarea').fill('Please review this @"Mention Bot"');
 
-    await page.locator('.kikx-composer .kikx-send-button').click();
+    // Vision property 6: no Send button on a desktop surface, so Enter is the
+    // shipped commit path (see composer-quiet-surface-spec).
+    await page.locator('.kikx-composer textarea[name="message"]').press('Enter');
     await waitForPageFlag(page, '__kikxMessagePostStarted');
     await waitForComposerValue(page, '');
     await page.evaluate(() => window.__kikxReleaseMessagePost?.());
