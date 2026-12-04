@@ -187,7 +187,11 @@ export class AgentManager {
       throw new TypeError(`advanceAgentScriptPC: unknown agent ${agentID}`);
     let ir = agent[BEHAVIOR_SCRIPT_IR_FIELD];
     if (!ir || !Array.isArray(ir.phases) || ir.phases.length === 0)
-      throw new TypeError('next-step requires a compiled script: script-set the source with IR first');
+      throw new TypeError(
+        'next-step requires a compiled script: script-set the phase/branch source '
+        + '(script-set compiles it automatically), or scriptID to materialize a template. '
+        + 'Legacy text-only scripts have no IR to step.',
+      );
     let labels = ir.phases.map((phase) => phase.id);
     let pc = agent[BEHAVIOR_SCRIPT_PC_FIELD] || { phase: null, lap: 1 };
     let to = typeof options.to === 'string' ? options.to.trim() : '';

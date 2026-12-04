@@ -117,7 +117,7 @@ export class AgentCreateTool extends AgentTool {
       vision: {
         type: 'string',
         maxLength: MAX_BEHAVIOR_SCRIPT_LENGTH,
-        description: `Optional Vision — the whole project you serve. At most ${MAX_BEHAVIOR_SCRIPT_LENGTH} characters. An empty string clears it.`,
+        description: `Optional Vision — the whole project you serve. At most ${MAX_BEHAVIOR_SCRIPT_LENGTH} characters. Leave it empty to inherit the project Vision (docs/vision.md), which the start brief then derives; set it only to override that with a narrower Vision this agent is accountable to. An empty string clears it back to the derived project Vision.`,
       },
       mission: {
         type: 'string',
@@ -228,7 +228,7 @@ export class AgentUpdateTool extends AgentTool {
       vision: {
         type: 'string',
         maxLength: MAX_BEHAVIOR_SCRIPT_LENGTH,
-        description: `New Vision — the whole project. At most ${MAX_BEHAVIOR_SCRIPT_LENGTH} characters. An empty string clears it.`,
+        description: `New Vision — the whole project. At most ${MAX_BEHAVIOR_SCRIPT_LENGTH} characters. An empty string clears it, and the agent falls back to the derived project Vision (docs/vision.md).`,
       },
       mission: {
         type: 'string',

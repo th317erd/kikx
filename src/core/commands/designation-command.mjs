@@ -1,6 +1,7 @@
 'use strict';
 
 import { resolveService } from '../runtime/frame-runtime-normalize.mjs';
+import { applyCoordinatorDefaultScript } from '../scripts/apply-coordinator-default.mjs';
 
 // Shared machinery for the per-session bot-designation slash commands
 // (compaction P2, ruling R8):
@@ -60,13 +61,22 @@ export class SetDesignationCommand {
     input[this.constructor.field] = agent.id;
     await frameRuntime.updateSession(frame.sessionID, input);
 
+    // A session field records WHO the coordinator is, not how it works. The
+    // default template is only a default if somebody actually receives it.
+    let script = this.constructor.field === 'coordinatorAgentID'
+      ? await applyCoordinatorDefaultScript({ agent, agentManager })
+      : null;
+
     return {
       status: 'ok',
-      message: `${this.constructor.label} set to ${agent.name || agent.id}.`,
+      message: `${this.constructor.label} set to ${agent.name || agent.id}.`
+        + (script?.applied ? ` Behavior script defaulted to ${script.scriptID}.` : '')
+        + (script?.error ? ` Behavior script not set: ${script.error}.` : ''),
       data: {
         sessionID: frame.sessionID,
         agentID: agent.id,
         agentName: agent.name || agent.id,
+        ...(script ? { script } : {}),
       },
     };
   }
@@ -105,6 +115,12 @@ export class ClearDesignationCommand {
     };
   }
 }
+
+// Give a newly designated coordinator the default behavior script. The rule
+// itself lives in scripts/apply-coordinator-default.mjs, because designation is
+// not the only door that creates a coordinator (session-create with
+// includeSelf is the other). It is a default, not an override, and it never
+// fails the designation: the session already points at this agent.
 
 export function resolveCurrentSession({ session, frameRuntime, frame }) {
   if (session?.id && Array.isArray(session.participantAgentIDs))

@@ -52,6 +52,12 @@ export function streamRuntimeEvents({
         for (let event of events)
           writeSSE(response, event.type || 'message', event, maxBufferedBytes);
       },
+      // If the gateway drops this subscription, close the stream so the client
+      // notices and reconnects; otherwise the socket would keep heartbeating
+      // with no events behind it.
+      onDrop: () => {
+        try { response.end(); } catch { /* already closed */ }
+      },
     });
     stopEvents = () => unsubscribe?.();
   } else {

@@ -2,6 +2,7 @@
 
 import { MAX_CHARACTER_COMPRESSED_LENGTH } from '../agents/character-limits.mjs';
 import { MAX_BEHAVIOR_SCRIPT_LENGTH } from '../agents/script-limits.mjs';
+import { DEFAULT_BEHAVIOR_SCRIPT_ID } from '../scripts/script-registry.mjs';
 
 // Providers build model-facing tool schemas from `description || help`; when a
 // description exists, `help` is NOT sent. Keep mandatory communication rules in
@@ -17,7 +18,7 @@ export const AGENT_TOOL_DEFINITIONS = [
       'details is optional for evidence, proof, failures/risks, and remaining work. The user can expand the collapsed end-turn frame to read it.',
       'Omit both only when you did no visible work and have nothing new to report; the completion or reply will wake you.',
       'If you have actionable work you can do right now, use continue-turn instead and name the next step.',
-      'If your work is genuinely finished, end with reason task-complete — for a scripted agent the gate ALLOWS this only when every todo is complete (it verifies the list), so close the todos first. With open todos (or none), end-turn is refused: use continue-turn with your next step, or question-create and continue.',
+      'If you are answering the user and will wait on them, end with reason responding-to-user and put the reply in summary/details — that yields the turn without claiming the script is done. If your work is genuinely finished, end with reason task-complete — for a scripted agent the gate ALLOWS this only when every todo is complete (it verifies the list), so close the todos first. With open todos (or none), end-turn is refused: use continue-turn with your next step, or question-create and continue.',
     ].join(' '),
     parameters: {
       type: 'object',
@@ -32,7 +33,7 @@ export const AGENT_TOOL_DEFINITIONS = [
         },
         reason: {
           type: 'string',
-          description: 'Optional exit reason: task-complete (ONLY when every todo is complete — a scripted agent\'s gate verifies the list before allowing the exit), blocked, or error; anything else acts as a short internal note. Included in the coordinator notice when present; not shown to the user directly.',
+          description: 'Optional exit reason: task-complete (ONLY when every todo is complete — a scripted agent\'s gate verifies the list before allowing the exit), responding-to-user (you are answering the user this turn and waiting on them; requires a non-empty summary or details, and does NOT claim the script is done), blocked, or error; anything else acts as a short internal note. Included in the coordinator notice when present; not shown to the user directly.',
         },
       },
       required: [ 'summary' ],
@@ -227,7 +228,7 @@ export const AGENT_TOOL_DEFINITIONS = [
       'Use next-step when your behaviorScript has phases and you have finished the current one.',
       'Omit to to advance to the next phase in order; wrapping back to the first phase increments your lap.',
       'Pass to (or phase/goto) to jump to a specific declared phase.',
-      'Requires a compiled script: script-set the source with IR first. Unscripted agents are refused.',
+      'Requires a compiled script: script-set the phase/branch source (script-set compiles it). Unscripted and legacy text-only agents are refused.',
       'Same authority as script-set: yourself, or a coordinator over descendants.',
     ].join(' '),
     parameters: {
@@ -249,7 +250,7 @@ export const AGENT_TOOL_DEFINITIONS = [
     description: 'Persistently update a behavioral script (AGIS) — for yourself, or for a coordinator: a descendant agent. The script defines how the agent works through its todos, turn after turn.',
     help: [
       'Use script-set when the user asks to change how an agent works through its todos: its behavioral loop, phases, or continuation discipline.',
-      'Provide either behaviorScript (raw AGIS text) or scriptID to materialize a library template. Known template IDs include coordinator-loop.',
+      `Provide either behaviorScript (AGIS phase/branch source — it is compiled on set, and text that will not compile is refused with the compiler's own message) or scriptID to materialize a library template. The default coordinator template is ${DEFAULT_BEHAVIOR_SCRIPT_ID}: it carries both the Vision spine (set Vision, plan Mission, check Vision) and the team loop (dispatch, monitor, validate). Other templates include coordinator-loop, coordinator-v6, engineer, qa, and design.`,
       'Omit agent to change yourself. A coordinator may set a descendant agent; nobody may change anything upstream.',
       'An empty behaviorScript string clears the script (agent returns to default behavior).',
     ].join(' '),
@@ -263,11 +264,15 @@ export const AGENT_TOOL_DEFINITIONS = [
         },
         scriptID: {
           type: 'string',
-          description: 'Library template ID to materialize (for example coordinator-loop). Mutually exclusive with behaviorScript; when both are given, scriptID wins.',
+          description: `Library template ID to materialize. Default coordinator: ${DEFAULT_BEHAVIOR_SCRIPT_ID}. Also coordinator-loop, coordinator-v6, engineer, qa, design. Mutually exclusive with behaviorScript; when both are given, scriptID wins.`,
         },
         agent: {
           type: 'string',
           description: 'Optional target agent ID or exact name. Omit to change yourself. Requires coordinator authority to name another agent.',
+        },
+        ir: {
+          type: 'object',
+          description: 'Pre-compiled IR. Optional — omit it and script-set compiles behaviorScript for you, which is the normal path. Supply it only when you already hold compiled IR; it is validated before storing.',
         },
       },
       additionalProperties: false,

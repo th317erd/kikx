@@ -107,10 +107,18 @@ test('start brief injects Vision and Mission with labels, before the script bloc
   assert.ok(text.indexOf('Mission (the current implementation focus)') < text.indexOf('--- BEGIN BEHAVIOR SCRIPT ---'));
 });
 
-test('brief omits the lines when fields are absent or empty', () => {
+test('brief derives the project Vision when the field is empty, and never derives a Mission', () => {
+  // CONTRACT CHANGE, deliberate and owner-driven: this test used to assert
+  // that an absent or empty vision field produced NO Vision line at all,
+  // which is the opposite of the rule docs/vision.md states — "an empty
+  // Vision is a defect, not a default". The brief now derives the project
+  // Vision (src/core/agents/project-vision.mjs); a declared field still
+  // overrides it and keeps its own label. No derived Mission exists.
   let bare = buildStartBrief({ agent: { behaviorScript: 'SCRIPT x' }, pluginRegistry: { listPromptSections: () => [] } }).text;
-  assert.doesNotMatch(bare, /Vision \(the whole project\)/);
+  assert.doesNotMatch(bare, /Vision \(the whole project\)/, 'an undeclared Vision must not wear the agent-own label');
+  assert.match(bare, /Vision \(derived project vision from docs\/vision\.md\)/, 'an undeclared Vision must derive from the project Vision');
   let cleared = buildStartBrief({ agent: { behaviorScript: 'SCRIPT x', vision: '', mission: '' }, pluginRegistry: { listPromptSections: () => [] } }).text;
   assert.doesNotMatch(cleared, /Vision \(the whole project\)/);
-  assert.doesNotMatch(cleared, /Mission \(the current implementation focus\)/);
+  assert.match(cleared, /Vision \(derived project vision from docs\/vision\.md\)/);
+  assert.doesNotMatch(cleared, /Mission \(the current implementation focus\)/, 'Mission stays undeclared when empty — there is no derived Mission');
 });

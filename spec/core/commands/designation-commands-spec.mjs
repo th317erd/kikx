@@ -175,10 +175,11 @@ function createFrameRuntime(session) {
   };
 }
 
-function createServices(frameRuntime, agentsByReference) {
+function createServices(frameRuntime, agentsByReference, agentManagerExtras = {}) {
   return {
     frameRuntime,
     agentManager: {
+      ...agentManagerExtras,
       async resolveAgent(reference) {
         let agent = agentsByReference[reference];
         if (!agent) {
@@ -192,3 +193,72 @@ function createServices(frameRuntime, agentsByReference) {
     },
   };
 }
+
+// Owner ruling (2026-12-01): "New coordinators should start with it by
+// default" — coordinator-default is the designated default template, but
+// naming it the default is not the same as a new coordinator *getting* it: the
+// session field only records who the coordinator is. These pin the missing half.
+//
+// The rule is deliberately a DEFAULT, not an override: an agent that already
+// carries its own script keeps it (the same derive/override rule the Vision
+// uses). Designation must also never fail because of this: the coordinator was
+// already assigned, so a script promotion problem may not undo the role.
+test('designating a scriptless agent as coordinator gives it the default template', async () => {
+  let session = createSession([ 'agent_1', 'agent_2' ]);
+  let frameRuntime = createFrameRuntime(session);
+  let promoted = [];
+  let services = createServices(frameRuntime, {
+    Agent2: { id: 'agent_2', name: 'Agent Two', behaviorScript: '' },
+  }, {
+    async updateAgentScript(agentID, script, options) {
+      promoted.push({ agentID, scriptID: null, hasIR: Boolean(options?.ir) });
+      return { id: agentID, behaviorScript: 'materialized' };
+    },
+  });
+
+  let result = await new SetCoordinatorBotCommand().execute({ args: 'Agent2', frame: createFrame(), session, services });
+
+  assert.equal(result.status, 'ok');
+  assert.equal(session.coordinatorAgentID, 'agent_2');
+  assert.equal(promoted.length, 1);
+  assert.equal(promoted[0].agentID, 'agent_2');
+  assert.equal(promoted[0].hasIR, true, 'the default must be written compiled, or next-step cannot step it');
+});
+
+test('designation leaves an agent that already has its own script alone', async () => {
+  let session = createSession([ 'agent_1', 'agent_2' ]);
+  let frameRuntime = createFrameRuntime(session);
+  let promoted = [];
+  let services = createServices(frameRuntime, {
+    Agent2: { id: 'agent_2', name: 'Agent Two', behaviorScript: 'SCRIPT mine\n\nphase 1_own {\n  >>>mine<<<\n  END\n}\n' },
+  }, {
+    async updateAgentScript(agentID) {
+      promoted.push(agentID);
+      return { id: agentID };
+    },
+  });
+
+  let result = await new SetCoordinatorBotCommand().execute({ args: 'Agent2', frame: createFrame(), session, services });
+
+  assert.equal(result.status, 'ok');
+  assert.equal(session.coordinatorAgentID, 'agent_2');
+  assert.deepEqual(promoted, [], 'an authored script is the override — never replace it');
+});
+
+test('a script promotion failure still assigns the coordinator', async () => {
+  let session = createSession([ 'agent_1', 'agent_2' ]);
+  let frameRuntime = createFrameRuntime(session);
+  let services = createServices(frameRuntime, {
+    Agent2: { id: 'agent_2', name: 'Agent Two', behaviorScript: '' },
+  }, {
+    async updateAgentScript() {
+      throw new Error('store offline');
+    },
+  });
+
+  let result = await new SetCoordinatorBotCommand().execute({ args: 'Agent2', frame: createFrame(), session, services });
+
+  assert.equal(result.status, 'ok');
+  assert.equal(session.coordinatorAgentID, 'agent_2');
+});
+

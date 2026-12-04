@@ -28,6 +28,7 @@ import { resolveCompressedCharacter } from '../agents/character-limits.mjs';
 import { BEHAVIOR_SCRIPT_FIELD, BEHAVIOR_SCRIPT_IR_FIELD, BEHAVIOR_SCRIPT_PC_FIELD } from '../agents/script-limits.mjs';
 import { AGIS_EXECUTOR_PREAMBLE } from '../scripts/executor-preamble.mjs';
 import { logScriptExec } from '../scripts/script-logger.mjs';
+import { resolveBriefVision } from '../agents/project-vision.mjs';
 
 // P8.3: language that nudges a model to hurry or act out of fear of missing
 // out. The two-tier briefs must never reintroduce it; the brief spec greps both
@@ -148,11 +149,18 @@ export function buildStartBrief(context = {}) {
 
   // P6 slice (e) (section 12.3): Vision and Mission ride the brief so a
   // coordinator always works off both — whole project, then active slice.
+  //
+  // The project Vision is DERIVED when the agent has not declared one: a
+  // declared vision field is the override (a sub-session may deliberately
+  // narrow it), and an empty field inherits docs/vision.md via
+  // project-vision.mjs. Before this, an empty field produced no Vision line
+  // at all, which is the "empty Vision is a defect" the Vision doc names.
   let vision = normalizeBriefString(context.agent?.vision);
   let mission = normalizeBriefString(context.agent?.mission);
-  if (vision !== '') {
+  let resolvedVision = resolveBriefVision(vision, { derive: context.deriveProjectVision !== false });
+  if (resolvedVision.source !== 'none') {
     lines.push('');
-    lines.push(`Vision (the whole project): ${vision}`);
+    lines.push(`${resolvedVision.label}: ${resolvedVision.text}`);
   }
   if (mission !== '') {
     lines.push('');

@@ -6,6 +6,7 @@ import { createLocatorSearchRequest, formatSearchResponse } from './database-too
 import { builtInToolComponent } from './tool-client-components.mjs';
 import { wakeInvitedAgent } from './session-invite-wake.mjs';
 import { planSessionFork } from '../context/session-fork.mjs';
+import { applyCoordinatorDefaultScript } from '../scripts/apply-coordinator-default.mjs';
 import { resolveForkParentFrames } from '../context/session-fork-source.mjs';
 import { WHERE_SHAPE_HELP } from '../database/where-clause.mjs';
 import { effectiveSessionAgentIDs, effectiveSessionTeamIDs } from '../../shared/session-actors.mjs';
@@ -278,6 +279,26 @@ export class SessionCreateTool extends SessionTool {
     participantAgentIDs = uniqueStrings([ ...inheritedAgentIDs, ...participantAgentIDs ]);
     let createdByAgentID = normalizeOptionalString(this.context.agent?.id);
     let title = typeof params.title === 'string' && params.title.trim() ? params.title.trim() : '';
+    // includeSelf makes this caller the coordinator of the child it is about to
+    // create OR reuse — see the designation passed to createSession below. The
+    // rule has to run before the reuse branch returns, or the common case
+    // (re-delegating to the same titled child) never gets a template at all.
+    //
+    // It cannot fail this call: the child either already exists or is created
+    // next, and the coordinator is already decided. A problem is reported and
+    // the caller continues.
+    let coordinatorDefault = null;
+    if (params.includeSelf === true && createdByAgentID) {
+      let coordinatorAgent = null;
+      try {
+        coordinatorAgent = await this.agentManager().getAgent(createdByAgentID);
+      } catch (_error) {
+        coordinatorAgent = null;
+      }
+      if (coordinatorAgent)
+        coordinatorDefault = await applyCoordinatorDefaultScript({ agent: coordinatorAgent, agentManager: this.agentManager() });
+    }
+
     if (params.reuseExisting !== false) {
       let reusable = await findReusableChildSession(this.frameRuntime(), {
         title,
@@ -289,6 +310,7 @@ export class SessionCreateTool extends SessionTool {
           session: sanitizeSession(reusable),
           created: false,
           reusedExisting: true,
+          ...(coordinatorDefault ? { coordinatorDefault } : {}),
           initialFrame: null,
         };
       }
@@ -357,6 +379,10 @@ export class SessionCreateTool extends SessionTool {
       session: sanitizeSession(session),
       created: true,
       reusedExisting: false,
+      // Reported, not swallowed: if the default could not be applied the child
+      // still exists and the creator is still its coordinator, but the caller
+      // can see that the new coordinator started without a discipline.
+      ...(coordinatorDefault ? { coordinatorDefault } : {}),
       fork: {
         mode: forkPlan.mode,
         inheritedCount: forkPlan.inheritedCount,

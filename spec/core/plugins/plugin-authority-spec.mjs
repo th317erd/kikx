@@ -155,3 +155,82 @@ test('an unscoped grant allows any scope - null means no narrowing', async () =>
 
   assert.equal((await authority.authorize({ actor: 'miri', action: 'system.run', scope: { anything: 'x' } })).allowed, true);
 });
+
+// ---------------------------------------------------------------------------
+// ACTOR CASE FOLDING - production incident 2026-12-01.
+//
+// authorize() is a SQL query: `WHERE actor = $1` is text equality, and text
+// equality is case-sensitive. The Discord transport passed actor "Miri" while
+// the owner's standing grant was stored as actor 'miri' (unscoped
+// discord.send, decision-A-wyatt-20261104). Zero rows came back and a fully
+// composed reply was denied with `no grant for discord.send` - the deny
+// reason that can ONLY mean zero rows, because a scope mismatch answers
+// differently (see authorize()).
+//
+// The fake below filters exactly the way PostgreSQL does - the parameter
+// compared to the stored value, case-sensitively - so it cannot fold on the
+// caller's behalf. These specs were red against the pre-fix source and are
+// green with the fold; re-verify both ways before trusting a change here.
+// ---------------------------------------------------------------------------
+
+function fakeCaseSensitiveDatabase(rows) {
+  return {
+    calls: [],
+    async many(sql, params = []) {
+      this.calls.push({ sql, params });
+      const [ actor, action ] = params;
+      return rows.filter((row) =>
+        row.actor === actor && (action === undefined || row.action === action));
+    },
+    async query(sql, params = []) {
+      this.calls.push({ sql, params });
+      return { rowCount: 0, rows: [] };
+    },
+  };
+}
+
+test('authorize finds a grant stored under a different case', async () => {
+  const rows = [ { actor: 'miri', action: 'discord.send', scope_json: null } ];
+  const db = fakeCaseSensitiveDatabase(rows);
+  const authority = new PluginAuthority({ pluginId: 'miri', db, logger: console });
+
+  const result = await authority.authorize({
+    actor: 'Miri',
+    action: 'discord.send',
+    scope: { channel: '1471361561955143773' },
+  });
+
+  assert.equal(result.allowed, true, "the owner's standing grant must answer for actor 'Miri'");
+});
+
+test('authorize still denies with the zero-rows reason when nothing matches', async () => {
+  const db = fakeCaseSensitiveDatabase([ { actor: 'miri', action: 'discord.send', scope_json: null } ]);
+  const authority = new PluginAuthority({ pluginId: 'miri', db, logger: console });
+
+  const result = await authority.authorize({ actor: 'arabella', action: 'discord.send', scope: {} });
+
+  assert.equal(result.allowed, false);
+  assert.equal(result.reason, 'no grant for discord.send');
+});
+
+test('grant stores the actor folded so authorize can find it later', async () => {
+  const db = fakeCaseSensitiveDatabase([]);
+  const authority = new PluginAuthority({ pluginId: 'miri', db, logger: console });
+
+  await authority.grant({ actor: 'Miri', action: 'discord.send', grantedBy: 'spec' });
+
+  const insert = db.calls.find((call) => /^\s*INSERT/i.test(call.sql));
+  assert.ok(insert, 'grant must issue an INSERT');
+  assert.equal(insert.params[0], 'miri', 'the stored actor must be case-folded');
+});
+
+test('revoke folds the actor before it reaches SQL', async () => {
+  const db = fakeCaseSensitiveDatabase([]);
+  const authority = new PluginAuthority({ pluginId: 'miri', db, logger: console });
+
+  await authority.revoke({ actor: 'Miri', action: 'discord.send' });
+
+  const del = db.calls.find((call) => /^\s*DELETE/i.test(call.sql));
+  assert.ok(del, 'revoke must issue a DELETE');
+  assert.equal(del.params[0], 'miri', 'the WHERE parameter must be folded');
+});
