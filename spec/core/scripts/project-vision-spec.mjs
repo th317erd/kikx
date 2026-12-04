@@ -215,3 +215,60 @@ test('the quiet-surface property and the Inbox property do not contradict', () =
   assert.ok(doc.includes(INBOX), 'the Inbox property must survive the quiet-surface addition');
   assert.ok(doc.includes(SUMMARY_ONLY), 'the summary-only gate must survive the quiet-surface addition');
 });
+
+// ---------------------------------------------------------------------------
+// The Vision is the map; the Mission is the quest log.
+//
+// This closes a defect in the document's own banner. It described itself as
+// stating "direction and purpose, not shipped capability", which reads as a
+// licence to stay vague -- and a Vision that may omit whatever is inconvenient
+// is not a blueprint anything can be built against. The standing definition is
+// the opposite: the Vision is the entire end goal, fully described, because it
+// is the map; the Mission is the part of that map being worked on right now.
+// "Fully" never meant implementation detail -- it means the destination is not
+// left partly unstated. These pins make that doctrine executable so the banner
+// cannot drift back into excuse-shaped prose, and so the placement invariant
+// below (a detail of the finished product) is not re-decided wrongly by the next
+// implementer.
+// ---------------------------------------------------------------------------
+
+const MAP = '**the map**';
+const QUEST = '**the quest**';
+const DESTINATION = 'the Vision changes when the *destination* changes';
+const NO_EXCUSE = 'not shipped capability';
+const OPENS_UP = 'opens **upward**, not downward';
+const ABOVE_BRAIN = 'stays above the brain';
+const OPENS_UP_CODE = 'opens upward, never downward';
+
+test('the Vision describes itself as a map, not as a disclaimer', () => {
+  let raw = readFileSync(QUIET_DOC, 'utf8');
+  let doc = raw.replace(/\s+/g, ' ');
+  // The old banner. Its removal is the fix, so its return must fail loudly.
+  assert.ok(
+    !doc.includes(NO_EXCUSE),
+    'docs/vision.md must not state that it covers direction and purpose rather than shipped capability -- the Vision is the whole end goal, fully described',
+  );
+  assert.ok(doc.includes(MAP), 'docs/vision.md must name the Vision as the map');
+  assert.ok(doc.includes(QUEST), 'docs/vision.md must name the Mission as the quest');
+  assert.ok(
+    doc.includes(DESTINATION),
+    'docs/vision.md must state what separates the two: the Vision changes when the destination changes, the Mission when the focus does',
+  );
+  // And the same doctrine must reach the model, or an agent brief teaches the
+  // old vagueness even though the document was corrected.
+  let code = String(QUIET_CODE.PROJECT_VISION).replace(/\s+/g, ' ');
+  assert.ok(code.includes('the map'), 'the executable copy must carry the map/quest distinction');
+  assert.ok(code.includes('the quest'), 'the executable copy must name the Mission as the quest');
+});
+
+test('the brain window placement is decided in the Vision, not per implementer', () => {
+  // Owner-reported defect, fixed and deployed: the window opened downward and
+  // covered the composer. It is a property of the finished product, so the map
+  // states it -- otherwise the next person to touch the panel re-derives it and
+  // gets the same answer the user already rejected.
+  let doc = readFileSync(QUIET_DOC, 'utf8').replace(/\s+/g, ' ');
+  let code = String(QUIET_CODE.PROJECT_VISION).replace(/\s+/g, ' ');
+  assert.ok(doc.includes(OPENS_UP), 'docs/vision.md must state the window opens upward');
+  assert.ok(doc.includes(ABOVE_BRAIN), 'docs/vision.md must state the window clears the brain');
+  assert.ok(code.includes(OPENS_UP_CODE), 'the executable copy must carry the upward-placement rule');
+});

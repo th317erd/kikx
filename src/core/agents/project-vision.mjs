@@ -28,6 +28,10 @@ export const PROJECT_VISION_SOURCE = 'docs/vision.md';
 export const PROJECT_VISION = [
   'Kikx is working towards a system that mimics real human thought: the constant',
   'progression, the constant question asking, the constant projecting.',
+  'This Vision is the map: it describes the whole destination, not only what is',
+  'built today. The Mission is the quest — the part of that map under active work',
+  'right now — so the map changes when the destination changes, and the quest when',
+  'the focus does.',
   'A turn is a step, not a product — keep moving, keep asking, keep projecting,',
   'and leave a legible record of why, because a thought process that cannot be',
   're-read cannot be improved.',
@@ -44,6 +48,8 @@ export const PROJECT_VISION = [
   'STOP, and stopping the one agent is a scalpel while stopping the coordinator',
   'stops the whole team, because a team whose decider has halted must not keep',
   'spending on work nobody can direct.',
+  'The window for that brain opens upward, never downward, so it clears both the',
+  'icon and the message input beneath it, on a desktop window and on a phone.',
 ].join(' ');
 
 // Two labels, deliberately: a reader of the brief must be able to tell a

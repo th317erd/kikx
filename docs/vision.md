@@ -4,7 +4,7 @@ status: current
 doc_type: vision
 audience: [all-bots, developers, operators, qa]
 applies_to: development-v3
-last_verified: 2026-12-01
+last_verified: 2026-12-04
 canonical: true
 keywords: [vision, purpose, direction, agentic-script, derivation, override]
 ---
@@ -12,9 +12,15 @@ keywords: [vision, purpose, direction, agentic-script, derivation, override]
 # Kikx Vision
 
 > **Canonical project Vision — development revision 3.** This is the whole-project
-> statement every agent's `vision` field derives from and may narrow. It states
-> direction and purpose, not shipped capability. For what is implemented, partial
-> or planned, read [the overview](./overview.md); source and tests outrank both.
+> statement every agent's `vision` field derives from and may narrow: **the map**.
+> It describes the entire end goal, as fully as a destination can be described —
+> not the implementation, not the schedule, not a status report. The part of this
+> map being worked on right now is the *Mission*: **the quest**.
+>
+> This document is therefore not limited to shipped capability. A property belongs
+> here because it is part of the finished project, whether or not it is built yet.
+> For which properties are implemented, partial or planned, read
+> [the overview](./overview.md); source and tests outrank both.
 
 ## The aim
 
@@ -94,6 +100,12 @@ else. Stopping the **coordinator** stops every other agent automatically, becaus
 the coordinator is where the team's next step is decided: a team whose decider has
 been halted must not keep spending on work nobody can now direct.
 
+Where that window sits is part of the property, not a styling detail. It
+opens **upward**, not downward, and stays above the brain it belongs to — clearing
+both that icon and the message input beneath it, on a desktop window and on a
+phone. A window that opens down covers exactly the place a person looks when they
+want to speak, which is the place this property exists to quiet.
+
 The asymmetry is the point. Per-agent stop is a scalpel and belongs on the agent.
 Team stop is a circuit breaker and belongs on the one agent that holds the plan.
 Neither belongs next to the message box, where every message would carry the
@@ -160,9 +172,42 @@ enforced in code rather than stated as an intention:
   derived Mission would be a fabricated one; the brief omits the line when the
   field is empty.
 
+## The Vision is the map, the Mission is the quest
+
+Two fields, two jobs, and the difference is not size or ambition — it is what
+makes each one change.
+
+The **Vision is the map**. It describes the whole destination, fully: what the
+finished project is for, what it must feel like to use, what properties it must
+hold. It is written as though the thing already existed somewhere and this is the
+description of it, because that is what a blueprint is. "Fully" never means
+exhaustive implementation detail — this document does not prescribe class layouts
+or call graphs, and a direction is not weaker for being short. It means nothing is
+left out *because* it is unbuilt. A map that omits the far side of the terrain
+until someone has walked it is not a map; it is a travel diary.
+
+A **Mission is the quest**. It names the portion of that map under active work
+right now, for one agent or one team. It changes often, it is allowed to be
+narrow, and it is empty when nothing is being pursued. The quest log does not
+redefine the world; it records where you are in it.
+
+So **the Vision changes when the *destination* changes, and the Mission changes
+when the *focus* does.** Confusing the two produces both failure modes at once: a
+Vision that shrinks to whatever shipped this week, and a Mission that balloons
+into a second, competing plan for the whole project. Both have already happened
+here, which is why the rule is stated rather than assumed.
+
+One consequence worth stating plainly: a property is added to this document when
+it is understood to be part of the destination — not when it is delivered. The
+"Not yet built" notes below are the opposite of a loophole. They exist so a
+property can be fully described *and* honestly reported in the same breath.
+
 ## What this Vision is not
 
-It is not a release plan, a feature list, or a promise about dates. It does not
+It is not a release plan, a promise about dates, or a status report — but note
+that it is also not a description of only what exists today. It is the map, so it
+includes the far side of the terrain; [the overview](./overview.md) is the honest
+account of which parts have actually been walked. It does not
 claim the aim is achieved — several properties above are only partially built, and
 the overview is the honest account of which. It exists so that direction can be
 inherited, questioned, and overridden deliberately rather than rediscovered by
