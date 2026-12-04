@@ -33,6 +33,46 @@ a loop that keeps moving, keeps asking, keeps projecting forward — and a syste
 that mimics it must be able to do the same *under supervision*, over hours and
 across many participants, without becoming unreadable or unfalsifiable.
 
+## The destination in one view
+
+Before the properties, the whole thing, so that a reader who stops here still has
+the map.
+
+**Kikx is where a person thinks with a team of minds instead of operating a chat
+box.** A person states what they want to be true. One or more agents take that
+statement, carry it forward across hours and sessions, ask when the direction is
+genuinely forked rather than guessing, and bring back a legible record of what
+they did and why. The person's attention is spent on judgement — direction,
+approval, the fork in the road — and never on re-explaining, re-prompting,
+re-reading transcripts, or supervising machinery.
+
+The finished system has these parts, and a reader should be able to name all of
+them without opening a source file:
+
+- **A record that cannot lie.** Every message, tool call, decision, compaction and
+  lifecycle change is a durable frame. The UI is a projection of the record, never
+  the record itself, so nothing about the work depends on a browser having been
+  open or a transcript having been rendered.
+- **A team with a decider.** A session holds multiple humans and agents; one agent
+  is the coordinator, and the coordinator is where the next step is decided.
+  Delegation flows down a session tree with real authority, and a team's spending
+  stops when its decider stops.
+- **Work that survives.** Durable background processes, background context
+  compaction, and recovery after restart, so a thought that takes six hours is not
+  a thought that must be restarted at hour five.
+- **A seam, not a fork.** The way the system grows is by plugin: providers, tools,
+  commands, routers, renderers, drivers, class overrides. Nobody extends Kikx by
+  copying it.
+- **A quiet surface.** The interface asks for words and shows the state of the
+  minds, and does not fill the place a person speaks with buttons, toggles, or
+  controls that suggest the conversation itself may need stopping.
+- **One place to stand.** The Inbox: questions waiting for judgement and
+  milestones delivered as the summary alone, so the front page stays signal.
+
+A note on how to read the six properties that follow. They are properties of the
+**thinking**, not an inventory of screens. The parts listed above are what those
+properties require the system to be made of. Both are the map; neither is a plan.
+
 ## Six properties the aim implies
 
 **1. Progression — work that continues.** A turn is a step, not a product. The
@@ -125,6 +165,107 @@ resolves to a single agent (`src/core/agents/agent-cancellation.mjs`). The one
 rule that does **not** exist is the cascade: an untargeted STOP suspends every
 participant, and a targeted one suspends only its target, so "stopping the
 coordinator stops all other agents" is a new behaviour to build, not to wire.
+
+## Who this is for, and what their day looks like
+
+A Vision that cannot describe its user's ordinary day is a diagram, not a
+destination. The person Kikx is built for is not a machine operator and not a
+prompt engineer. They are someone with more work in their head than hands, who
+wants thinking done and does not want to become the scheduler of it.
+
+The finished experience, described as a day rather than as a feature list:
+
+They **open the Inbox and not a chat window.** What is waiting is the two things
+that actually need a human: questions whose answer changes what happens next, and
+milestones saying a piece of work is done. Unread sessions are not the front page;
+a session is where you go *when you want the detail*, not where you go to find out
+whether anything happened.
+
+They **answer, and answering is enough.** The answer reaches the agent that asked,
+mid-flight, and work continues. There is no "and now resume", no re-priming, no
+"as I mentioned earlier". The act of answering is the whole interaction.
+
+They **give direction instead of instructions.** They can state a goal once at the
+level they actually think in — "I want this campaign finished by Friday", "make
+this not embarrassing to show a customer" — and get back a decomposition into work
+with visible owners, rather than a single agent's attempt at everything.
+
+They **look at the team, not the transcript, to see state.** Who is working, on
+what, how long, whether anything is stuck, and which mind is currently deciding.
+The brain is the unit of attention: an icon per mind that shows it is thinking and
+can be stopped where it is.
+
+They **trust the record without reading it.** If they ask "why did it do that?",
+the answer exists — a frame, a test, a probe — and can be produced. Trust comes
+from the record being genuinely unfalsifiable-by-omission, not from the agent
+sounding confident.
+
+They **can be away.** Leave for a day, come back, and the work is where it should
+be: continued, paused with a reason, or waiting on them by name. Nothing requires
+that they were watching.
+
+And they **are never asked to trust a claim.** Every statement the system makes
+about its own work is something the person could check, in the same breath and
+from the same surface. An interface that asks for belief is a downgrade, however
+capable the thing behind it.
+
+## The team is part of the destination
+
+Multi-agent work is not an implementation detail of Kikx. A single very good agent
+answering one prompt at a time is precisely the thing this project exists to get
+past, so the team is on the map.
+
+In the finished system:
+
+- **Work is decomposed deliberately.** "Here is the goal, here is the plan, here
+  are the owners" is a normal shape for a response — not a single agent doing
+  everything because delegating is awkward.
+- **A coordinator decides, and that is a real role.** It holds the plan, routes
+  the work, and is the only one that speaks into the Inbox. Its halting is
+  meaningful rather than decorative: the team's spending follows the decider.
+- **Specialists exist side by side.** A researcher, a builder, a reviewer, a
+  tester working the same problem at once, each with its own character, its own
+  context, and its own record — not one agent pretending to be four.
+- **Coordination is legible.** A person can see the shape of a team without
+  reading every message: who owns what, which branch of work is blocked, and which
+  decision is actually pending.
+- **Disagreement is allowed.** Two minds may examine the same question from
+  different premises and say so. Convergence is a result of the work, not a
+  constraint imposed at the start.
+
+The honest boundary today is stated, not hidden: the authority model supports
+deep trees, while agent-facing delegated creation is deliberately limited, and
+plugin actors are not yet first-class routable participants. The map contains the
+whole team; the overview reports how much of it is walkable.
+
+## What "finished" looks like
+
+A Vision is only a map if it can be compared against the terrain. These are not
+release criteria and they are not scheduled; they are the conditions under which a
+person could fairly say the destination has been reached. Each is stated so it
+could be checked, because a condition that cannot be checked is a slogan.
+
+1. **A person can run a real, multi-hour piece of work entirely from the Inbox** —
+   answering questions, reading milestones, watching the team — without opening a
+   session, and without ever needing to know which agent did which part unless
+   they ask.
+2. **The message surface carries no Send and no STOP**, and every stop in the
+   interface lives on a mind: per-agent scalpel, coordinator circuit breaker.
+3. **Any claim the system makes about its own work can be traced to a frame or a
+   test and checked by the person**, including the claim that something is done.
+4. **A team of distinct agents works one problem concurrently and the result is
+   legible** — decomposition, ownership, and pending decisions visible without
+   reading transcripts.
+5. **Work survives interruption.** Restart the server, close the browser, leave
+   for a day: nothing is lost, nothing silently stops, and anything that did stop
+   says why.
+6. **Direction is given once at the level a person thinks in** and arrives as a
+   plan with owners, rather than decaying into repeated instruction.
+7. **Extension does not fork.** New capability arrives as a plugin, and the core
+   stays one thing.
+
+None of these is met today in full. Stating them is the point: the Mission can
+then be chosen *against* the map rather than against whatever is nearest to hand.
 
 ## What the system is built out of
 
