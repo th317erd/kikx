@@ -133,6 +133,35 @@ function buildSettingsContainer(app) {
 // use) rather than the file head to keep the anchor unambiguous.
 import { applyInboxPresetToApp } from './kikx-navigation.mjs';
 
+// Spec 14 (filter-system §12, badge seam): a descriptor may carry an optional
+// `count(state) → number|null`, and the render loop below is the ONE generic
+// badge renderer. The Inbox is the ONLY descriptor that ever passes a count
+// (owner: no badges on any other menu item); its number is the same
+// unreadQuestionCount the badge has always shown, so the value cannot drift.
+export function buildRailTabDescriptors(app, railRows = []) {
+  const state = app?._state || {};
+  return [
+    {
+      name: 'inbox',
+      label: 'Inbox',
+      count: (viewState) => {
+        const unread = unreadQuestionCount(getQuestionsState(viewState).questions || []);
+        return unread > 0 ? unread : null;
+      },
+      badgeLabel: (count) => `Inbox, ${count} unread questions`,
+      onSelect: () => {
+        // Owner pivot: the rail Inbox SETS the exact preset first — the
+        // retained feed then shows exactly what the preset selected
+        // (glue: applyInboxPresetToApp in kikx-navigation).
+        applyInboxPresetToApp(app);
+        navigateInbox(state);
+        app._requestRender?.('rail-tab');
+      },
+    },
+    ...railRows.map((item) => ({ name: item.view, label: item.label, onSelect: item.onSelect })),
+  ];
+}
+
 export function buildProjectsContainer(app, { entry = null, viewName = null } = {}) {
   const state = app?._state || {};
   const scopeFilter = sidebarScopePredicateFor(getScopeSessionID(state), getSessions(state));
@@ -145,28 +174,7 @@ export function buildProjectsContainer(app, { entry = null, viewName = null } = 
     item.kind === 'button'
     && (item.group === 'view' || item.group === 'plugins')
     && typeof item.view === 'string' && item.view.trim() !== '');
-  const inboxUnread = unreadQuestionCount(getQuestionsState(state).questions || []);
-
-  const railTabs = [
-    {
-      name: 'inbox',
-      label: 'Inbox',
-      // P3a: the unread count rides the tab itself (vendor badge), with the
-      // EXACT aria wording the old sidebar row announced. Zero = no badge,
-      // matching the old row's behaviour.
-      badge: inboxUnread > 0 ? inboxUnread : null,
-      ariaLabel: inboxUnread > 0 ? `Inbox, ${inboxUnread} unread questions` : null,
-      onSelect: () => {
-        // Owner pivot: the rail Inbox SETS the exact preset first — the
-        // retained feed then shows exactly what the preset selected
-        // (glue: applyInboxPresetToApp in kikx-navigation).
-        applyInboxPresetToApp(app);
-        navigateInbox(state);
-        app._requestRender?.('rail-tab');
-      },
-    },
-    ...railRows.map((item) => ({ name: item.view, label: item.label, onSelect: item.onSelect })),
-  ];
+  const railTabs = buildRailTabDescriptors(app, railRows);
   const active = viewName && railTabs.some((tab) => tab.name === viewName)
     ? viewName
     : 'none';
@@ -193,10 +201,16 @@ export function buildProjectsContainer(app, { entry = null, viewName = null } = 
     const node = document.createElement('aeor-tab');
     node.setAttribute('name', tab.name);
     node.setAttribute('label', tab.label);
-    if (tab.badge !== null && tab.badge !== undefined) {
-      node.setAttribute('badge', String(tab.badge));
-      if (tab.ariaLabel)
-        node.setAttribute('aria-label', tab.ariaLabel);
+    // ONE generic badge renderer: only descriptors that pass a count get one
+    // (spec 14 — the Inbox is the only such descriptor today).
+    const badgeCount = typeof tab.count === 'function' ? tab.count(state) : null;
+    if (badgeCount !== null && badgeCount !== undefined && badgeCount > 0) {
+      node.setAttribute('badge', String(badgeCount));
+      const label = typeof tab.badgeLabel === 'function'
+        ? tab.badgeLabel(badgeCount)
+        : tab.ariaLabel;
+      if (label)
+        node.setAttribute('aria-label', label);
     }
     tabView.appendChild(node);
   }
