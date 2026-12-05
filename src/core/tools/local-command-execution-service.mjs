@@ -14,6 +14,13 @@ const DEFAULT_TIMEOUT_MS = 15 * 60 * 1000;
 // No ceiling by default: "anything, including Infinity" is the contract. A finite
 // maximum remains available as an option for embedders that want a guard rail.
 const MAX_TIMEOUT_MS = Infinity;
+// Owner decision 2026-12-05: child output must be bounded. `exec` used to
+// concatenate every chunk a child ever emitted, so a command that streamed
+// unbounded output grew this process without limit. The cap is per stream and
+// generous, and any caller may raise it (or pass Infinity to restore the old
+// behaviour explicitly). Dropping bytes is never silent: the result says how
+// much was dropped, and a caller that needs every byte supplies a sink.
+const DEFAULT_MAX_OUTPUT_BYTES = 8 * 1024 * 1024;
 const FORCE_KILL_DELAY_MS = 1000;
 const DEFAULT_EXIT_STDIO_GRACE_MS = 250;
 const RVM_NOUNSET_COMPAT_PROLOGUE = [
@@ -36,9 +43,10 @@ export class LocalCommandExecutionService {
     this.defaultTimeoutMs = normalizeTimeout(options.defaultTimeoutMs ?? DEFAULT_TIMEOUT_MS, 'defaultTimeoutMs');
     this.maxTimeoutMs = normalizeOptionalTimeout(options.maxTimeoutMs ?? MAX_TIMEOUT_MS, 'maxTimeoutMs');
     this.exitStdioGraceMs = normalizeNonNegativeTimeout(options.exitStdioGraceMs ?? DEFAULT_EXIT_STDIO_GRACE_MS, 'exitStdioGraceMs');
+    this.maxOutputBytes = normalizeOutputByteCap(options.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES, 'maxOutputBytes');
   }
 
-  async exec(params = {}) {
+  async exec(params = {}, options = {}) {
     // `exec` awaits the full output, so it has no independent policy of its own:
     // it honours the same contract as startProcess, including an explicit request
     // for no deadline. Leaving allowNoTimeout false here made `exec(cmd, {
@@ -46,6 +54,12 @@ export class LocalCommandExecutionService {
     // succeeded, which is the kind of split a caller cannot reason about.
     return await runLoginShellCommand(this.startProcess(params, {
       allowNoTimeout: true,
+      // The sink must be reachable from here: runLoginShellCommand is only ever
+      // entered through this method, so a sink accepted solely by startProcess
+      // would be a parameter nothing could ever use.
+      onStdout: options.onStdout,
+      onStderr: options.onStderr,
+      maxOutputBytes: options.maxOutputBytes,
     }));
   }
 
@@ -58,6 +72,14 @@ export class LocalCommandExecutionService {
       defaultTimeoutMs: options.defaultTimeoutMs === undefined ? undefined : options.defaultTimeoutMs,
       allowNoTimeout: options.allowNoTimeout !== false,
     });
+
+    request.maxOutputBytes = options.maxOutputBytes === undefined
+      ? this.maxOutputBytes
+      : normalizeOutputByteCap(options.maxOutputBytes, 'maxOutputBytes');
+    // Streaming destination: the callback sees every chunk as it arrives, so a
+    // caller can persist the full stream even when the retained buffer is capped.
+    request.onStdout = typeof options.onStdout === 'function' ? options.onStdout : null;
+    request.onStderr = typeof options.onStderr === 'function' ? options.onStderr : null;
 
     return spawnLoginShellCommand(request);
   }
@@ -81,8 +103,8 @@ export class LocalCommandExecutionService {
 
 async function runLoginShellCommand(handle = {}) {
   return await new Promise((resolve, reject) => {
-    let stdoutChunks = [];
-    let stderrChunks = [];
+    let stdout = createBoundedStream(handle.maxOutputBytes, handle.onStdout);
+    let stderr = createBoundedStream(handle.maxOutputBytes, handle.onStderr);
     let child = handle.child;
     let settled = false;
     let exitStdioTimer = null;
@@ -102,9 +124,6 @@ async function runLoginShellCommand(handle = {}) {
       if (stdioClosedByManager)
         closeChildStdio(child);
 
-      let stdout = Buffer.concat(stdoutChunks);
-      let stderr = Buffer.concat(stderrChunks);
-
       resolve({
         command: handle.command,
         shell: handle.shell,
@@ -114,16 +133,23 @@ async function runLoginShellCommand(handle = {}) {
         timedOut: handle.timedOut === true,
         timeoutMs: handle.timeoutMs,
         durationMs: Date.now() - handle.startedAt,
-        stdout: stdout.toString('utf8'),
-        stderr: stderr.toString('utf8'),
-        stdoutBytes: stdout.length,
-        stderrBytes: stderr.length,
+        stdout: stdout.toString(),
+        stderr: stderr.toString(),
+        // `*Bytes` are the bytes the child really produced; the retained text may
+        // be shorter. `*DroppedBytes` is the difference, stated rather than implied.
+        stdoutBytes: stdout.totalBytes,
+        stderrBytes: stderr.totalBytes,
+        stdoutDroppedBytes: stdout.droppedBytes,
+        stderrDroppedBytes: stderr.droppedBytes,
+        stdoutTruncated: stdout.droppedBytes > 0,
+        stderrTruncated: stderr.droppedBytes > 0,
+        maxOutputBytes: handle.maxOutputBytes ?? null,
         stdioClosedByManager,
       });
     };
 
-    child.stdout.on('data', (chunk) => stdoutChunks.push(Buffer.from(chunk)));
-    child.stderr.on('data', (chunk) => stderrChunks.push(Buffer.from(chunk)));
+    child.stdout.on('data', (chunk) => stdout.push(chunk));
+    child.stderr.on('data', (chunk) => stderr.push(chunk));
     child.on('error', (error) => {
       if (settled)
         return;
@@ -220,6 +246,87 @@ function closeChildStdio(child) {
       stream?.destroy?.();
     } catch (_error) {}
   }
+}
+
+// A retained-output buffer that refuses to grow without limit.
+//
+// Two jobs at once: it forwards every chunk to an optional sink immediately
+// (so a caller can stream the whole thing to a file or socket), and it retains
+// at most `maxBytes`. Once the cap is reached it keeps counting instead of
+// allocating, so memory is bounded by the cap, not by what the child emitted.
+// A chunk larger than the remaining space is sliced rather than dropped whole,
+// and truncation always happens at a UTF-8 boundary so the retained text stays
+// decodable.
+function createBoundedStream(maxBytes, sink) {
+  let chunks = [];
+  let retainedBytes = 0;
+  let totalBytes = 0;
+  let droppedBytes = 0;
+  let unlimited = maxBytes == null || maxBytes === Infinity;
+
+  return {
+    push(chunk) {
+      let buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      totalBytes += buffer.length;
+      if (sink) {
+        try {
+          sink(buffer);
+        } catch (_error) {}
+      }
+
+      if (unlimited) {
+        chunks.push(buffer);
+        retainedBytes += buffer.length;
+        return;
+      }
+
+      let room = maxBytes - retainedBytes;
+      if (room <= 0) {
+        droppedBytes += buffer.length;
+        return;
+      }
+
+      if (buffer.length > room) {
+        droppedBytes += buffer.length - room;
+        buffer = buffer.subarray(0, room);
+      }
+
+      chunks.push(buffer);
+      retainedBytes += buffer.length;
+    },
+    toString() {
+      if (!chunks.length)
+        return '';
+
+      let text = Buffer.concat(chunks).toString('utf8');
+      // Dropping mid-codepoint leaves a replacement character at the cut, which
+      // would read as corrupt output rather than as truncation.
+      if (droppedBytes > 0 && text.endsWith('\uFFFD'))
+        text = text.slice(0, -1);
+
+      return text;
+    },
+    get totalBytes() {
+      return totalBytes;
+    },
+    get retainedBytes() {
+      return retainedBytes;
+    },
+    get droppedBytes() {
+      return droppedBytes;
+    },
+  };
+}
+
+function normalizeOutputByteCap(value, fieldName) {
+  if (value === Infinity)
+    return Infinity;
+
+  let number = Number(value);
+  if (!Number.isFinite(number) || number < 1)
+    throw new TypeError(`${fieldName} must be a positive integer or Infinity`);
+
+  return Math.trunc(number);
 }
 
 function normalizeCommand(value) {

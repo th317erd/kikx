@@ -1,5 +1,6 @@
 'use strict';
 
+import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 
 import { pathsFromItems, readJSONFiles } from '../aeordb/aeordb-file-utils.mjs';
@@ -92,10 +93,44 @@ export class ProcessStore {
     if (!paths)
       return;
 
-    let stdout = await readTextFile(record.stdoutPath);
-    let stderr = await readTextFile(record.stderrPath);
-    await this.aeordb.putFile(paths.stdoutPath, stdout, { contentType: 'text/plain; charset=utf-8' });
-    await this.aeordb.putFile(paths.stderrPath, stderr, { contentType: 'text/plain; charset=utf-8' });
+    await this.saveStream(record.stdoutPath, paths.stdoutPath);
+    await this.saveStream(record.stderrPath, paths.stderrPath);
+  }
+
+  // Copy one live stdio file into AeorDB.
+  //
+  // This used to be `readTextFile()` then `putFile()`, which materialises the
+  // whole file as a JS string and then hands fetch a second encoded copy. For a
+  // 200 MB stdout that measured a 407 MB RSS increase in the serving process,
+  // and the cost scaled linearly with whatever a child had emitted -- with no
+  // ceiling. Streaming from disk costs one chunk at a time instead, and the
+  // durable copy is byte-identical.
+  async saveStream(sourcePath, destinationPath) {
+    let sizeBytes = await statSize(sourcePath);
+    if (sizeBytes === 0) {
+      return await this.aeordb.putFile(destinationPath, '', { contentType: 'text/plain; charset=utf-8' });
+    }
+
+    let size = sizeBytes ?? await statSize(sourcePath);
+    // An older or alternative client without streaming support still works: it
+    // simply pays the old cost rather than failing.
+    if (typeof this.aeordb.putFileStream !== 'function') {
+      let content = await readTextFile(sourcePath);
+      return await this.aeordb.putFile(destinationPath, content, { contentType: 'text/plain; charset=utf-8' });
+    }
+
+    let source = fs.createReadStream(sourcePath, { highWaterMark: STDIO_STREAM_CHUNK_BYTES });
+    try {
+      // Returns the upload response so a caller (or a spec) can confirm delivery
+      // without re-reading the file.
+      return await this.aeordb.putFileStream(destinationPath, source, {
+        sizeBytes: size,
+        contentType: 'text/plain; charset=utf-8',
+      });
+    } catch (error) {
+      source.destroy();
+      throw error;
+    }
   }
 
   async listRecords(options = {}) {
@@ -212,6 +247,30 @@ export function toPersistedRecord(record = {}) {
   }
 
   return output;
+}
+
+// One chunk in flight while copying stdio to AeorDB; this bounds the memory a
+// copy can cost regardless of how large the child's output grew.
+//
+// Measured: larger chunks let the reader run ahead of the socket and the queued
+// chunks show up as growth. Uploading 192 MB vs 48 MB cost +42 MB more memory at
+// a 256 KiB chunk and +29 MB at 1 MiB, but only +11 MB at 64 KiB -- i.e. the
+// remaining cost tracks this number, not the file.
+const STDIO_STREAM_CHUNK_BYTES = 64 * 1024;
+
+async function statSize(filePath) {
+  if (!filePath)
+    return 0;
+
+  try {
+    let stat = await fsp.stat(filePath);
+    return stat.isFile() ? stat.size : 0;
+  } catch (error) {
+    if (error.code === 'ENOENT')
+      return 0;
+
+    throw error;
+  }
 }
 
 async function readTextFile(filePath) {

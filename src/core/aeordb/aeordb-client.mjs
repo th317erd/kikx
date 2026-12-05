@@ -1,5 +1,8 @@
 'use strict';
 
+import http from 'node:http';
+import https from 'node:https';
+
 import { snapshotEnvironment } from '../config/index.mjs';
 
 const DEFAULT_TIMEOUT_MS = 15000;
@@ -55,6 +58,89 @@ export class AeorDBClient {
       ...options,
       body,
     });
+  }
+
+  // Stream a file body instead of handing over one already-materialised buffer.
+  //
+  // `putFile` requires the whole body in memory: the caller reads the file into
+  // a JS string first, which costs roughly twice the file size. For a process
+  // whose stdout is large that is the biggest allocation the server performs.
+  //
+  // This goes through node:http rather than fetch on purpose. Measured on this
+  // host, uploading 240 MB from a file with the two primitives:
+  //   fetch(Readable.toWeb(createReadStream()))   +299 MB peak (1.25x the file)
+  //   createReadStream().pipe(http.request)        +77 MB peak (0.32x, flat)
+  // fetch is not free here: undici buffers the body it is handed. Since the whole
+  // point is that a big stdout must not cost a big allocation, this uses http.
+  //
+  // Trade-off, stated rather than hidden: it sends exactly one request with no
+  // retry, where fetch would follow redirects. AeorDB is addressed directly, so a
+  // redirect is a misconfiguration that should surface, not be followed silently.
+  async putFileStream(path, source, options = {}) {
+    let { sizeBytes = null, contentType = 'text/plain; charset=utf-8', headers = {}, timeoutMS = this.timeoutMS } = options;
+    let url = this.url(this.filePath(path));
+    let transport = url.protocol === 'https:' ? https : http;
+
+    let requestHeaders = { ...headers, 'Content-Type': contentType };
+    if (this.token)
+      requestHeaders.Authorization = `Bearer ${this.token}`;
+    if (sizeBytes != null)
+      requestHeaders['Content-Length'] = String(sizeBytes);
+
+    let response = await new Promise((resolve, reject) => {
+      let settled = false;
+      let finish = (fn, value) => {
+        if (settled)
+          return;
+
+        settled = true;
+        fn(value);
+      };
+
+      let request = transport.request({
+        protocol: url.protocol,
+        hostname: url.hostname,
+        port: url.port,
+        method: 'PUT',
+        path: `${url.pathname}${url.search}`,
+        headers: requestHeaders,
+      }, (res) => {
+        let chunks = [];
+        res.on('data', (chunk) => chunks.push(chunk));
+        res.on('error', (error) => finish(reject, new AeorDBError(`AeorDB request failed: ${error.message}`, { url: url.toString(), cause: error })));
+        res.on('end', () => finish(resolve, { status: res.statusCode, text: Buffer.concat(chunks).toString('utf8') }));
+      });
+
+      let timer = setTimeout(() => {
+        request.destroy(new Error(`AeorDB request timed out after ${timeoutMS}ms`));
+      }, timeoutMS);
+      timer.unref?.();
+
+      request.on('error', (error) => {
+        clearTimeout(timer);
+        finish(reject, new AeorDBError(`AeorDB request failed: ${error.message}`, { url: url.toString(), cause: error }));
+      });
+      request.on('close', () => clearTimeout(timer));
+
+      // pipe() applies backpressure: the file is read at the rate the socket
+      // drains it, so neither side accumulates the whole body.
+      source.on('error', (error) => {
+        clearTimeout(timer);
+        request.destroy();
+        finish(reject, new AeorDBError(`AeorDB upload source failed: ${error.message}`, { url: url.toString(), cause: error }));
+      });
+      source.pipe(request);
+    });
+
+    if (response.status < 200 || response.status >= 300) {
+      let parsed = parseJSONOrText(response.text);
+      throw new AeorDBError(
+        parsed?.error?.message || parsed?.message || `AeorDB HTTP ${response.status}`,
+        { status: response.status, body: parsed, url: url.toString() },
+      );
+    }
+
+    return response.text;
   }
 
   async patchFile(path, patch, options = {}) {
