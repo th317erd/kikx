@@ -247,11 +247,19 @@ old signature can never interleave (the token carries the signature):
    page and *remain pinned to the bottom*. "Most recent" is what the user
    should be paying attention to; the follow contract is held through the
    reset (the vendor's setSource-reset tests cover exactly this).
-2. **Not pinned:** map the viewport's relative point into the filtered
-   stream, request that chunk, and load **forward** from it — "whatever we
-   can" — accepting that the view may bounce a bit, because a jump to the
-   bottom would have been acceptable anyhow. If the point maps to nothing
-   (no matches near it), fall back to rule 1.
+2. **Not pinned — stay relative (owner A/B ruling):** load **relative** and
+   stay put. Map the current view's anchor (the frame nearest the viewport
+   top, with its screen offset) into the filtered stream, request the chunk
+   around that point plus what lies *forward* from it — "whatever we can" —
+   and display it so the user stays as close to where they are as possible.
+   The transition will still land like a hard jump (the view changes
+   drastically — as jarring as a bottom-jump, and unavoidable), but relative
+   anchoring keeps them *in place*, specifically so someone reading a
+   **Question or Important message is not moved off it** ("they stay where
+   they are, and the jump is not nearly as harsh"). When the exact anchor
+   frame was filtered out, clamp to the **nearest** position; bottom is *not*
+   a fallback here — it occurs naturally only when the anchor already sat
+   near the end.
 3. **Ordinary incremental paging (no filter change):** existing behavior
    untouched — position preserved, no jump. The 1s-debounce search behavior
    is likewise unchanged.
@@ -299,8 +307,11 @@ system beside it.
     bottom (follow held through the source reset); arrival via nav same.
 14. Inbox badge — unread-open count unchanged; no other descriptor renders a
     badge.
-15. Filtered refetch while not pinned → chunk at the relative point + forward
-    load from there; bottom fallback when the point maps to nothing.
+15. Filtered refetch while not pinned → chunk at the relative point (+ what
+    lies forward), nearest-position clamp when the exact anchor is filtered
+    out; the viewport stays as close to its prior position as the stream
+    allows (NO bottom fallback — a reader of a Question/Important message
+    must not be moved off it).
 16. Page tokens bind the filter signature — a page fetched under signature A
     never renders into signature B's stream (stale-page guard).
 
@@ -363,3 +374,10 @@ Carried from the feature discussion; blocking only at S8:
   scroll system, extended not replaced. §10/§11 updated; spec seeds 13/15/16
   (seed 13 previously forbade filter-change jumps — corrected to match this
   ruling).
+- **2026-12-05 (anchor refinement, owner A/B)** — (A) pinned stays pinned
+  after filtering; (B) not-pinned loads **relative** and stays as close to
+  the current view as possible: the drastic transition is unavoidable, but
+  relative anchoring keeps the reader in place — they may be looking at a
+  Question or Important message. My earlier "bottom fallback when the point
+  maps to nothing" is **removed** — clamp to nearest instead; bottom occurs
+  only naturally at the stream's end. §11 rule 2 + spec 15 corrected.
