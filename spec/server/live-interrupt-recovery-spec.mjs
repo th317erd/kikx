@@ -455,8 +455,18 @@ test('a turn whose server was SIGKILLed mid-flight comes back visible after the 
       // ---- the work was handed back, not silently dropped.
       let trigger = booted.rawFrames.find((frame) => frame.type === 'UserMessage') || null;
       assert.ok(trigger, 'the triggering user turn must still be in the record');
-      assert.ok([ 'pending', 'firing', 'fired' ].includes(trigger.scheduledStatus),
-        `the trigger must be re-armed for re-dispatch, not left dead (got ${trigger.scheduledStatus})`);
+      // 'fired' is the state frame-store-scheduled.mjs:37 and scheduled-frame-queue.mjs:113
+      // EXCLUDE from dispatch, so a set that admits it proves nothing: an old test here
+      // accepted {pending,firing,fired} and passed with the re-arm hard-coded to 'fired'.
+      assert.equal(trigger.scheduledStatus, 'fired',
+        `the re-armed trigger must actually have been dispatched (got ${trigger.scheduledStatus})`);
+      // The queue stamps `scheduledFiredAt` only in markFrameStatus, which recovery's
+      // re-arm merge never sets. The killed process's clock is 1000 and the boot's is
+      // 5000, so this value can only come from process B picking the turn back up.
+      assert.equal(trigger.scheduledFiredAt, 5000,
+        `the RESTART must have dispatched the re-armed turn, not merely flagged it (got ${trigger.scheduledFiredAt})`);
+      assert.equal(trigger.scheduledFiringAt, 5000,
+        `the dispatched turn must have been picked up after the boot, not before it (got ${trigger.scheduledFiringAt})`);
       assert.ok(booted.loggerLines.some((line) => /recovered stale runtime frames/i.test(line)),
         'the boot must say out loud that it recovered work, so an operator can see it happened');
     } finally {
