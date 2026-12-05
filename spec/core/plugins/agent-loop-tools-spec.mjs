@@ -323,3 +323,177 @@ test('P5(c): end-turn passes for unscripted agents and for permitted exits', () 
   assert.ok(blocked, 'blocked must remain a permitted exit');
   assert.equal(scriptedState.finalized, true);
 });
+
+// --- Invocation coverage for the self-record handlers -----------------------
+//
+// These three were built, graded, advertised to the model and NEVER invoked in
+// this lane. That gap is not hypothetical: splitting `agent-loop-tools.mjs`
+// orphaned `resolveFrameEngine`/`resolveClock` inside `recordAgentProgress`, and
+// 217/217 stayed green here while the wider unit lane went red. A handler that
+// is only ever CONSTRUCTED is untested, however many times it is listed.
+//
+// The wrappers are `async`, so every call here is awaited -- the first draft of
+// these tests asserted against an unawaited promise and "passed" nothing.
+//
+// Stubs mirror the REAL collaborator contracts (`merge([frame], meta)`,
+// `updateAgentScript(agentID, script, { ir, compiledAt })`), so a handler that
+// drifts from its neighbours fails here, not only one that throws.
+
+function progressTestContext() {
+  let merged = [];
+  return {
+    merged,
+    context: {
+      isCoordinator: false,
+      agent: { id: 'self-bot', name: 'Self Bot' },
+      session: { id: 'ses_progress' },
+      frame: { id: 'msg_1', sessionID: 'ses_progress' },
+      responseFrameID: 'resp_1',
+      services: {
+        frameEngine: {
+          idGenerator: (() => { let n = 0; return () => `frame_${++n}`; })(),
+          get: () => null,
+          merge(frames, meta) { merged.push({ frames, meta }); },
+        },
+        clock: () => 1_000_000,
+      },
+    },
+  };
+}
+
+test('progress actually writes an AgentProgress frame through the frame engine', async () => {
+  let { merged, context } = progressTestContext();
+  let tools = createLoopTools(createLoopState(), context);
+
+  let result = await tools['progress']({ text: 'Halfway through the change.', mood: 1, moodWord: 'Focused' });
+
+  assert.equal(result.action, 'progress');
+  assert.equal(result.content.visible, true, 'a real progress report must be visible');
+
+  // The point of the test: the frame reached the ENGINE, not just the return value.
+  assert.equal(merged.length, 1, 'progress must persist through frameEngine.merge');
+  let frame = merged[0].frames[0];
+  assert.equal(frame.type, 'AgentProgress');
+  assert.equal(frame.content.text, 'Halfway through the change.');
+  assert.equal(frame.content.mood, 1);
+  assert.equal(frame.content.moodWord, 'Focused');
+  assert.equal(frame.sessionID, 'ses_progress');
+  assert.equal(frame.authorID, 'self-bot');
+  assert.equal(frame.hidden, false, 'a progress frame the user cannot see is not a progress report');
+  assert.equal(result.content.frameID, frame.id);
+  assert.deepEqual(merged[0].meta, { authorType: 'agent', authorID: 'self-bot' });
+});
+
+test('progress degrades to an invisible result when it has no frame engine', async () => {
+  // The documented fallback: no engine means no frame, and the result says so
+  // rather than silently pretending the report was published.
+  let tools = createLoopTools(createLoopState(), {
+    isCoordinator: false,
+    agent: { id: 'self-bot' },
+    session: { id: 'ses_progress' },
+  });
+
+  let result = await tools['progress']({ text: 'Nothing to attach.', mood: 0, moodWord: 'Meh' });
+  assert.equal(result.content.visible, false);
+  assert.equal(result.content.frameID, undefined, 'no engine must mean no frame id is invented');
+});
+
+test('set-character writes the persona through the agent manager', async () => {
+  let seen = null;
+  let tools = createLoopTools(createLoopState(), {
+    isCoordinator: false,
+    agent: { id: 'self-bot' },
+    services: {
+      agentManager: {
+        async updateAgentCharacter(agentID, character, compressedCharacter) {
+          seen = { agentID, character, compressedCharacter };
+          return { id: agentID, character };
+        },
+      },
+    },
+  });
+
+  let result = await tools['set-character']({ character: 'A careful engineer.', compressedCharacter: 'Careful engineer.' });
+
+  assert.equal(result.action, 'set-character');
+  assert.deepEqual(seen, {
+    agentID: 'self-bot',
+    character: 'A careful engineer.',
+    compressedCharacter: 'Careful engineer.',
+  });
+});
+
+test('script-set compiles and persists an authored script through the agent manager', async () => {
+  // The source is validated as real AGIS before it is stored -- a script that
+  // merely parses but declares no phase is refused, which is the trap the
+  // handler's own comment describes. So this uses a genuinely valid script.
+  let seen = null;
+  let tools = createLoopTools(createLoopState(), {
+    isCoordinator: false,
+    agent: { id: 'self-bot' },
+    services: {
+      agentManager: {
+        async updateAgentScript(agentID, script, options) {
+          seen = { agentID, script, options };
+          return { id: agentID, behaviorScript: script, behaviorScriptIR: null };
+        },
+      },
+    },
+  });
+
+  // The SAME compilable fixture `script-set-compile-spec.mjs` uses. Hand-writing
+  // AGIS here was a mistake: `goto` is not a bare statement, it lives inside a
+  // `branch`, and the compiler rightly refused my first attempt.
+  let source = `SCRIPT authored_by_agent
+
+>>>Work the list; each turn reads the focus.<<<
+
+phase 1_assign {
+  >>>Create the todos this stroke needs.<<<
+  branch {
+    "Focus is assign" -> goto 1_assign
+    "Focus is something else" -> goto 2_monitor
+  }
+}
+
+phase 2_monitor {
+  >>>Measure the workers.<<<
+  branch {
+    "Focus is monitor" -> goto 2_monitor
+    "Focus is something else" -> goto 1_assign
+  }
+}
+`;
+  let result = await tools['script-set']({ behaviorScript: source });
+
+  assert.ok(seen, 'the handler must reach agentManager.updateAgentScript');
+  assert.equal(seen.agentID, 'self-bot');
+  assert.equal(result.action, 'script-set');
+  assert.equal(result.content.agentID, 'self-bot');
+  assert.ok(result.content.behaviorScriptIR ?? result.content.irValidated,
+    'a stored script must carry proof it compiled, not just the text');
+});
+
+test('the self-record handlers fail loudly on bad arguments', async () => {
+  // Unhappy paths: a model can reach these, so a bad argument must throw rather
+  // than persist something half-written.
+  let tools = createLoopTools(createLoopState(), {
+    isCoordinator: false,
+    agent: { id: 'self-bot' },
+    services: {
+      agentManager: {
+        async updateAgentCharacter() { return {}; },
+        async updateAgentScript() { return {}; },
+      },
+    },
+  });
+
+  await assert.rejects(
+    () => tools['set-character']({ character: 'ok', compressedCharacter: 'x'.repeat(10_000) }),
+    /compressedCharacter must be/,
+  );
+  await assert.rejects(() => tools['script-set']({}), /script-set requires behaviorScript/);
+  // A script that is not valid AGIS must be refused, not stored.
+  await assert.rejects(() => tools['script-set']({ behaviorScript: 'not a script' }), /could not be compiled/);
+  await assert.rejects(() => tools['progress']({}), /text/);
+});

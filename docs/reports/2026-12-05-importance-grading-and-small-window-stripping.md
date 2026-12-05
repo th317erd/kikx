@@ -284,3 +284,38 @@ cap in AGENTS.md. The five self-record handlers moved to `src/core/plugins/agent
 have created a real import cycle. `agent-loop-tools.mjs` re-exports the four moved names because
 four specs import `setAgentBehaviorScript` from that path; a split must not break its callers.
 Verified behaviour-neutral: plugins 217/217, scripts lane, architecture 22/22.
+
+## 11. A coverage gap that the tool-budget work exposed
+
+While splitting `agent-loop-tools.mjs` I broke three identifiers. Two of them passed the
+plugins lane at 217/217 and only failed in the wider unit lane, which is the interesting part:
+
+| identifier | used by | caught by the plugins lane? |
+|---|---|---|
+| `listAgentBehaviorScript` | `script-get` | **yes** |
+| `resolveFrameEngine` | `recordAgentProgress` (`progress`) | **no** |
+| `resolveClock` | `recordAgentProgress` (`progress`) | **no** |
+
+Measured cause: `spec/core/plugins/*-spec.mjs` builds loop tools in about a dozen places, but
+`progress`, `set-character` and `script-set` were never INVOKED there -- constructed, graded,
+advertised to the model, never called. `script-get` was covered (four invocations). A handler that
+is only ever constructed is untested, however many times it is listed.
+
+Closed with invocation tests in `agent-loop-tools-spec.mjs`, each asserting an observable effect
+rather than "did not throw":
+- `progress` writes an `AgentProgress` frame **through `frameEngine.merge`** (type, text, mood,
+  moodWord, sessionID, authorID, `hidden: false`, the frame id echoed back, and the merge meta).
+- `progress` degrades to `content.visible === false` with no frame engine, and invents no frame id.
+- `set-character` reaches `agentManager.updateAgentCharacter` with the exact three arguments.
+- `script-set` compiles and persists through `agentManager.updateAgentScript` (fixture reused from
+  `script-set-compile-spec.mjs`; hand-written AGIS was rejected by the compiler, correctly --
+  `goto` lives inside a `branch`).
+- Unhappy paths: over-long compressed persona, missing script text, invalid AGIS source, and
+  missing progress text all throw.
+
+**Negative control, targeting the exact regression:** with `resolveFrameEngine`/`resolveClock`
+removed from `agent-self-tools.mjs`, 2 of these fail in the plugins lane. Restored: 23/23.
+
+Two of my own test mistakes are worth recording because they are the same failure mode as the code
+bug: I asserted against an **unawaited** promise (the handlers are `async`), and I assumed
+argument shapes instead of reading them. Both produced assertions that could not fail.
