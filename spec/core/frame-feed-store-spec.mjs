@@ -120,7 +120,36 @@ test('the user before-cursor reaches the driver untouched', async () => {
   assert.equal(aeordb.byUpdatedCalls[0].before, 2500);
 });
 
-test('counts walk paths only (list pages) and classify via the same admission', async () => {
+test('counts walk to total even when the client lies about hasMore (live wrapper contract)', async () => {
+  // The live wrapper's `list` computes hasMore from client fields the
+  // pg/sqlite clients never send — it is ALWAYS false — while `total` is
+  // honest. A walker keyed on hasMore stops after page one (the S2c live
+  // defect: histogram ≈545 of 50,142). total is the truth.
+  const aeordb = fakeAeordb({
+    listPages: [
+      { items: [
+        { path: framePath(S1, '0000000000000030-Question-q9') },
+        { path: framePath(S2, '0000000000000040-AgentMessage-m9') },
+      ], total: 5, hasMore: false },
+      { items: [
+        { path: framePath(S1, '0000000000000020-ShellToolFrame-t9') },
+        { path: framePath(S1, '0000000000000010-Question-q8') },
+        { path: framePath(S1, '0000000000000009-AgentMessage-old') },
+      ], total: 5, hasMore: false },
+    ],
+    bodies: BODIES,
+  });
+  const { frameFeedCounts } = createFrameFeedServices({ aeordb });
+  const counts = await frameFeedCounts(options({ allowed: [ 'sess-1', 'sess-2' ] }));
+
+  assert.equal(aeordb.listCalls.length, 2, 'total=5 with 2 in hand must fetch page two despite hasMore:false');
+  assert.equal(aeordb.listCalls[1].offset, 2, 'paging continues by rows received');
+  assert.equal(counts.question, 2,
+    'q8 arrives ONLY via page two — the truncation proof (categories also overlap by design: a ShellToolFrame counts in tools AND commands, so never assert a plain sum)');
+  assert.equal(counts.agent, 2);
+});
+
+test('counts never hydrate (unchanged contract)', async () => {
   const aeordb = fakeAeordb({
     listPages: [
       { items: [

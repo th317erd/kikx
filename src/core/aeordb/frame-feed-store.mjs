@@ -24,7 +24,11 @@ import {
 } from '../../shared/frame-feed-core.mjs';
 
 const CANDIDATE_PAGE = 500;
-const COUNT_PAGE = 1000;
+// 5,000 = the directory-listing clamp (listDirectoryPaths silently caps at
+// MAX_FRAME_LIST_LIMIT): bigger asks buy nothing, smaller ones multiply
+// round-trips — and each pg list() call re-selects every glob match, so
+// page size is the lever that keeps counts within a popup-badge budget.
+const COUNT_PAGE = 5000;
 const MAX_COUNT_PATHS = 200000;
 const FRAMES_GLOB = '**/interactions/*/frames/*.json';
 
@@ -103,11 +107,16 @@ export function createFrameFeedServices({ aeordb }) {
   }
 
   async function frameFeedCounts(options = {}) {
+    // `total` is the truth: the wrapper's `hasMore` is computed from client
+    // fields the pg/sqlite clients never send (it is always false), so a
+    // hasMore-keyed walk silently stops after page one — the S2c live defect
+    // (histogram ≈545 of 50,142). Walk by rows-received until `total`, like
+    // countSessionFrames does; the short-page break remains only as the
+    // documented fallback for a client that reports no total at all.
     const paths = [];
     let offset = 0;
-    let hasMore = true;
 
-    while (hasMore && paths.length < MAX_COUNT_PATHS) {
+    while (paths.length < MAX_COUNT_PATHS) {
       const page = await aeordb.list('/kikx/sessions', {
         recursive: true,
         glob: FRAMES_GLOB,
@@ -122,9 +131,14 @@ export function createFrameFeedServices({ aeordb }) {
           paths.push(item.path);
       }
       offset += items.length;
-      hasMore = page?.hasMore === true && items.length >= COUNT_PAGE;
-      if (items.length < COUNT_PAGE)
+
+      const total = Number(page?.total);
+      if (Number.isFinite(total)) {
+        if (paths.length >= Math.min(total, MAX_COUNT_PATHS))
+          break;
+      } else if (items.length < COUNT_PAGE) {
         break;
+      }
     }
 
     return countFrameFeed(paths, options);
