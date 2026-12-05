@@ -52,16 +52,38 @@ test('bounded output: a 5 MB stdout is retained under the cap and reports what i
 });
 
 test('bounded output: the cap applies per stream, so stderr has its own budget', async () => {
+  // The child's stderr is NOT ours alone. The service spawns `shell -lc`, so login
+  // initialisation can print on stderr before the command runs -- a warning about
+  // `npm_config_prefix` is 187 bytes on this host, `mise`/`nvm` add others. An
+  // absolute `stderrBytes === emitted` assertion therefore measures the
+  // developer's shell profile, not the cap: it passed on one machine and went red
+  // on another with the product unchanged.
+  //
+  // So emit two different amounts and require the DIFFERENCE to be exact. Constant
+  // init noise cancels out, and the property under test -- every emitted stderr
+  // byte is accounted for, independently of stdout -- is asserted unchanged.
   let cap = 4096;
-  let command = `node -e "process.stdout.write('a'.repeat(10000)); process.stderr.write('b'.repeat(10000))"`;
-  let result = await service({ maxOutputBytes: cap }).exec({ command });
+  let emitted = (bytes) => `node -e "process.stdout.write('a'.repeat(10000)); process.stderr.write('b'.repeat(${bytes}))"`;
 
-  assert.equal(result.stdoutBytes, 10000);
-  assert.equal(result.stderrBytes, 10000);
-  assert.ok(result.stdoutDroppedBytes > 0, 'stdout must be capped');
-  assert.ok(result.stderrDroppedBytes > 0, 'stderr must be capped independently');
-  assert.ok(Buffer.byteLength(result.stdout, 'utf8') <= cap);
-  assert.ok(Buffer.byteLength(result.stderr, 'utf8') <= cap);
+  let big = await service({ maxOutputBytes: cap }).exec({ command: emitted(10000) });
+  let small = await service({ maxOutputBytes: cap }).exec({ command: emitted(5000) });
+
+  // stdout carries no login noise, so it can still be asserted absolutely.
+  assert.equal(big.stdoutBytes, 10000);
+  assert.equal(small.stdoutBytes, 10000);
+
+  assert.equal(
+    big.stderrBytes - small.stderrBytes,
+    5000,
+    'stderr must account for every emitted byte even when ambient shell init writes to the same stream',
+  );
+
+  assert.ok(big.stdoutDroppedBytes > 0, 'stdout must be capped');
+  assert.ok(big.stderrDroppedBytes > 0, 'stderr must be capped independently');
+  for (let result of [big, small]) {
+    assert.ok(Buffer.byteLength(result.stdout, 'utf8') <= cap, 'stdout retained text must respect its own cap');
+    assert.ok(Buffer.byteLength(result.stderr, 'utf8') <= cap, 'stderr retained text must respect its own cap');
+  }
 });
 
 test('bounded output: an explicit sink still receives every byte the cap discarded', async () => {
