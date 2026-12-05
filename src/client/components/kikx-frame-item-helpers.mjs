@@ -128,7 +128,19 @@ export function frameContentDescriptor(frame, appState) {
   if (frame.type === 'UserMessage')
     return { kind: 'user-message', tagName: 'kikx-user-message-frame' };
 
-  if (frame.type === 'AgentMessage' || frame.type === 'AgentProgress')
+  // The Update card (filter-system §1): big updates — progress and end-turn
+  // calls — render as the collapsed/expandable message with the single
+  // Acknowled/Respond button. A streaming progress stays the raw stream (same
+  // rule as AgentMessage). EndTurnToolFrame rides the same card the day its
+  // emission lands.
+  if (frame.type === 'AgentProgress' || frame.type === 'EndTurnToolFrame') {
+    if (frame.content?.status === 'streaming')
+      return { kind: 'stream', tagName: null };
+
+    return { kind: 'custom', tagName: 'kikx-update-frame' };
+  }
+
+  if (frame.type === 'AgentMessage')
     return { kind: frame.content?.status === 'streaming' ? 'stream' : 'markdown', tagName: null };
 
   return { kind: 'text', tagName: null };
