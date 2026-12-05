@@ -346,7 +346,7 @@ test('P3a: the Inbox rail tab carries the unread badge with the old aria wording
           // normalizeQuestionSummary REQUIRES id + non-empty text — bare rows
           // are dropped before unreadQuestionCount ever sees them.
           { id: 'q_open', status: 'open', text: 'Which database should I target?' },
-          { id: 'q_read', status: 'open', text: 'Already read', readAt: 1_500 },
+          { id: 'q_ack', status: 'open', text: 'Already acknowledged', acknowledgedAt: 1_500 },
           { id: 'q_done', status: 'answered', text: 'Answered already' },
         ],
         counts: {},
@@ -359,7 +359,7 @@ test('P3a: the Inbox rail tab carries the unread badge with the old aria wording
     .find((tab) => tab.getAttribute('name') === 'inbox');
   assert.ok(inboxTab, 'the inbox tab exists');
   assert.equal(inboxTab.getAttribute('badge'), '1',
-    'only OPEN + UNREAD questions badge (read and terminal ones do not)');
+    'only OPEN + UNACKNOWLEDGED questions badge (acknowledged and terminal ones do not)');
   assert.equal(inboxTab.getAttribute('aria-label'), 'Inbox, 1 unread questions',
     'the old sidebar row announcement rides the tab verbatim');
   assert.equal(inboxTab.getAttribute('label'), 'Inbox',

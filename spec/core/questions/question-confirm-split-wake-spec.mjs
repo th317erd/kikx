@@ -315,7 +315,11 @@ test('a confirmation leaves a human answer terminal', async () => {
   assert.match(result.reason, /^not-a-default:answered:user$/);
 
   let stored = await store.getQuestion(id);
-  assert.equal(stored.acknowledgedAt, null, 'nothing was confirmed');
+  // Spec 21: the ANSWER recorded acknowledged_at (it is a qualifying
+  // action); the refused confirm changed nothing else.
+  assert.equal(stored.acknowledgedAt, T0,
+    'the ANSWER recorded it (spec 21: a qualifying action); the refused confirm moved nothing');
+  assert.equal(stored.answerSource, 'user', 'the confirm did not rewrite provenance');
 });
 
 test('a confirmation on an open question is refused, not silently accepted', async () => {

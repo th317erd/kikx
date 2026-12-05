@@ -466,7 +466,10 @@ test('a confirmation of a real human answer is a 409, not a silent no-op', async
     assert.equal(response.status, 409, 'there is no default here to confirm');
 
     let stored = await stores.questionsStore.getQuestion('q_1');
-    assert.equal(stored.acknowledgedAt ?? null, null, 'and nothing is recorded');
+    // Spec 21: the earlier ANSWER recorded acknowledged_at (a qualifying
+    // action); the refused confirm must not have moved it.
+    assert.equal(stored.acknowledgedAt, stored.answeredAt,
+      'the answer timestamp stands; nothing else is recorded');
   } finally {
     await close(stores.server);
   }

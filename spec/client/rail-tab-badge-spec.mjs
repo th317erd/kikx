@@ -62,7 +62,7 @@ test('spec 14: Inbox count = the unchanged unread-open count; zero → null', ()
   const questions = [
     { id: 'q1', status: 'open', text: 'Ship it?' },
     { id: 'q2', status: 'open', text: 'Now?' },
-    { id: 'q3', status: 'open', text: 'Read already', readAt: 99 },
+    { id: 'q3', status: 'open', text: 'Read already', acknowledgedAt: 99 },
     { id: 'q4', status: 'answered', text: 'Done earlier' },
   ];
   const app = makeApp(questions);

@@ -35,6 +35,7 @@ import {
   selectVisiblePendingQuestions,
   visibleQuestionDigest,
 } from './question-dedupe.mjs';
+import { answerQuestion as answerQuestionImpl } from './question-answering.mjs';
 
 import {
   listSessionsForTree,
@@ -195,54 +196,14 @@ export class QuestionsStore {
   }
 
   /**
-   * Record an answer. Idempotent: a second answer on a terminal question is a
-   * 409 and writes nothing. Serialised per question by an in-process mutex so
-   * two concurrent POSTs cannot both pass the terminal check.
+   * Record an answer (implementation in question-answering.mjs — extracted
+   * when this file crossed the 800-line hard cap). Idempotent: a second answer
+   * on a terminal question is a 409 and writes nothing. Serialised per question
+   * by an in-process mutex so two concurrent POSTs cannot both pass the
+   * terminal check.
    */
   async answerQuestion(questionID, input = {}) {
-    let id = normalizeRequiredString(questionID, 'questionID');
-    let answer = normalizeAnswerText(input.answer);
-
-    return await this.withLock(id, async () => {
-      let question = await this.getQuestion(id);
-      assertOpen(question, 'answered');
-
-      let now = this.clock();
-      let answerSource = normalizeOptionalString(input.answerSource || input.answer_source) === AGENT_ANSWER_SOURCE
-        ? AGENT_ANSWER_SOURCE
-        : USER_ANSWER_SOURCE;
-      let updated = {
-        ...question,
-        status: 'answered',
-        answer,
-        // Provenance, written at last. Without it a stored human answer and an
-        // unanswered question look identical, so nothing downstream can tell
-        // "a person replied" from "nobody ever did", which is the whole basis
-        // of the revision path (only a 'default' answer may be overridden).
-        answerSource,
-        answeredAt: now,
-        answeredByUserID: answerSource === USER_ANSWER_SOURCE
-          ? (normalizeOptionalString(input.userID || input.user_id) || null)
-          : null,
-        answeredByAgentID: answerSource === AGENT_ANSWER_SOURCE
-          ? (normalizeOptionalString(input.answeredByAgentID || input.answered_by_agent_id) || null)
-          : null,
-        answerFrameID: normalizeOptionalString(input.answerFrameID || input.answer_frame_id) || null,
-        // Sticky once set. The only write that can follow an answer is
-        // `reviseAnswer`, and that one happens exclusively when a DEFAULT
-        // answered and a person has since contradicted it. A dismissal can
-        // never be revised: `isRevisableDefaultAnswer` requires
-        // `answerSource === 'default'`. So a re-read of the doc still always
-        // agrees with the fact that no wake was ever sent for the dismissal.
-        wakeSuppressed: normalizeWakeSuppressed(input.wakeSuppressed) || question.wakeSuppressed === true,
-        updatedAt: now,
-      };
-
-      await this.aeordb.putFile(this.questionPath(id), updated);
-      await this.writeIndexes([ id ], [ question.agentID ]);
-
-      return cloneJSON(updated);
-    });
+    return await answerQuestionImpl(this, questionID, input);
   }
 
   /**

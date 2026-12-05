@@ -187,7 +187,9 @@ export function questionAnswerHandlers(app, overrides = {}) {
       if (!app._syncQuestionShell?.())
         app._requestRender?.();
     },
-    onRead: (questionID) => app._markQuestionRead?.(questionID),
+    // Spec 21 (rendering never marks read): no onRead wiring — acknowledgment
+    // happens only through Acknowledge/Respond actions, so merely viewing a
+    // question can never clear the badge.
     // Typed-but-unsent answers, restored whenever a card is re-created. Held on
     // the app so every route that rebuilds the Inbox (shell render, view sync,
     // fallback full render) reads and writes the same store — a module-level Map

@@ -27,6 +27,7 @@ import {
   isTerminalQuestion,
   normalizeAnswerText,
   normalizeContextRefs,
+  isAcknowledgedDefaultAnswer,
   normalizeQuestionList,
   normalizeQuestionSummary,
   openQuestionCount,
@@ -443,21 +444,43 @@ test('groupHeading omits the agent clause when the asker is unknown', () => {
 
 test('unreadQuestionCount and openQuestionCount separate unread from open', () => {
   let questions = [
-    summary({ id: 'q_unread_1', status: 'open', readAt: null }),
+    summary({ id: 'q_unread_1', status: 'open', acknowledgedAt: 0 }),
     summary({ id: 'q_unread_2', status: 'open' }),
-    summary({ id: 'q_read', status: 'open', readAt: 1_500 }),
+    summary({ id: 'q_ack', status: 'open', acknowledgedAt: 1_500 }),
     summary({ id: 'q_answered', status: 'answered' }),
     summary({ id: 'q_dismissed', status: 'dismissed' }),
     summary({ id: 'q_deleted', status: 'open', deleted: true }),
   ];
 
   assert.equal(openQuestionCount(questions), 3, 'open = status open and not deleted');
-  assert.equal(unreadQuestionCount(questions), 2, 'a read row still lists but no longer badges');
+  // Spec 21 migration: unread = acknowledged_at-derived (rendering never
+  // clears it); a legacy readAt alone must NOT quiet the badge.
+  assert.equal(unreadQuestionCount(questions), 2, 'an acknowledged row still lists but no longer badges');
+  assert.equal(
+    unreadQuestionCount([ summary({ id: 'q_rendered', status: 'open', readAt: 9_999 }) ]),
+    1,
+    'reading (readAt) is not an action — the badge stays until acknowledged',
+  );
 
   assert.equal(openQuestionCount([]), 0);
   assert.equal(unreadQuestionCount([]), 0);
   assert.equal(openQuestionCount(undefined), 0);
   assert.equal(unreadQuestionCount([ { id: 'broken' }, null ]), 0);
+});
+
+test('spec 21 narrowed: a plain human answer is NOT a confirmation', () => {
+  // Answering now sets acknowledged_at, so the confirmation predicate must
+  // demand default provenance or every answered row would read "Confirmed by
+  // you" in the receipt.
+  assert.equal(isAcknowledgedDefaultAnswer({
+    status: 'answered', answerSource: 'user', acknowledgedAt: 1_700,
+  }), false, 'user answer + timestamp = an answer, not a confirmation');
+  assert.equal(isAcknowledgedDefaultAnswer({
+    status: 'answered', answerSource: 'default', acknowledgedAt: 1_700,
+  }), true, 'default + timestamp = confirmed');
+  assert.equal(isAcknowledgedDefaultAnswer({
+    status: 'answered', answerSource: 'default', acknowledgedAt: 0,
+  }), false, 'unconfirmed default stays unconfirmed');
 });
 
 test('questionAge returns null when there is no usable timestamp', () => {

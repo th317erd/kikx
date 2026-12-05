@@ -62,10 +62,13 @@ export function isRevisableDefaultAnswer(question) {
  * Did a person confirm the default that was applied on their behalf?
  *
  * This is what lets the receipt say "you confirmed this" instead of leaving a
- * silent default that looks like nobody ever saw it.
+ * silent default that looks like nobody ever saw it. Spec 21 narrowed the test:
+ * answering ALSO sets acknowledged_at, so the timestamp alone would make every
+ * plain human answer read as a confirmation — it must be a default AND
+ * acknowledged.
  */
 export function isAcknowledgedDefaultAnswer(question) {
-  return Number(question?.acknowledgedAt) > 0;
+  return Number(question?.acknowledgedAt) > 0 && question?.answerSource === 'default';
 }
 
 function stringOrNull(value) {
@@ -472,12 +475,15 @@ export function groupHeading(group) {
   return `Waiting on you · ${count} questions${agent}`;
 }
 
-// Badge count: open questions the user has not read yet. An already-read row
-// still lists in the Inbox; it just no longer pulls attention.
+// Badge count: open questions not yet ACKNOWLEDGED (spec 21, filter-system
+// line 199-201): the unread trigger migrated from `readAt` to
+// `acknowledged_at` — only Acknowledge/Respond set it, so rendering can never
+// clear the badge. An acknowledged row still lists in the Inbox; it just no
+// longer pulls attention.
 export function unreadQuestionCount(questions = []) {
   let count = 0;
   for (let question of normalizeQuestionList(questions)) {
-    if (isOpenQuestion(question) && !question.readAt)
+    if (isOpenQuestion(question) && !question.acknowledgedAt)
       count += 1;
   }
 

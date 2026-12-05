@@ -332,7 +332,7 @@ test('answering through the view repaints in place instead of rebuilding the she
   assert.equal(inputOf(remaining[1]).value, 'this must survive', 'the other draft is untouched');
 });
 
-test('a read repaints only the badge, never the list', async () => {
+test('a read never clears the badge and never rebuilds the list (spec 21)', async () => {
   const view = await import('../../src/client/components/kikx-inbox-view.mjs');
 
   let screen = document.createElement('div');
@@ -376,8 +376,10 @@ test('a read repaints only the badge, never the list', async () => {
   await view.markQuestionRead(app, 'q_1');
 
   assert.equal(renders, 0, 'a read must not rebuild the shell');
-  assert.equal(questionsState.questions.find((entry) => entry.id === 'q_1').readAt, 5000);
-  assert.equal(badge.textContent, '1', 'the badge drops the read question without a refetch');
+  assert.equal(questionsState.questions.find((entry) => entry.id === 'q_1').readAt, 5000,
+    'the read path still records readAt (its own bookkeeping)');
+  assert.equal(badge.textContent, '2',
+    'reading is not an action — the badge holds (spec 21: rendering never marks read)');
   assert.equal(inputOf(cardsOf(screen)[0]).value, 'typed and unsent', 'the draft survives a read');
 });
 
@@ -395,16 +397,17 @@ test('dropping the badge to zero does not force a rebuild', async () => {
   entry.appendChild(badge);
   screen.appendChild(entry);
 
-  // One unread question, so reading it takes the count to zero — the exact
-  // shape change that used to report `false` and trigger a full rebuild.
+  // Spec 21 migration: the badge counts OPEN ∧ UNACKNOWLEDGED, and only an
+  // Acknowledge/Respond action changes it. Seed the post-action truth — the
+  // one question already acknowledged — so reconciling takes the count 1 -> 0,
+  // the exact shape change that used to report `false` and force a rebuild.
   let questionsState = createQuestionsState();
-  questionsState.questions = [ question({ id: 'q_1' }) ];
+  questionsState.questions = [ question({ id: 'q_1', acknowledgedAt: 5_000 }) ];
 
   let renders = 0;
   let app = {
     _state: { questionsState },
     ownerDocument: document,
-    _postJSON: async () => ({ data: { question: { id: 'q_1', readAt: 6000 } } }),
     _requestRender: () => { renders += 1; },
     _syncQuestionShell: () => view.syncQuestionShell(app),
     querySelector(selector) {
@@ -421,7 +424,7 @@ test('dropping the badge to zero does not force a rebuild', async () => {
   screen.appendChild(buildInboxList(app, {}));
   inputOf(cardsOf(screen)[0]).value = 'still typing this';
 
-  await view.markQuestionRead(app, 'q_1');
+  view.syncQuestionShell(app);
 
   assert.equal(renders, 0, 'N -> 0 unread must be handled in place, not by rebuilding');
   assert.equal(
