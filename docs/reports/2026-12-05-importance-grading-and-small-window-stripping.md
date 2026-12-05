@@ -267,3 +267,20 @@ never shown — the same class of error as the double-charge in section 5.
 reachability evidence is the production call path (`executeAskStep` resolves the window via the
 provider's `resolveContextWindow`, and the route frame plugin prices the same selection), not a
 live provider request.
+
+**A hazard checked, not assumed.** Adding schema cost to the trigger's numerator would
+double-charge if the provider's own request budget also subtracted it. It does not, so there is
+no second double-charge: `buildModelMessages` never calls `budgetForModel` /
+`fitMessagesToBudget` -- those stay static wrappers on the interface, used by provider plugins
+outside this repository. The compaction trigger (`frames + overhead + schemas` vs
+`0.3 x window`) and a provider's fit-to-window budget are two separate budgets on two separate
+decisions.
+
+**A refactor this change forced, stated because it touched other workers' surface.**
+The tool-budget work pushed `agent-loop-tools.mjs` from 776 to 816 lines, over the 800-line hard
+cap in AGENTS.md. The five self-record handlers moved to `src/core/plugins/agent-self-tools.mjs`
+(289 lines); the loop protocol, registry and `formatToolHelp` stayed (566 lines).
+`formatToolHelp` stayed deliberately -- it calls `createLoopToolDefinitions`, so moving it would
+have created a real import cycle. `agent-loop-tools.mjs` re-exports the four moved names because
+four specs import `setAgentBehaviorScript` from that path; a split must not break its callers.
+Verified behaviour-neutral: plugins 217/217, scripts lane, architecture 22/22.

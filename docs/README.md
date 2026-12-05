@@ -159,6 +159,7 @@ roadmap item is shipped.
 - [UserMessage delivery status](./plans/user-message-delivery-status.md)
 - [Agentic scripts campaign](./plans/agentic-scripts-campaign.md)
 - [Filter system (global bag, scoped universes, Inbox facet)](./plans/filter-system.md)
+- [Small-window tool budget (grade tools, budget them to the window)](./plans/small-window-tool-budget.md)
 - [Session-tree consolidation](./roadmap/session-tree-consolidation.md)
 - [Session work area](./roadmap/session-work-area.md)
 - [Owner UI review, 2026-10-27](./roadmap/reviews/owner-ui-review-2026-10-27.md)
