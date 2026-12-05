@@ -620,50 +620,10 @@ export function buildThreadSection(app, sessionID) {
               span.class('kikx-send-button__label')('Send'),
               span.class('kikx-send-button__hint')('(Enter)'),
             ),
-          buildStopControl(app),
         ),
       ),
     ),
   );
-}
-
-// VISIBILITY, NOT PLACEMENT (measured 2026-12-04): this is the ONLY stop
-// control in the client. `grep -rl kikx-stop-button|_cancelAgents src/client/`
-// returns exactly two files -- this one and kikx-app.mjs, which merely wires
-// the handler. Vision property 6 wants STOP to move onto each agent's brain,
-// but that brain control does not exist yet, so removing STOP here would leave
-// the product with no way to stop an agent at all. It therefore stays until the
-// brain STOP is built and proven; the map and the code disagree on purpose in
-// the meantime, and the Vision's own "not built" note records it.
-//
-// STOP under Send as a NORMAL hold button (owner correction, 2026-11-05):
-// the label-first <aeor-confirm-button> — a rectangular button that SAYS
-// "STOP" and fills left-to-right over a 0.5s hold before the agents are
-// cancelled. The round radial ring is <aeor-progress-button>, deliberately
-// NOT used here: "I do not want it round." Same family, same duration/confirm
-// contract (kikx-modals.mjs buildAgentDeleteButton is the in-repo precedent).
-//
-// The vendor-less fallback (the Node spec harnesses load no /vendor
-// components) keeps the old single-click pill with the same class and the
-// same handler.
-function buildStopControl(app) {
-  let activate = () => app._cancelAgents?.();
-
-  if (typeof customElements !== 'undefined' && customElements.get('aeor-confirm-button')) {
-    let control = document.createElement('aeor-confirm-button');
-    control.setAttribute('label', 'STOP');
-    control.setAttribute('duration', '500');
-    control.classList.add('kikx-stop-button');
-    control.addEventListener('confirm', activate);
-    return control;
-  }
-
-  return button
-    .type('button')
-    .class('kikx-stop-button')
-    .title('Stop all active agents in this session')
-    .ariaLabel('Stop all active agents')
-    .onClick(activate)('STOP');
 }
 
 // (buildStatusBar moved to kikx-statusbar.mjs — 800-line hard-cap split,

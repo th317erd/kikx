@@ -162,10 +162,16 @@ const CASCADE_CODE = 'stops the whole team';
 // phrase ("The composer still carries both controls") was itself the thing that
 // stopped being true, and the self-invalidating test below is what caught it.
 //
-// What remains genuinely unbuilt is STOP on the brain, so that is what the
-// sentinel names. The test's structure is untouched -- both branches still
-// fire, and the `hasStop` branch still demands the doc name `buildStopControl`.
+// The sentinel now names only the Send half, because that is the control still
+// present. The `hasStop` branch survives as a tripwire: if a composer STOP is
+// ever reintroduced, the doc must say so again and name the control.
+// One sentinel per control, because the two can be in different states. The
+// composer STOP is gone (Vision property 6 moved it onto each brain); the Send
+// button is still there on touch viewports. A single combined sentinel could not
+// describe that, and would have forced a false sentence in one direction or the
+// other.
 const UNBUILT = 'STOP is deliberately still beside it';
+const UNBUILT_SEND = 'That split rests on an unanswered question';
 
 const COMPOSER = resolve(HERE, '../../../src/client/components/kikx-shell-builders.mjs');
 
@@ -206,13 +212,24 @@ test('the quiet-surface property stays honest about the composer it describes', 
   let hasStop = composer.includes('buildStopControl');
   let saysUnbuilt = doc.includes(UNBUILT);
 
-  if (hasSend || hasStop) {
-    let which = [ hasSend && 'a Send button', hasStop && 'a STOP control' ].filter(Boolean).join(' and ');
-    assert.ok(saysUnbuilt, `the composer still carries ${which}, so docs/vision.md must keep saying it is not yet built`);
-    if (hasStop) assert.ok(doc.includes('buildStopControl'), 'the honesty note must name the control it refers to');
+  let saysSendUnbuilt = doc.includes(UNBUILT_SEND);
+
+  // Per-control, because the two are now in different states and a single
+  // combined sentence could only ever be true of one of them.
+  if (hasStop) {
+    assert.ok(saysUnbuilt, 'the composer still carries a STOP, so docs/vision.md must keep saying so');
+    assert.ok(doc.includes('buildStopControl'), 'the honesty note must name the control it refers to');
   } else {
-    assert.ok(!saysUnbuilt, 'the composer no longer carries Send/STOP, so docs/vision.md must stop calling this unbuilt');
+    // Stronger than the old else-branch: the sentence must be GONE, and the doc
+    // must not merely avoid the sentinel while still claiming a composer STOP.
+    assert.ok(!saysUnbuilt, 'the composer no longer carries a STOP, so docs/vision.md must stop saying it does');
+    assert.ok(!doc.includes('buildStopControl'), 'the doc must not name a control that no longer exists');
   }
+
+  if (hasSend)
+    assert.ok(saysSendUnbuilt, 'the composer still carries a Send control, so docs/vision.md must keep naming it');
+  else
+    assert.ok(!saysSendUnbuilt, 'the composer no longer carries Send, so docs/vision.md must stop naming it');
 });
 
 test('the quiet-surface property and the Inbox property do not contradict', () => {

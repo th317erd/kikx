@@ -189,6 +189,65 @@ test('Shift+Enter inserts a newline instead of sending', () => {
   assert.notEqual(event.defaultPrevented, true, 'Shift+Enter must be left to the textarea');
 });
 
+test('the message surface carries no stop of any kind', () => {
+  // Vision property 6 / condition 2: "The message surface carries no Send and no
+  // STOP, and every stop in the interface lives on a mind."
+  //
+  // This is the half of the property that was true of the DOC and false of the
+  // CODE until the composer's hold-to-stop control was removed. It is pinned here
+  // because a removal that nothing asserts is a removal that silently reverts:
+  // the next person to need "a way to stop" would most naturally put it back
+  // beside the message box, which is exactly where the map forbids it.
+  //
+  // Three surfaces, because any one alone can be satisfied while the others lie:
+  // the rendered composer, the stylesheet that would paint it, and the builder
+  // source that would construct it.
+  let root = buildThread(makeApp(), 'session-1');
+
+  assert.equal(
+    root.querySelector('.kikx-stop-button'),
+    null,
+    'the rendered composer must contain no STOP control',
+  );
+  assert.equal(
+    root.querySelector('aeor-confirm-button'),
+    null,
+    'no hold-to-confirm control of any family may sit on the message surface',
+  );
+
+  let css = readFileSync(COMPOSER_CSS, 'utf8');
+  assert.ok(
+    !css.includes('.kikx-stop-button'),
+    'the composer stylesheet must not carry STOP rules; dead rules are how a retired control comes back',
+  );
+
+  // The builder source, read directly. `buildStopControl` was the ONLY stop
+  // control in the client, so its absence from this file is the load-bearing
+  // fact, not a stylistic one.
+  let builder = readFileSync(
+    fileURLToPath(new URL('../../src/client/components/kikx-shell-builders.mjs', import.meta.url)),
+    'utf8',
+  );
+  assert.ok(
+    !builder.includes('buildStopControl'),
+    'the composer builder must not construct a stop control',
+  );
+  // Strip comments before judging. The builder legitimately DOCUMENTS the
+  // brain's cancel path in prose ("app._cancelAgents(target) -> ..."), and a
+  // detector that cannot tell a comment from a call reports a false failure --
+  // the exact trap recorded on the l8ros verifier, where a prose comment about
+  // "/dev/sd*" was read as a live device path.
+  const builderCode = builder
+    .replace(/\/\*[\s\S]*?\*\//gu, '')
+    .split('\n')
+    .filter((line) => !/^\s*\/\//u.test(line))
+    .join('\n');
+  assert.ok(
+    !builderCode.includes('_cancelAgents'),
+    'the composer must not WIRE a cancel handler; the handler belongs to the brain now',
+  );
+});
+
 test('an IME composition Enter does not send', () => {
   // A user typing Chinese or Japanese hits Enter to commit a candidate. Sending
   // there would submit half-finished text, and on a button-less composer there

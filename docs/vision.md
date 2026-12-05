@@ -181,14 +181,21 @@ mistyped name used to suspend **every** agent, which is the wrong answer to "sto
 that one". A stop aimed at the coordinator now suspends the rest of the session
 with it. Both are pinned by `spec/core/agents/agent-cancellation-spec.mjs`.
 
-STOP is deliberately still beside it, and that is no longer an oversight of
-omission. `buildStopControl` (`src/client/components/kikx-shell-builders.mjs`)
-is now a duplicate rather than the only way to halt an agent — the brain can
-stop a single mind — but the map says STOP belongs on the mind and nowhere near
-the message box, so it has to come out. It has not been removed yet because the
-brain control has not been exercised in a real browser on a deployed instance:
-the hexagon is proven by spec, by its pointer-events scoping and by its
-targeting, and a rendered press is the proof that is still missing.
+STOP is no longer beside it. The composer's hold-to-stop control and its style
+rules are gone, so the message surface carries no stop of any kind — the last thing
+between the surface and the property. What replaced it is the hexagon above,
+proven where it matters: in a real browser, a click on that control issues a
+cancel request naming the one agent whose brain it belongs to
+(`spec/ui/playwright/brain-stop-playwright.mjs`), and the same hover without a
+click issues none. The blast radius is therefore tested as a shape and as a
+request, not merely asserted in source.
+
+What is still missing is the other half of the asymmetry in practice: the
+cascade exists and is pinned (`spec/core/agents/agent-cancellation-spec.mjs`),
+but no browser test drives *stopping the coordinator* through the interface and
+observes the rest of the team halt. Until that runs against a deployed
+instance, treat the cascade as proven by argument and by unit test, not by a
+stopped team.
 
 **7. A working memory that stays small enough to think in.** Evidence beats
 intuition here, and the evidence is blunt: a full context hurts. Studies of

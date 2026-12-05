@@ -109,22 +109,10 @@ function rectProbe(page) {
         return eye.nextElementSibling?.localName || null;
       })(),
       participantsButton: rect('.kikx-participants__button'),
+      // Probed even though it must be absent: reading the node is what makes
+      // `stop === null` a measurement rather than an unasserted hope.
       stop: rect('.kikx-stop-button'),
       stopTag: document.querySelector('.kikx-stop-button')?.localName || null,
-      stopDuration: document.querySelector('.kikx-stop-button')?.getAttribute('duration') || null,
-      stopCaption: (() => {
-        const inner = document.querySelector('.kikx-stop-button .aeor-confirm-btn');
-        if (!inner) return null;
-        const box = inner.getBoundingClientRect();
-        return {
-          text: inner.textContent.trim(),
-          x: box.x,
-          right: box.right,
-          radius: parseFloat(getComputedStyle(inner).borderRadius) || 0,
-          background: getComputedStyle(inner).backgroundColor,
-          border: getComputedStyle(inner).borderTopColor,
-        };
-      })(),
       textareaRight: (() => {
         const node = document.querySelector('textarea[name="message"]');
         return node ? node.getBoundingClientRect().right : null;
@@ -169,28 +157,18 @@ function assertShared(bar) {
     'the eye popup carries Raw then Debug, in the order the owner named them');
   assert.equal(bar.viewBlockIsAfterGate, true, 'the view toggles sit BELOW the Hidden gate');
 
-  // STOP sits UNDER Send in the actions column as a NORMAL rectangular
-  // hold button — <aeor-confirm-button>, label-first, left-to-right fill —
-  // with a 0.5s hold (owner correction, 2026-11-05: "I do not want it round").
-  assert.equal(bar.stopTag, 'aeor-confirm-button', 'STOP is the normal label-first hold button');
-  assert.equal(bar.stopDuration, '500', 'the hold duration is 0.5s');
-  assert.ok(bar.stopCaption && bar.stopCaption.text === 'STOP',
-    `the button must SAY STOP, got ${JSON.stringify(bar.stopCaption)}`);
-  assert.ok(bar.stopCaption.x >= bar.stop.x - 1 && bar.stopCaption.right <= bar.stop.right + 1,
-    'the STOP label sits inside the button');
-  assert.ok(bar.stopCaption.radius <= 8,
-    `the button must be a normal rounded-rectangle, not a circle (radius=${bar.stopCaption.radius})`);
-  // Very dark red body, border untouched (#7f1d1d stays exactly itself).
-  assert.equal(bar.stopCaption.background, 'rgb(74, 15, 15)',
-    `the body must be the very dark red (#4a0f0f), got ${bar.stopCaption.background}`);
-  assert.equal(bar.stopCaption.border, 'rgb(127, 29, 29)',
-    `the border must stay #7f1d1d, got ${bar.stopCaption.border}`);
-  assert.ok(bar.stop.y >= bar.send.bottom - 1,
-    `STOP must sit under Send (send.bottom=${bar.send.bottom}, stop.y=${bar.stop.y})`);
-  assert.ok(bar.stop.x >= bar.textareaRight - 1,
-    'STOP stays in the actions column, clear of the textarea');
-  assert.ok(bar.stop.height >= 20 && bar.stop.height <= 64,
-    `the ring keeps a sane size (height=${bar.stop.height})`);
+  // NO STOP ON THE MESSAGE SURFACE (Vision property 6, condition 2).
+  //
+  // This block used to assert the geometry, colour, hold duration and caption of a
+  // `.kikx-stop-button` that sat under Send. That control is gone: STOP now lives
+  // on each agent's brain (`.kikx-thinking-tip__stop`), where a press targets one
+  // agent instead of the whole team.
+  //
+  // INVERTED, not deleted. "The quiet surface carries no stop" is a property of
+  // the finished system, so it should fail loudly if a composer STOP ever returns.
+  // Deleting the assertions would have made the surface silently regressible.
+  assert.equal(bar.stop, null, 'the composer carries no STOP control');
+  assert.equal(bar.stopTag, null, 'no stop element of any kind remains in the composer');
 
   // Send on a TOUCH surface (Vision property 6 + owner answer (b), 2026-12-04).
   //
@@ -374,33 +352,22 @@ test('Puppeteer status bar + toolbar overflow + floating STOP on mobile and desk
     assert.ok(Math.abs(d.participantsButton.height - d.eyeButton.height) <= 0.5,
       `Participants must be the eye's height (participants=${d.participantsButton.height}, eye=${d.eyeButton.height})`);
 
-    // The 0.5s hold: releasing early must NOT stop anything; holding through
-    // must fire exactly one confirm. Stub the app handler so no real cancel
-    // request leaves the fixture.
-    await desktop.evaluate(() => {
-      document.querySelector('kikx-app')._cancelAgents = () => {
-        window.__stopConfirms = (window.__stopConfirms || 0) + 1;
-      };
-    });
-    const stopBox = d.stop;
-    const stopX = stopBox.x + stopBox.width / 2;
-    const stopY = stopBox.y + stopBox.height / 2;
-
-    await desktop.mouse.move(stopX, stopY);
-    await desktop.mouse.down();
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    await desktop.mouse.up();
-    await new Promise((resolve) => setTimeout(resolve, 150));
-    assert.equal(await desktop.evaluate(() => window.__stopConfirms || 0), 0,
-      'releasing the hold early must not stop the agents');
-
-    await desktop.mouse.move(stopX, stopY);
-    await desktop.mouse.down();
-    await new Promise((resolve) => setTimeout(resolve, 650));
-    await desktop.mouse.up();
-    await new Promise((resolve) => setTimeout(resolve, 150));
-    assert.equal(await desktop.evaluate(() => window.__stopConfirms || 0), 1,
-      'holding through the 0.5s ring must confirm exactly once');
+    // There is no stop control left on this surface to hold, so the hold-to-stop
+    // contract cannot be exercised here. It moved with the control and is covered
+    // where the control now lives: spec/ui/playwright/brain-stop-playwright.mjs
+    // presses the brain hexagon and asserts the resulting cancel request.
+    //
+    // What remains this spec's business is the negative, and it is asserted
+    // per-family rather than by one selector, because a replacement control would
+    // most plausibly arrive as a different component of the same kind.
+    const stoppables = await desktop.evaluate(() => ({
+      composerStops: document.querySelectorAll('.kikx-stop-button').length,
+      confirmButtons: document.querySelectorAll('aeor-confirm-button').length,
+      progressButtons: document.querySelectorAll('aeor-progress-button').length,
+    }));
+    assert.equal(stoppables.composerStops, 0, 'no composer STOP exists to hold');
+    assert.equal(stoppables.confirmButtons, 0, 'no hold-to-confirm control remains on the surface');
+    assert.equal(stoppables.progressButtons, 0, 'the round radial ring is not present either');
     await desktop.close();
   } finally {
     await browser.close();

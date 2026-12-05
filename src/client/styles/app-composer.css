@@ -146,57 +146,6 @@
   color: #c9d4ff;
 }
 
-/* STOP under Send as a NORMAL hold button (owner correction, 2026-11-05):
-   the label-first <aeor-confirm-button> — rectangular, says STOP, its bar
-   fills left-to-right over a 0.5s hold before the agents are cancelled. The
-   round radial ring (<aeor-progress-button>) was explicitly not wanted. The
-   solid-red pill identity comes from the component's --lpb-* theme vars, and
-   the inner button matches the Send button's 88px minimum underneath it. */
-.kikx-stop-button {
-  --lpb-bg: #4a0f0f;
-  --lpb-border: #7f1d1d;
-  --lpb-text: #ffffff;
-  --lpb-fill: #ef4444;
-  --lpb-radius: 6px;
-  align-self: flex-end;
-}
-
-.kikx-stop-button .aeor-confirm-btn {
-  min-width: 88px;
-  justify-content: center;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-}
-
-/* Vendor-less fallback (Node spec harnesses load no /vendor components): the
-   old single-click pill, same class, same action — same dance as the session
-   card's delete control. */
-.kikx-stop-button:not(aeor-confirm-button) {
-  min-width: 88px;
-  min-height: 34px;
-  padding: 0 14px;
-  border: 2px solid #7f1d1d;
-  border-radius: 6px;
-  background: #4a0f0f;
-  color: #fff;
-  font: inherit;
-  font-size: calc(13px * 1.25);
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  cursor: pointer;
-}
-
-.kikx-stop-button:not(aeor-confirm-button):hover,
-.kikx-stop-button:not(aeor-confirm-button):focus-visible {
-  border-color: #ff6b6b;
-  background: #dc2626;
-  outline: none;
-}
-
-.kikx-stop-button:not(aeor-confirm-button):active {
-  background: #991b1b;
-}
-
 .kikx-thread__empty {
   display: grid;
   place-items: center;

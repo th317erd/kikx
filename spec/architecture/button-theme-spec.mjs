@@ -88,9 +88,16 @@ test('the Email tab consumed the shared recipe (no private color-mix left)', asy
 });
 
 test('semantic exceptions survive the global rule (class rules outrank it)', async () => {
-  const composer = await read('app-composer.css');
-  assert.match(composer, /\.kikx-stop-button[^{]*\{[^}]*#4a0f0f/u,
-    'STOP keeps its dark-red semantic fill');
+  // The composer STOP that used to live here was removed when Vision property 6
+  // moved STOP onto each agent's brain (docs/vision.md, condition 2). The
+  // semantic-exception RULE still matters, so the pin moved to the surface that
+  // now carries it rather than being deleted with the control:
+  // `.kikx-thinking-tip__stop` keeps a red fill that is NOT the shared recipe.
+  const agents = await read('app-agents-teams.css');
+  assert.match(agents, /\.kikx-thinking-tip__stop\s*\{[^}]*#d23b3b/u,
+    'the brain STOP keeps its loud red semantic fill');
+  assert.equal(/\bvar\(--kikx-btn-bg\)/.test(agents.match(/\.kikx-thinking-tip__stop\s*\{[^}]*\}/u)?.[0] || ''),
+    false, 'the brain STOP is deliberately NOT the neutral recipe button');
   const views = await read('app-views.css');
   assert.match(views, /\.kikx-theme-picker__swatch--red\s*\{[^}]*#d43f3f/u,
     'palette swatches keep their chips (they are the palette, not actions)');
