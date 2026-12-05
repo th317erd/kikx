@@ -126,6 +126,20 @@ export function applyFilterDelta(bag, patch) {
   return next;
 }
 
+// Spec 22 (§13): a navigation JUMP clears `type` → the destination's default
+// set and clears `q` (§9), and writes NOTHING else — every other unlisted key
+// (widen gates, scope, surface flags) comes through byte-identical. The
+// destination may supply its own default set (an Inbox-surface jump lands on
+// the Inbox defaults, not the neutral ones).
+export function jumpFilterDelta(bag, destinationDefaults = defaultFilterBag()) {
+  const next = normalizeFilterBag(bag);
+  const destination = normalizeFilterBag(destinationDefaults);
+  for (const key of TYPE_FACET_KEYS)
+    next[key] = destination[key];
+  next[QUERY_KEY] = '';
+  return next;
+}
+
 // Ctrl-solo (owner ruling): turn EVERY facet off first (the off direction
 // never cascades), then toggle the target on — its on-cascade fires during
 // that toggle, so solo(inbox) naturally lands on {inbox, question}.
