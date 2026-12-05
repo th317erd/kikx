@@ -57,6 +57,9 @@ function makeApp(overrides = {}) {
     renderReasons: [],
     _syncURLFromStack() { this.syncCalls++; },
     _requestRender(reason) { this.renderReasons.push(reason); },
+    // The Inbox preset's glue reaches reloadVisibleWindow, which bottoms out
+    // at a full _render when no session is loaded — the real app has it.
+    _render(reason) { this.renderReasons.push(reason || 'preset-reload'); },
     ...overrides,
   };
 }

@@ -127,6 +127,12 @@ function buildSettingsContainer(app) {
 //
 // Drawer parity (mobile): the host carries the sidebar's drawer id and the
 // delegated close, so a tap anywhere in the rail still shuts the menu.
+// Rail-tab preset wiring (filter-system pivot): the live Inbox row is the
+// view-container tab below — its onSelect applies the exact Inbox preset
+// before navigating. Imported here (legal top-level, adjacent to its only
+// use) rather than the file head to keep the anchor unambiguous.
+import { applyInboxPresetToApp } from './kikx-navigation.mjs';
+
 export function buildProjectsContainer(app, { entry = null, viewName = null } = {}) {
   const state = app?._state || {};
   const scopeFilter = sidebarScopePredicateFor(getScopeSessionID(state), getSessions(state));
@@ -151,6 +157,10 @@ export function buildProjectsContainer(app, { entry = null, viewName = null } = 
       badge: inboxUnread > 0 ? inboxUnread : null,
       ariaLabel: inboxUnread > 0 ? `Inbox, ${inboxUnread} unread questions` : null,
       onSelect: () => {
+        // Owner pivot: the rail Inbox SETS the exact preset first — the
+        // retained feed then shows exactly what the preset selected
+        // (glue: applyInboxPresetToApp in kikx-navigation).
+        applyInboxPresetToApp(app);
         navigateInbox(state);
         app._requestRender?.('rail-tab');
       },

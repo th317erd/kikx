@@ -110,7 +110,9 @@ export function toggleShowDeleted(app) {
 // or the refetch is skipped as a no-op).
 export function applyInboxPresetToApp(app, deps = {}) {
   const before = {
-    ...normalizeFrameFilters(app._state.frameFilters),
+    // RAW, not normalized: Undo must be byte-identical to what the user had
+    // (normalization adds default keys the pre-state never carried).
+    ...app._state.frameFilters,
     q: app._state.sessionSearch || '',
     filterSurface: app._state.filterSurface || null,
   };
