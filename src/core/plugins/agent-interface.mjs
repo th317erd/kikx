@@ -490,6 +490,18 @@ export class AgentInterface extends PluginInterface {
   // `models[0]` here did not fall back -- it answered the compaction trigger with a
   // different model's window and left no trace. A MISSING id (no model chosen yet)
   // still resolves to the provider's declared default, which is what that means.
+  //
+  // The trade, measured rather than assumed: reporting unknown is not free. A
+  // provider whose manifest declares a window on EVERY model (claude: 200000,
+  // google: 1048576) used to answer a typo'd id with its first model's window. It
+  // now reports unknown, and the compaction chain (resolveEffectiveContextWindow)
+  // falls through to the catalog and then to 32768. On a 32k window the 30% trigger
+  // is 9830 tokens, while measured overhead alone is ~4205 and overhead plus the 60
+  // built-in tool schemas is ~15473 -- permanently true, and a pass cannot reduce
+  // it (47.2% of the hard limit). So a bad model id trades a silent wrong window
+  // for an honest unknown that lands near the floor. This removes the lie; it does
+  // not remove the band, which is the open tool-budget decision. Providers with no
+  // window in their manifest (codex) are unaffected either way.
   contextWindowFor(modelID) {
     let models = this.constructor.getModels();
     if (!Array.isArray(models) || models.length === 0)
