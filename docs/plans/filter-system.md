@@ -315,6 +315,53 @@ gate rendering (lazy-load honesty).
   rows). New work adds keys (`s`, `f_inbox`, universe types), never a second
   paging path.
 
+### 10.1 S2-entry spike — measured decision (2026-12-05)
+
+Wire table for the global doorway `GET /api/v1/frames`:
+
+| param | meaning | default |
+| --- | --- | --- |
+| `s` | scope: one session UUID, clamped to the viewer's visible set | **absent = the whole visible set** |
+| `type` | inclusion CSV of concrete frame types (category rows expanded client-side via `frameTypesForFilters`) | **absent = ALL types** (owner rule) |
+| `status` | inclusion CSV of statuses (`open`, …) | absent = no status constraint; the Inbox default sends `status=open`; the read widen-row **drops the param** (open ∪ read = everything of the selected types) |
+| `q` | search text, existing semantics | absent = none |
+| `before` / `after` | keyset cursor on `updated_at` (µs) — NOTE: the session route's `before`/`after` ride frame *filename order*; same names, route-scoped value space (documented, not unified) | absent = newest page |
+| `start` | anchor = frame ID → resolved to its `updated_at` → forward walk (§11 rules 2 and 5 relative loads) | absent = none |
+| `limit` | page size | 100 (session-route caps apply) |
+
+- Counts twin: `/api/v1/frames/counts` (same params; path-only
+  classification; `null`-unknown stays legal). The session doorway keeps its
+  `f_*` encoding; **one query core** normalizes both encodings to a set of
+  admitted types + constraints.
+- **Ownership:** the viewer's visible set comes from the canonical
+  `resolveVisibleSessionIDs` — the **downward** walk `{V} ∪ descendants`,
+  the same shared helper the questions inbox uses (`session-ownership.mjs`
+  warns explicitly against swapping directions). `s` is clamped to that set;
+  absent `s` = the set. Applied before anything else (§10 rule).
+- **Measured plan** (dev, PostgreSQL 18.6, `en_US.UTF-8`; 315,448 docs,
+  237,225 session-space, 50,142 frames, **71** Question frames):
+  - baseline newest-100 (`LIKE '/kikx/sessions/%/interactions/%/frames/%'`
+    + `ORDER BY updated_at DESC LIMIT 100`): **39 ms** — parallel seq scan +
+    top-100 sort.
+  - trial `documents (updated_at DESC)` index (created inside a rolled-back
+    tx; `pg_indexes` verified unchanged after): **0.4 ms actual** — ~100×,
+    and O(100) instead of O(table); keyset `before`/`after` rides the same
+    index for every page. **DECISION: S2 ships this index via migration.**
+  - **Collation footnote (measured):** byte-range prefix bounds are UNSAFE
+    under `en_US.UTF-8` — `path >= '/kikx/sessions/' AND < '/kikx/sessions0'`
+    returned **0** rows while `COLLATE "C"` returned 237,225. The core uses
+    LIKE-prefix (+ filename type rejection, before hydration); never raw
+    byte-ranges without `COLLATE "C"`.
+  - **Do NOT ride the questions index for the feed:** questions live as
+    per-session `questions.json` files (N file reads, no frame-recency
+    order); Question frames already sit in frame space (71 rows, pruned at
+    the path level) so **one frame-walk serves the whole Inbox universe**.
+    The questions store stays the authority for dedupe/wake/counts/answer
+    state. Re-measure against these baselines if frames-space grows ~10×.
+  - `status=open` hydration cost is trivial: `type=` prunes at the path
+    level first (71 candidate bodies today), so status filtering never
+    scans the table.
+
 ## 11. Scrollview integration — existing pagination, extended by filters
 
 Owner constraint: this **must** ride the existing pagination systems —
@@ -456,7 +503,9 @@ Entry spikes (owner-approved) gate their slices; S1 starts immediately:
   a **measured** query plan against the live documents store — including
   whether the Inbox should ride the existing questions index (+ a small
   update index) instead of a cross-session scan. Exit = numbers + decision,
-  written into §10.
+  written into §10. **DONE 2026-12-05 — results in §10.1** (index migration
+  decided; questions-index verdict: no; ownership walk chosen; wire table
+  pinned).
 - **S4-entry SPIKE:** framework capability for §11 rule 4 — can the adapter
   preserve row-node identity across a `setSource` reset, or does the
   scrollview's page/segment machinery remount? Exit = verdict + (if needed)
@@ -581,3 +630,14 @@ Carried from the feature discussion; blocking only at S8:
   "rendering never", badge unread derives from `acknowledged_at` Inbox-wide;
   and **S1 GO** with the 5-minute wake timer re-armed to drive the feature to
   completion.
+- **2026-12-05 (S2-entry spike DONE — measured)** — results in §10.1: wire
+  table pinned (`s`/`type`/`status`/`q`/`before`/`after`/`start`/`limit`,
+  absent-`type` = all, read-widen drops `status`); ownership = canonical
+  downward `resolveVisibleSessionIDs` before scope; measured: baseline
+  newest-100 = 39 ms, with trial `(updated_at DESC)` index = **0.4 ms**
+  (rolled back, schema untouched) → S2 ships the index via migration;
+  collation artifact proven (byte-range = 0 rows vs 237,225 under C) →
+  LIKE-prefix only; questions-index verdict = **no** (frame-walk serves the
+  universe; questions store stays dedupe/wake/counts authority). Ops note:
+  the `:3002` instance had ballooned to 47 GB (MEM 97%) — restarted, 1.07 GB,
+  memory back to 32% used; balloon needs a root-cause look.
