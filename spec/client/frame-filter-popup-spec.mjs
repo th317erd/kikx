@@ -83,13 +83,15 @@ test('the panel starts closed, every category is checked, and the Hidden gate is
   let popup = mount(makeApp());
   let panel = popup.querySelector('.kikx-frame-filter__panel');
   assert.equal(panel.hidden, true);
-  // Every checkbox in the panel: one per category, the pinned master, the Hidden
-  // gate, and the two view toggles (Raw/Debug). The view rows keep the checkbox
-  // idiom for keyboard and AT parity, but they are not filters -- see the
-  // view-toggle tests at the foot of this file.
+  // Every checkbox in the panel: one per rendered row, the pinned master,
+  // and the two view toggles (Raw/Debug). The popup renders the session
+  // surface TODAY = categories + its one gate (Hidden); the two newer gate
+  // rows (Hidden/Read, Include sub-sessions) exist at the taxonomy level
+  // for wire/signature until per-surface rendering lands (S3b), so the
+  // expected count is the RENDERED set, not FILTER_ROWS.
   assert.equal(popup.querySelectorAll('.kikx-frame-filter__checkbox').length,
-    FILTER_ROWS.length + 1 + VIEW_ROW_KEYS.length,
-    'one row per filter, the pinned master, the Hidden gate and the two view toggles');
+    CATEGORY_ROWS.length + 2 + VIEW_ROW_KEYS.length,
+    'rendered categories + the Hidden gate + the pinned master + the two view toggles');
 
   for (let row of popup.querySelectorAll('.kikx-frame-filter__list .kikx-frame-filter__row'))
     assert.equal(row.querySelector('.kikx-frame-filter__checkbox').checked, true, 'every category starts on');

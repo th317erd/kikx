@@ -17,6 +17,7 @@ import {
   CATEGORY_KEYS,
   DELETED_ROW,
   FILTER_KEYS,
+  GATE_KEYS,
   allFilters,
   applyFrameFilters,
   classifyFrame,
@@ -314,9 +315,16 @@ test('filterCounts includes hidden frames in the Hidden gate and its categories'
     assert.equal(typeof counts[key], 'number');
 });
 
-test('DELETED_ROW is the only non-category row', () => {
-  assert.deepEqual(FILTER_KEYS, [ ...CATEGORY_KEYS, DELETED_ROW.key ]);
-  assert.equal(CATEGORY_KEYS.includes(DELETED_ROW.key), false);
+test('gate rows are widen instances appended after the categories', () => {
+  // Three gates exist at the taxonomy level (filter-system §3/§4): Hidden
+  // (deleted), Hidden/Read, Include sub-sessions — none is a category, all
+  // ride after them; DELETED_ROW (find-first) still resolves to `deleted`,
+  // which is what the popup renders until per-surface wiring lands (S3b).
+  assert.deepEqual(FILTER_KEYS, [ ...CATEGORY_KEYS, 'deleted', 'read', 'subsessions' ]);
+  assert.deepEqual(GATE_KEYS, [ 'deleted', 'read', 'subsessions' ]);
+  for (const key of GATE_KEYS)
+    assert.equal(CATEGORY_KEYS.includes(key), false, `${key} is not a category`);
+  assert.equal(DELETED_ROW.key, 'deleted');
 });
 
 test('the signature changes only when a filter or the query actually flips', () => {

@@ -9,6 +9,7 @@
 
 import { writeJSON } from '../http-helpers.mjs';
 import { resolveVisibleSessionIDs } from '../../core/questions/question-dedupe.mjs';
+import { resolveScopeSessionIDs } from '../../core/ownership/session-ownership.mjs';
 import { countFrameFeed, parseFeedParams, selectFrameFeedPage } from '../../shared/frame-feed-core.mjs';
 
 const FRAMES_PATH = '/api/v1/frames';
@@ -29,13 +30,23 @@ export async function handleFrameFeedRoutes({ request, response, url, context })
   // missing credential never widens visibility.
   const rootSessionID = url.searchParams.get('rootSessionID')?.trim() || '';
   let allowedSessionIDs = new Set();
+  const options = { ...parseFeedParams(url.searchParams) };
   if (rootSessionID !== '') {
     const questionsStore = context.require('questionsStore');
     const tree = await questionsStore.listSessionTree();
     allowedSessionIDs = new Set(resolveVisibleSessionIDs(rootSessionID, tree?.sessions || []));
-  }
 
-  const options = { ...parseFeedParams(url.searchParams), allowedSessionIDs };
+    // Include sub-sessions (seed 24): expand scope to its descendant
+    // serve-set — descendants(scope) ∩ viewer-allowed — then normalize
+    // scope to `all` so the exact set is the single source of admission.
+    // Kind-independence (seed 25): the expansion never touches type/read.
+    if (options.filters?.subsessions === true && options.scope !== 'all') {
+      const descendants = resolveScopeSessionIDs(options.scope, tree?.sessions || []);
+      allowedSessionIDs = new Set([ ...descendants ].filter((id) => allowedSessionIDs.has(id)));
+      options.scope = 'all';
+    }
+  }
+  options.allowedSessionIDs = allowedSessionIDs;
 
   if (isCounts) {
     const counts = await context.require('frameFeedCounts')(options);

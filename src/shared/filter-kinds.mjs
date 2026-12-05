@@ -33,9 +33,11 @@ export const TYPE_FACET_KEYS = Object.freeze([
   ...FRAME_FILTER_CATEGORY_KEYS,
   ...EXTRA_FACET_KEYS,
 ]);
+// `read`/`subsessions` now live in FRAME_FILTER_ROWS themselves (joined at
+// S3's wire work, the bridge the EXTRA note promised) — dedupe so GATE_KEYS
+// growing cannot double a key in this list.
 export const WIDEN_KEYS = Object.freeze([
-  ...FRAME_FILTER_GATE_KEYS,
-  ...EXTRA_WIDEN_KEYS,
+  ...new Set([ ...FRAME_FILTER_GATE_KEYS, ...EXTRA_WIDEN_KEYS ]),
 ]);
 
 export const SCOPE_KEY = 'scope';

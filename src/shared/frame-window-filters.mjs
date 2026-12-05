@@ -36,6 +36,12 @@ export const FRAME_FILTER_ROWS = Object.freeze([
   Object.freeze({ key: 'commands', label: 'Commands', kind: 'category' }),
   Object.freeze({ key: 'compaction', label: 'Compaction', kind: 'category' }),
   Object.freeze({ key: 'deleted', label: 'Hidden', kind: 'gate' }),
+  // Widen instances of the `hidden`-style kind (filter-system §3/§4): each
+  // gates including a state the default view excludes; per-surface rows pick
+  // which ones a surface offers (frame-surfaces.mjs). Labels: "/Read" is
+  // user-benefit copy — the system property is `read` = acknowledged_at.
+  Object.freeze({ key: 'read', label: 'Hidden/Read', kind: 'gate' }),
+  Object.freeze({ key: 'subsessions', label: 'Include sub-sessions', kind: 'gate' }),
 ]);
 
 export const FRAME_FILTER_CATEGORY_KEYS = Object.freeze(

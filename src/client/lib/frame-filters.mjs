@@ -188,12 +188,17 @@ export function filterButtonSummary(filters) {
 // that differs from its default, plus `q` for the search. Sending only deltas
 // keeps the URL short and keeps "no params" meaning "the default view", which
 // is also the server's fast path.
-export function frameFilterSearchParams(filters, query = '') {
+export function frameFilterSearchParams(filters, query = '', surface = null) {
   let normal = normalizeFrameFilters(filters);
   let defaults = defaultFrameFilters();
   let params = new URLSearchParams();
+  let applicable = surface && typeof surface === 'object'
+    ? new Set([ ...(surface.rows || []), ...(surface.widen || []) ])
+    : null;
 
   for (let key of FILTER_KEYS) {
+    if (applicable && !applicable.has(key))
+      continue;                       // §5.5: off-surface keys never ride the wire
     if (normal[key] !== defaults[key])
       params.set(`f_${key}`, normal[key] === true ? '1' : '0');
   }
@@ -211,10 +216,14 @@ export function frameFilterSearchParams(filters, query = '') {
 // Stable identity for the filter set plus query, used to decide whether a
 // reload is actually needed. Changing a checkbox must refetch; re-rendering the
 // same state must not.
-export function frameFiltersSignature(filters, query = '') {
+export function frameFiltersSignature(filters, query = '', surface = null) {
   let normal = normalizeFrameFilters(filters);
-  let defaults = defaultFrameFilters();
-  let parts = FILTER_KEYS.map((key) => `${key}:${normal[key] === true ? 1 : 0}`);
+  let applicable = surface && typeof surface === 'object'
+    ? new Set([ ...(surface.rows || []), ...(surface.widen || []) ])
+    : null;
+  let parts = FILTER_KEYS
+    .filter((key) => !applicable || applicable.has(key))
+    .map((key) => `${key}:${normal[key] === true ? 1 : 0}`);
   parts.push(`s:${normal.scope}`);
   parts.push(`q:${normalizeFrameQuery(query)}`);
   return parts.join(',');

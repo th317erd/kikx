@@ -68,6 +68,28 @@ test('GET /api/v1/frames parses the wire table and clamps scope through ownershi
   assert.equal(callEntry.options.limit, 50);
 });
 
+test('24. f_subsessions expands scope to the descendant serve-set (route-level)', async () => {
+  const context = routeContext();
+  const response = await call(context, '/api/v1/frames?rootSessionID=root-1&s=root-1&f_subsessions=1');
+  assert.equal(response.statusCode, 200);
+  const callEntry = context.__calls.find((entry) => entry.kind === 'page');
+  assert.deepEqual(callEntry.options.allowedSessionIDs,
+    new Set([ 'root-1', 'child-2' ]),
+    'serve set = descendants(scope) ∩ viewer-allowed (canonical downward walk)');
+  assert.equal(callEntry.options.scope, 'all',
+    'scope normalizes to all once the exact serve-set carries the restriction');
+});
+
+test('25. sub-sessions composes without touching type/read state', async () => {
+  const context = routeContext();
+  await call(context, '/api/v1/frames?rootSessionID=root-1&s=child-2&f_subsessions=1&type=Question&f_read=1');
+  const callEntry = context.__calls.find((entry) => entry.kind === 'page');
+  assert.deepEqual(callEntry.options.types, [ 'Question' ], 'type untouched by the expansion');
+  assert.equal(callEntry.options.filters.read, true, 'read untouched by the expansion');
+  assert.deepEqual(callEntry.options.allowedSessionIDs,
+    new Set([ 'child-2' ]), 'descendants of a leaf = itself');
+});
+
 test('a scope outside the visible set serves nothing (200, empty) — never leaks existence', async () => {
   const context = routeContext({ frames: [], hasMore: false });
   const response = await call(context, '/api/v1/frames?rootSessionID=root-1&s=other-9');
@@ -76,7 +98,7 @@ test('a scope outside the visible set serves nothing (200, empty) — never leak
   assert.deepEqual(payload.data.frames, []);
 });
 
-test('GET /api/v1/frames/counts mirrors the same params', async () => {
+test('GET /api/v1/frames counts mirrors the same params', async () => {
   const context = routeContext(undefined, { Question: 2, AgentMessage: 3 });
   const response = await call(context, '/api/v1/frames/counts?rootSessionID=root-1&type=Question');
   assert.equal(response.statusCode, 200);
