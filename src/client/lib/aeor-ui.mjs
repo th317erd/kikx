@@ -37,6 +37,10 @@ const OPTIONAL_COMPONENT_URLS = [
   '/vendor/aeor-web-components/components/aeor-tab-view.js',
   // The shared button box (owner ruling, 2026-11-07): uniform toolbar buttons.
   '/vendor/aeor-web-components/components/aeor-button.js',
+  // Toast helper (filter-system §9): showToast is a function export, not an
+  // element — loading it here warms the module so the first preset-undo or
+  // search-restore toast in filter-presets.mjs never pays the import.
+  '/vendor/aeor-web-components/components/aeor-toast.js',
 ];
 
 const optionalComponentFailures = await loadOptionalModules(OPTIONAL_COMPONENT_URLS, {
