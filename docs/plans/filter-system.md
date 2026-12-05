@@ -47,20 +47,34 @@ the one bag. Because a surface's *universe* (which frame types it can ever
 show) is a property of the surface — not of the category checkboxes — presets
 never need to stomp unrelated keys.
 
-## 3. Five segregated parts
+## 3. Five kinds (+ two things outside)
 
-| Part | What it answers | Lives in the bag? | Written by |
+Owner model (2026-12-05): the Inbox's *3-in-1* (show Important, show
+Question, hide all other types) is ONE plural **type** filter; Hidden/Read is
+its own filter; kinds work **independently** of each other.
+
+| Kind | What it answers | Values | Written by |
 | --- | --- | --- | --- |
-| **Universe** (source) | What the feed can serve: `scope` + per-surface type set | `scope` yes; type set = surface descriptor | Navigation presets (`scope`), surfaces (types) |
-| **Facets** (categories) | Narrowing *within* the universe (checkboxes) | yes | User gestures (full-set) / systems (delta) |
-| **Gates** | Widen-only reveals (`Hidden`) | yes | User gestures only; presets never touch |
-| **Query** | `q`, one global text key, valid in any universe | yes | Search UI; presets clear it **only with the toast contract (§9)** |
-| **Presentation toggles** | `Raw`, `Debug` render modes | **no** — never transport | Own controls, popup-only |
+| **`type`** (plural inclusion) | WHICH messages are served — absent types are not served ("hide all others" is implicit) | a set of concrete types; **absent param = default = ALL types** (current behavior); per-surface default set on the descriptor | rows toggle category groups of the set; **a jump CLEARS `type` → destination default** (owner) |
+| **`read`** (Inbox widen) | Include acknowledged items in the Inbox feed — independent of `type` | **`acknowledged_at` timestamp** (null = not acknowledged); derived `read ⇔ acknowledged_at` is set; set **only by Acknowledge or Respond** (rendering never) — answers *that* AND *when* (owner) | user only; presets never touch |
+| **`hidden`** (widen) | Include `hidden:true` (soft-deleted) items — session/grid instance `deleted`, label "Hidden" | boolean | user only; presets never touch |
+| **`scope`** | Which session: `all` or a UUID | value | navigation transitions only |
+| **`query`** | `q`, one global text key | text | Search UI; jumps clear it **with the toast contract (§9)** |
 
-Deliberately **outside** the bag: **badges**. A badge counts world state
-(unread questions, later pending Inbox messages); filters describe view state.
-Keeping the two apart is what lets the Inbox badge exist without entangling
-with filter keys.
+**`read` ≠ `hidden` (owner reversal):** these messages are a valid, critical
+part of the session and **must ALWAYS SHOW there** — so read-ness deliberately
+do **not** ride the `hidden` property (that stays soft-delete-only). `read`
+governs Inbox-feed inclusion only; questions' existing unread tracking is
+the precedent.
+
+Outside the bag (unchanged): **presentation toggles** (`Raw`/`Debug` —
+never transport) and **badges** — a badge counts world state (unread
+questions, later pending Inbox messages); filters describe view state, so
+the Inbox badge never entangles with filter keys.
+
+The popup's **facet rows** (Question, Inbox, Tools, …) are category-level UI
+over the `type` set (a row toggles its group of concrete types); the surface
+**universe** (§6) is presentation + defaults, not a server concept.
 
 ## 4. Key table (final, Option A)
 
@@ -77,8 +91,8 @@ Owner chose **Option A**: `Inbox` is a sibling facet beside `Question`
 | `tools` | facet | Tools | on | `f_tools` | existing |
 | `commands` | facet | Commands | on | `f_commands` | existing |
 | `compaction` | facet | Compaction | on | `f_compaction` | existing |
-| `deleted` | gate | Hidden | off | `f_deleted` | existing (widen-only) |
-| **`read`** | **gate** | **Hidden/Read** | **off** | **`f_read`** | **NEW** (owner) — Inbox surface only: widens the open-only universe to reveal Acknowledged/Finished/Read items |
+| `deleted` | hidden (instance) | Hidden | off | `f_deleted` | existing (widen-only; soft-delete — `hidden:true`) |
+| **`read`** | **read (inbox)** | **Hidden/Read** | **off** | **`f_read`** | **NEW** — its OWN property/filter (owner reversal): backed by **`acknowledged_at`** (a date — answers *that* it was acknowledged and *when*), set **only by Acknowledge/Respond** (both actions qualify); messages **ALWAYS SHOW in the session** — acknowledgment gates Inbox-feed inclusion only; deliberately NOT the `hidden` property. ("/Read" suffix = historical user-benefit copy.) |
 | **`scope`** | **scope** | Session scope | `all` | **`s=<uuid>`** (confirmed §15) | **NEW** — value key; master/solo/gates never touch it; part of the refetch signature |
 | **`q`** | **query** | Search | `''` | `q` | existing state (`sessionSearch`), promoted to a first-class kind |
 
@@ -137,8 +151,10 @@ circumstance"* — recommendation adopted for now:
 - **Wire + signature carry only the surface-applicable keys** — a key the
   current surface does not offer is neither sent nor signed, so it cannot
   perturb refetch or leak into requests.
-- **The bag retains off-surface values** (minimal-touch: a surface sees its
-  keys as they were last left).
+- **The bag retains off-surface values** (minimal-touch) — with one owner
+  exception: **`type` is cleared on every jump** and falls back to the
+  destination's default type set (`scope` is of course set by the jump).
+  `read`/`deleted` instances and unrelated keys are retained.
 - **Clearing is contextual:** individual Transitions (§7.5) declare which
   foreign/legacy keys they clear, specific to the circumstance — no blanket
   auto-clear rule.
@@ -152,28 +168,36 @@ on screen … the popup keeps only the one control that still applies"*).
 ```js
 {
   id: 'inbox',
-  universeTypes: ['Question', 'InboxUpdate'],  // source constraint — the real narrowing
-  universeStatus: 'open',                       // open-only; widened by the read gate
-  rows: [ 'question', 'inbox' ],               // facets offered on this surface
-  gates: [ 'read' ],                           // Hidden/Read reveals acknowledged/finished/read
-  source: 'global',                            // route family (§10)
+  defaultTypes: [ 'Question', 'end-turn', 'progress' ],  // what a jump clears `type` back to
+  universeStatus: 'open',                                // status open; unread-by-default feed
+  rows: [ 'question', 'inbox' ],                        // category rows over the type set
+  widen: [ 'read' ],                                    // kind `read` — includes read:true items
+  source: 'global',                                     // route family (§10)
 }
 ```
+
+(The universe is **client-side presentation + defaults**; the wire is
+self-describing: an explicit `type` set in, frames out — and an **absent
+`type` param defaults to ALL types**, i.e. current behavior.)
 
 **Status vocabulary seam (slice-inversion fix):** `open` is defined per
 type — Questions use the questions store's existing open semantics (not
 answered, not settled/expired); Inbox updates use the acknowledged/cleared
 state machine from S8 (whose "Respond also clears?" decision is parked in
-§16). Until S8 lands, `universeTypes` serves questions only (the update type
+§16). Until S8 lands, `defaultTypes` serves questions only (the update type
 simply doesn't exist yet) — the status seam ships in S2, the update vocabulary
-fills in at S8. **Soft-deleted sessions:** excluded from the Inbox universe
+fills in at S8. **Acknowledgment is its own property (owner):** `acknowledged_at`
+(timestamp — one field says *that* it was acknowledged and *when*; boolean
+`read` derives from it being set) — set only by **Acknowledge or Respond** —
+never by rendering — and never stored as `hidden`: these messages always
+show in the session; acknowledgment only governs Inbox-feed inclusion. **Soft-deleted sessions:** excluded from the Inbox universe
 by default (hidden sessions stay hidden); revisit only inside the S2
 wire-shape decision.
 
 | Surface | Universe | Facet rows | Gate | Notes |
 | --- | --- | --- | --- | --- |
 | Session | one session's frames (`scope=<uuid>`) | all 8 | Hidden | scope fixed by navigation; no scope chip needed |
-| Inbox | all sessions, types `{Question, InboxUpdate}`, **status open** | `question`, `inbox` | **Hidden/Read** (`read`) | open-only by default; gate widens to Acknowledged/Finished/Read; unchecking both rows = "No frames" + existing escape rules |
+| Inbox | all sessions, default types `{Question, end-turn, progress}`, **status open** | `question`, `inbox` | **Hidden/Read** (`read` kind) | default feed = open ∧ unread; the widen row adds `read:true` items; session transcript unaffected (always shows both); unchecking both rows = "No frames" + existing escape rules |
 | Projects grid | sessions, not frames | none | Hidden | the existing behavior, now stated as a descriptor |
 | Plugin views | declared by the plugin | declared | declared | same mechanism, no core edit |
 
@@ -195,14 +219,16 @@ bottom (most recent).
 
 | Trigger | Delta (only these keys) | Side effects |
 | --- | --- | --- |
-| Open session `S` | `{ scope: S }` (+ `q: ''` if q non-empty) | toast per §9; pin bottom |
-| Open **Inbox** | `{ scope: 'all', question: true, inbox: true, q: '' }` (+toast if q was set) | pin bottom; universe supplies the type narrowing |
-| Open Projects grid | `{ scope: 'all', q: '' }` (+toast if q was set) | grid behavior otherwise untouched |
+| Open session `S` | `{ scope: S, type: cleared → default (all) }` (+`q: ''` if q non-empty) | toast per §9; pin bottom |
+| Open **Inbox** | `{ scope: 'all', type: cleared → [Question, end-turn, progress], q: '' }` (+toast if q was set) | pin bottom; default set includes Question (§5.2 cascade still guards later row toggles) |
+| Open Projects grid | `{ scope: 'all', type: cleared → default, q: '' }` (+toast if q was set) | grid behavior otherwise untouched |
 | Settings | *touches nothing* (P7 holds: the shell must not branch on view name) | — |
 
-The Inbox preset sets both facet keys explicitly; the §5.2 cascade is
-idempotent with it. Minimality spec: after any preset, every key not listed
-(and not reachable by a declared on-cascade) is byte-identical.
+A jump lists `type` explicitly **as a clear-to-default** (owner: type is
+cleared when we jump, falling back to the destination's defaults); the §5.2
+cascade still guards later row toggles independently. Minimality spec: after
+any preset, every key not listed (and not reachable by a declared
+on-cascade) is byte-identical.
 
 ### 7.5 Transitions (the owner's model)
 
@@ -262,7 +288,8 @@ gate rendering (lazy-load honesty).
   serves `scope=all` for the Inbox and the grid, taking `scope`, the
   surface's universe types, facet deltas, `q`, and a window cursor. Both
   doorways call the same core. **The exact param-name table
-  (scope/status/types/cursor, with examples) is the S2-entry spike's
+  (scope/type/status/cursor, with examples; absent `type` = all types per
+  owner default) is the S2-entry spike's
   deliverable (§14)** — invented once, there, not guessed twice here.
 - **Counts** mirror scope+universe (`null` = unknown remains legal; the popup
   already handles it).
@@ -355,7 +382,8 @@ system beside it.
 ## 13. Red-first spec seeds
 
 1. Delta minimality — preset changes only listed keys + declared cascade
-   closure; others byte-identical.
+   closure; others byte-identical (**deep-compare** — a shallow check passes
+   shared-reference mutation).
 2. Cascade on — `inbox` off→on ⇒ `question` on.
 3. Cascade off — `inbox` on→off ⇒ `question` byte-identical.
 4. Scan state — `inbox=on/question=off` reachable via Q toggle; served as
@@ -374,7 +402,9 @@ system beside it.
 10. Toast round-trip — clear→toast→Restore re-applies exact term; no toast
     when q already empty.
 11. Single question element guard (component rule §12).
-12. Origin routing — Inbox reply/quote/ack acts on the frame's origin session.
+12. Origin routing — Inbox reply/quote/ack acts on the frame's origin session
+    (real seam: the composer quote-queue targets the *current* session — none
+    at `scope=all`; needs an origin override + draft-rack interplay).
 13. Filtered refetch while pinned → newest filtered page, remains pinned
     bottom (follow held through the source reset); arrival via nav same.
 14. Inbox badge — unread-open count unchanged; no other descriptor renders a
@@ -386,23 +416,35 @@ system beside it.
     must not be moved off it).
 16. Page tokens bind the filter signature — a page fetched under signature A
     never renders into signature B's stream (stale-page guard).
-17. Inbox universe is open-only; the `read` gate (widen-only) reveals
-    Acknowledged/Finished/Read items; session surface unaffected by it.
+17. Inbox default feed = open ∧ unread; the `read` widen row adds
+    `read:true` items; `read` never touches `hidden` and never affects the
+    session transcript (messages always show there).
 18. Filter change keeps shared frames mounted — same keyed node, no remount,
     no entry-animation replay for frames present in both sets — asserted at
     the **e2e level** (node identity, never adapter-side text) per the
     S4-entry spike.
 19. A scope Transition clears every declared sub-scope (no session-scoped
-    anchor/cursor/cache residue) and lands bottom.
+    anchor/cursor/cache residue) and lands bottom. **Tautological until
+    §7.5's Transition step-registry exists (S4) — do not claim it green
+    before then.**
 20. Off-surface keys: not wire-sent, not signature-included, retained in the
     bag; a Transition clears a foreign key only when declared (§5.5).
+21. `acknowledged_at` is set ONLY by Acknowledge or Respond — both actions
+    qualify, rendering never; `read` derives from it; it is never stored as
+    `hidden` (the session always shows the message). Assert: timestamp
+    appears/advances on action, absent otherwise.
+22. A jump clears `type` → destination default set; every other unlisted key
+    byte-identical (deep-compare).
+23. Wire: absent `type` parameter = default = all types; present = inclusion
+    list (absent types are not served).
 
 ## 14. Slices (implementation order)
 
 Entry spikes (owner-approved) gate their slices; S1 starts immediately:
 
 - **S2-entry SPIKE:** wire-shape table for `/api/v1/frames` (param names for
-  scope/status/types/cursor + examples), ownership scoping on the route, and
+  scope/type/status/cursor + examples; absent `type` = ALL types per owner
+  default), ownership scoping on the route, and
   a **measured** query plan against the live documents store — including
   whether the Inbox should ride the existing questions index (+ a small
   update index) instead of a cross-session scan. Exit = numbers + decision,
@@ -412,8 +454,9 @@ Entry spikes (owner-approved) gate their slices; S1 starts immediately:
   scrollview's page/segment machinery remount? Exit = verdict + (if needed)
   a vendor extension plan; spec 18's assertion shape follows from it.
 
-- **S1** Taxonomy: kinds (`facet`/`gate`/`scope`/`query`), `inbox` row,
-  cascade metadata, `setFacet` + `applyFilterDelta` — shared module, specs 1–6.
+- **S1** Taxonomy: kinds (`type`/`read`/`hidden`/`scope`/`query`), row
+  groups over the type set, cascade metadata, `setFacet` + `applyFilterDelta`
+  — shared module, specs 1–6 (specs 21–23 attach to S2/S4/S8).
 - **S2** `scope` key through state, signature, and the new global route +
   shared query core (specs 7–8).
 - **S3** Surface descriptors driving the popup (spec 9).
@@ -425,7 +468,8 @@ Entry spikes (owner-approved) gate their slices; S1 starts immediately:
   card builders deleted.
 - **S7** Badge seam; Inbox row folds in (spec 14).
 - **S8** The Update message feature itself: frame type, origin routing
-  (spec 12), renderer, `Acknowled`/`Respond` state machine — lands on top of
+  (spec 12), renderer, `Acknowled`/`Respond` state machine (sets
+  `acknowledged_at` on either action — spec 21) — lands on top of
   S1–S7 with no new surfaces.
 
 ## 15. Confirmed — owner said yes to all four (2026-12-05)
@@ -508,3 +552,19 @@ Carried from the feature discussion; blocking only at S8:
   deliverable, status-seam/soft-deletion/deep-link/live-arrival notes added,
   spec 20 added. Read-gate union-vs-read-only semantics **PENDING owner**.
   Held-back cynic annotations (specs 1/12/19 hardening) await owner word.
+- **2026-12-05 (four answers + read-property reversal — the consolidated
+  kinds pass)** — owner: ① `type` is cleared on **every jump** → falls back to
+  the destination's default types; ② wire `type` absent = default = ALL
+  types (current behavior); ③ cynic annotations folded in (specs 1/12/19
+  hardened); ④ **Read ⇔ Acknowledged** — rendering never sets read, only
+  Acknowledge/Respond do — **and then the reversal:** read must NOT ride the
+  `hidden` property because these messages **always show in the session**
+  (critical session content); `read` is its own property + own filter,
+  `hidden` stays soft-delete-only. §3 rebuilt as five kinds (type/read/
+  hidden/scope/query; toggles + badges outside), §4 rows, §5.5 type-clear
+  exception, §6 descriptor (`defaultTypes`), §7 deltas clear-to-default,
+  specs 1/12/17/19 hardened + 21–23 added (now 23), §14 wire/S1 wording.
+- **2026-12-05 (`acknowledged_at`)** — owner: store an **`acknowledged_at`
+  date, set on Acknowledge AND on Respond** — one property answers *that it
+  was acknowledged* and *when*; boolean `read` becomes derived
+  (`acknowledged_at` set). §3/§4/§6/spec 21/S8 updated.
