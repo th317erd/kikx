@@ -12,8 +12,9 @@ last_verified: 2026-12-05
 > **DESIGN STAGE (2026-12-05): agreed in review, not yet implemented.** This
 > document is the sign-off artifact for the filter redesign that grew out of
 > the Inbox/Update-message feature discussion. The owner's instruction: land it
-> now even if we update it as we recurse. Items under §15 are proposed but not
-> yet confirmed; everything else reflects explicit owner rulings.
+> now even if we update it as we recurse. §15 records the owner's four
+> confirmations (2026-12-05); §16 holds parked/future items. Everything else
+> reflects explicit owner rulings.
 
 ## 1. Context
 
@@ -78,7 +79,7 @@ Owner chose **Option A**: `Inbox` is a sibling facet beside `Question`
 | `compaction` | facet | Compaction | on | `f_compaction` | existing |
 | `deleted` | gate | Hidden | off | `f_deleted` | existing (widen-only) |
 | **`read`** | **gate** | **Hidden/Read** | **off** | **`f_read`** | **NEW** (owner) — Inbox surface only: widens the open-only universe to reveal Acknowledged/Finished/Read items |
-| **`scope`** | **scope** | Session scope | `all` | **`s=<uuid>`** (proposed, §15) | **NEW** — value key; master/solo/gates never touch it; part of the refetch signature |
+| **`scope`** | **scope** | Session scope | `all` | **`s=<uuid>`** (confirmed §15) | **NEW** — value key; master/solo/gates never touch it; part of the refetch signature |
 | **`q`** | **query** | Search | `''` | `q` | existing state (`sessionSearch`), promoted to a first-class kind |
 
 The earlier working name **"Important" was renamed to "Inbox"** (owner):
@@ -128,6 +129,20 @@ Governs **categories only** (existing code contract): all-on satisfies the
 cascade trivially; all-off is an explicit action with the master row as the
 escape; it never touches gates, `scope`, or `q`.
 
+### 5.5 Key applicability and drift (owner ruling, 2026-12-05)
+
+Owner: *"clearing keys should be contextual, and specific to the
+circumstance"* — recommendation adopted for now:
+
+- **Wire + signature carry only the surface-applicable keys** — a key the
+  current surface does not offer is neither sent nor signed, so it cannot
+  perturb refetch or leak into requests.
+- **The bag retains off-surface values** (minimal-touch: a surface sees its
+  keys as they were last left).
+- **Clearing is contextual:** individual Transitions (§7.5) declare which
+  foreign/legacy keys they clear, specific to the circumstance — no blanket
+  auto-clear rule.
+
 ## 6. Surface descriptors
 
 Each surface declares its universe and its applicable facet rows — a
@@ -144,6 +159,16 @@ on screen … the popup keeps only the one control that still applies"*).
   source: 'global',                            // route family (§10)
 }
 ```
+
+**Status vocabulary seam (slice-inversion fix):** `open` is defined per
+type — Questions use the questions store's existing open semantics (not
+answered, not settled/expired); Inbox updates use the acknowledged/cleared
+state machine from S8 (whose "Respond also clears?" decision is parked in
+§16). Until S8 lands, `universeTypes` serves questions only (the update type
+simply doesn't exist yet) — the status seam ships in S2, the update vocabulary
+fills in at S8. **Soft-deleted sessions:** excluded from the Inbox universe
+by default (hidden sessions stay hidden); revisit only inside the S2
+wire-shape decision.
 
 | Surface | Universe | Facet rows | Gate | Notes |
 | --- | --- | --- | --- | --- |
@@ -192,13 +217,19 @@ where future per-session location memory will slot in (§16). This section is
 the seed of the "think it through properly" pass the owner asked for; full
 step lists get specified during S4.
 
+**Deep links:** a view deep link serializes the live keys it needs — view
+id + `scope` + surface-applicable facet/gate deltas + `q`; restore = apply
+that delta (minimal-touch again). The existing view-deep-link feature carries
+it; no new mechanism.
+
 ## 8. Per-surface popup behavior
 
 The popup renders from the surface descriptor: pinned master row over that
 surface's facets, the applicable facet rows with counts, the surface's gates
 below a rule, then the Raw/Debug view toggles (never rows, never transport).
-`stateHasFilters` / clear-button behavior are unchanged and include `q` and
-the gate, never `scope`.
+`stateHasFilters` / clear-button behavior are unchanged and include `q`
+plus **the surface's own gate** (`deleted` on sessions/grid, `read` on the
+Inbox), never `scope` and never a gate the surface does not offer.
 
 ## 9. Search-clear alert contract
 
@@ -227,12 +258,17 @@ gate rendering (lazy-load honesty).
 
 - **One query core**, two doorways: the existing path route
   (`/api/v1/sessions/:id/frames|frame-counts|messages`) keeps serving the
-  session view unchanged; a **new global route** (`/api/v1/frames`,
-  proposed shape in §15) serves `scope=all` for the Inbox and the grid, taking
-  `scope`, the surface's universe types, facet deltas, `q`, and a window
-  cursor. Both doorways call the same core.
+  session view unchanged; a **new global route** (`/api/v1/frames`)
+  serves `scope=all` for the Inbox and the grid, taking `scope`, the
+  surface's universe types, facet deltas, `q`, and a window cursor. Both
+  doorways call the same core. **The exact param-name table
+  (scope/status/types/cursor, with examples) is the S2-entry spike's
+  deliverable (§14)** — invented once, there, not guessed twice here.
 - **Counts** mirror scope+universe (`null` = unknown remains legal; the popup
   already handles it).
+- **Ownership scoping:** the global route applies session ownership before
+  anything else (`scope` narrows within it; a scope the caller may not see
+  serves nothing) — non-negotiable even in today's single-user setup.
 - **Refetch signature** = surface-applicable facet keys + gate + `scope` + `q`
   — a scope change refetches exactly like a checkbox does.
 - Wire deltas stay sparse (`f_*` only when different from default) so "no
@@ -293,6 +329,11 @@ old signature can never interleave (the token carries the signature):
 5. **Scope changes are cross-feed:** the anchor lives in the old session's
    stream and cannot map — scope transitions always land at the bottom (most
    recent) and clear their sub-scopes per §7.5 (owner-confirmed).
+6. **Live arrivals (presumed inherited — S4 verifies):** frames arriving
+   while a filtered feed is open follow the existing session rules — pinned
+   feeds append under the follow contract; un-pinned feeds do not shift
+   (frame-priority order). The cross-session fan-in is new; the behavior is
+   not.
 
 One unified scroll system with new filter mechanics on top — not a second
 system beside it.
@@ -348,11 +389,28 @@ system beside it.
 17. Inbox universe is open-only; the `read` gate (widen-only) reveals
     Acknowledged/Finished/Read items; session surface unaffected by it.
 18. Filter change keeps shared frames mounted — same keyed node, no remount,
-    no entry-animation replay for frames present in both sets.
+    no entry-animation replay for frames present in both sets — asserted at
+    the **e2e level** (node identity, never adapter-side text) per the
+    S4-entry spike.
 19. A scope Transition clears every declared sub-scope (no session-scoped
     anchor/cursor/cache residue) and lands bottom.
+20. Off-surface keys: not wire-sent, not signature-included, retained in the
+    bag; a Transition clears a foreign key only when declared (§5.5).
 
 ## 14. Slices (implementation order)
+
+Entry spikes (owner-approved) gate their slices; S1 starts immediately:
+
+- **S2-entry SPIKE:** wire-shape table for `/api/v1/frames` (param names for
+  scope/status/types/cursor + examples), ownership scoping on the route, and
+  a **measured** query plan against the live documents store — including
+  whether the Inbox should ride the existing questions index (+ a small
+  update index) instead of a cross-session scan. Exit = numbers + decision,
+  written into §10.
+- **S4-entry SPIKE:** framework capability for §11 rule 4 — can the adapter
+  preserve row-node identity across a `setSource` reset, or does the
+  scrollview's page/segment machinery remount? Exit = verdict + (if needed)
+  a vendor extension plan; spec 18's assertion shape follows from it.
 
 - **S1** Taxonomy: kinds (`facet`/`gate`/`scope`/`query`), `inbox` row,
   cascade metadata, `setFacet` + `applyFilterDelta` — shared module, specs 1–6.
@@ -399,25 +457,7 @@ Carried from the feature discussion; blocking only at S8:
   with the §7.5 Transition system and will eventually qualify the
   "scope changes land bottom" rule (restore-last-position instead). Park
   until requested.
-- Vendor docs: stale "uncommitted scrollview" claim **FIXED** (owner go) —
-  vendor commit `75ad5db`, catalog + overview + README all rewritten to the
-  committed/contract-tested truth. Item CLOSED.
-- **2026-12-05 (second recursion)** — owner rulings: Inbox = **open-only**
-  plus a new `read` gate ("Hidden/Read") revealing Acknowledged/Finished/Read
-  items; scope changes modeled as **Transitions** that always clear known
-  sub-scopes; "Proper Scrollview Identity" — frames present in both filter
-  sets remain present (keyed, no remount/replay); per-session location memory
-  flagged as future (§16). Ordering/provenance **delegated to engineering
-  judgment** → recency interleave + origin-session chip (§6). Specs 17–19
-  added; §11 rules 4–5 added.
-- **2026-12-05 (confirmations)** — owner: **yes ×4** — §15.1 scope wire `s=`
-  + keep historical `session` facet; §15.2 two-doorway transport; §15.3 toast
-  on every q-clearing jump (rule (a)); vendor stale-note fix EXECUTED
-  (`75ad5db` in aeor-web-components: catalog + overview + README, docs gate
-  green, docs-only diff). §15 is now a confirmed record; §16 vendor item
-  closed. Nothing in this document remains awaiting owner input except the
-  §16 parked Update micro-decisions (S8-time) and the §16 future
-  per-session-location item.
+
 
 ## 17. Changelog
 
@@ -443,3 +483,28 @@ Carried from the feature discussion; blocking only at S8:
   Question or Important message. My earlier "bottom fallback when the point
   maps to nothing" is **removed** — clamp to nearest instead; bottom occurs
   only naturally at the stream's end. §11 rule 2 + spec 15 corrected.
+- **2026-12-05 (second recursion — moved here from §16, where it was
+  misfiled)** — owner rulings: Inbox = **open-only** plus a new `read` gate
+  ("Hidden/Read") revealing Acknowledged/Finished/Read items; scope changes
+  modeled as **Transitions** that always clear known sub-scopes; "Proper
+  Scrollview Identity" — frames present in both filter sets remain present
+  (keyed, no remount/replay); per-session location memory flagged as future.
+  Ordering/provenance **delegated to engineering judgment** → recency
+  interleave + origin-session chip (§6). Specs 17–19 added; §11 rules 4–5
+  added.
+- **2026-12-05 (confirmations — moved here from §16)** — owner: **yes ×4** —
+  §15.1 scope wire `s=` + keep historical `session` facet; §15.2 two-doorway
+  transport; §15.3 toast on every q-clearing jump (rule (a)); vendor
+  stale-note fix EXECUTED (`75ad5db`: catalog + overview + README, docs gate
+  green, docs-only diff). §15 is a confirmed record; the vendor item closed.
+- **2026-12-05 (AGIS critical review + repairs)** — full-document pass
+  (`devil_vs_angel` + `test_protocol` cynic + `ponder` checkpoint). Owner:
+  yes to doc-repair; **contextual key-clearing** with the recommendation
+  adopted (bag retains, wire/signature surface-applicable only, Transitions
+  declare clears — new §5.5); **two entry-spikes** added to §14 (S2: wire
+  shape + ownership + measured query plan; S4: rule-4 capability + e2e
+  node-identity assertion). Repairs: stale header/§4/§8 wording, §16→§17
+  misfiled bullets moved, phantom §10 shape pointer replaced by the S2 spike
+  deliverable, status-seam/soft-deletion/deep-link/live-arrival notes added,
+  spec 20 added. Read-gate union-vs-read-only semantics **PENDING owner**.
+  Held-back cynic annotations (specs 1/12/19 hardening) await owner word.
