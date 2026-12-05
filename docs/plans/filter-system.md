@@ -64,8 +64,10 @@ its own filter; kinds work **independently** of each other.
 **`read` ≠ `hidden` (owner reversal):** these messages are a valid, critical
 part of the session and **must ALWAYS SHOW there** — so read-ness deliberately
 do **not** ride the `hidden` property (that stays soft-delete-only). `read`
-governs Inbox-feed inclusion only; questions' existing unread tracking is
-the precedent.
+governs Inbox-feed inclusion only — and **questions migrate onto it too
+(owner yes):** answering a question sets `acknowledged_at`, the questions
+store's unread trigger moves to "rendering never marks read", and the badge's
+unread becomes `acknowledged_at`-derived Inbox-wide.
 
 Outside the bag (unchanged): **presentation toggles** (`Raw`/`Debug` —
 never transport) and **badges** — a badge counts world state (unread
@@ -190,7 +192,11 @@ fills in at S8. **Acknowledgment is its own property (owner):** `acknowledged_at
 (timestamp — one field says *that* it was acknowledged and *when*; boolean
 `read` derives from it being set) — set only by **Acknowledge or Respond** —
 never by rendering — and never stored as `hidden`: these messages always
-show in the session; acknowledgment only governs Inbox-feed inclusion. **Soft-deleted sessions:** excluded from the Inbox universe
+show in the session; acknowledgment only governs Inbox-feed inclusion.
+**Questions migrate too (owner yes):** answering a question sets
+`acknowledged_at` as well, and the questions store's unread trigger moves to
+the same rule — **rendering never marks read**; the badge's "unread" becomes
+`acknowledged_at`-derived across the whole Inbox (spec 21 covers questions). **Soft-deleted sessions:** excluded from the Inbox universe
 by default (hidden sessions stay hidden); revisit only inside the S2
 wire-shape decision.
 
@@ -432,7 +438,9 @@ system beside it.
 21. `acknowledged_at` is set ONLY by Acknowledge or Respond — both actions
     qualify, rendering never; `read` derives from it; it is never stored as
     `hidden` (the session always shows the message). Assert: timestamp
-    appears/advances on action, absent otherwise.
+    appears/advances on action, absent otherwise. **Questions included:**
+    answering sets `acknowledged_at`; viewing/rendering never does (migrated
+    unread trigger).
 22. A jump clears `type` → destination default set; every other unlisted key
     byte-identical (deep-compare).
 23. Wire: absent `type` parameter = default = all types; present = inclusion
@@ -568,3 +576,8 @@ Carried from the feature discussion; blocking only at S8:
   date, set on Acknowledge AND on Respond** — one property answers *that it
   was acknowledged* and *when*; boolean `read` becomes derived
   (`acknowledged_at` set). §3/§4/§6/spec 21/S8 updated.
+- **2026-12-05 (questions integration + S1 GO)** — owner: **yes** — answering
+  a question sets `acknowledged_at`, questions' unread trigger migrates to
+  "rendering never", badge unread derives from `acknowledged_at` Inbox-wide;
+  and **S1 GO** with the 5-minute wake timer re-armed to drive the feature to
+  completion.
