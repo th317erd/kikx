@@ -81,6 +81,9 @@ export class KikxUpdateFrame extends HTMLElement {
       let text = normalizeTyped(this._input.value);
       let detail = {
         frameID: this._frame?.id || '',
+        // Spec 12: actions act on the frame's ORIGIN session — at scope=all
+        // there may be no selected session at all.
+        sessionID: this._frame?.sessionID || '',
         intent: text === '' ? 'acknowledge' : 'respond',
         text,
       };

@@ -409,8 +409,10 @@ export async function flushComposerDraft(app, sessionID = app._state.selectedSes
   return await queueComposerDraftSave(app, sessionID, { immediate: options.keepalive === true });
 }
 
-export async function replaceComposerText(app, text, { draftID = null, savedText = null, flush = true } = {}) {
-  let sessionID = app._state.selectedSessionID;
+export async function replaceComposerText(app, text, { draftID = null, savedText = null, flush = true, sessionID = null } = {}) {
+  // Spec 12 origin override: a quote can target the frame's ORIGIN session
+  // when none is selected (scope=all); the draft rack keys off that session.
+  sessionID = sessionID || app._state.selectedSessionID;
   if (!sessionID)
     return false;
 
@@ -508,7 +510,10 @@ export async function deleteComposerHistoryEntry(app, entry) {
 }
 
 export function setComposerText(app, text, sessionID = app._state.selectedSessionID) {
-  if (sessionID !== app._state.selectedSessionID)
+  // Never clobber a visible composer bound to another session — EXCEPT when
+  // nothing is selected (spec 12: at scope=all the quote's ORIGIN session is
+  // the only identity there is, and refusing made the quote a silent no-op).
+  if (sessionID !== app._state.selectedSessionID && app._state.selectedSessionID != null)
     return;
   app._state.draft = typeof text === 'string' ? text : '';
   let composer = app.querySelector('textarea[name="message"]');

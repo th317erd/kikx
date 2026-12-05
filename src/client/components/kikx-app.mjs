@@ -149,6 +149,7 @@ import {
   onComposerKeydown,
   onComposerValueChange,
   onSubmit,
+  applyUpdateAction,
   quoteFrameIntoComposer,
   restoreComposerDraftOnFailure,
   syncDraft,
@@ -583,6 +584,13 @@ export class KikxApp extends HTMLElement {
         quoteFrameIntoComposer(this, event.detail);
     };
     this.addEventListener('kikx-quote-frame', this._onQuoteFrame);
+    // Update card intents (filter-system §1): both acknowledge the frame's
+    // origin session; Respond additionally quotes through the origin override.
+    this._onUpdateAction = (event) => {
+      if (event.detail?.frameID)
+        applyUpdateAction(this, event.detail);
+    };
+    this.addEventListener('kikx-update-action', this._onUpdateAction);
     // Browser back/forward navigates the window stack.
     this._onPopState = () => this._syncFromURL();
     (globalThis.window || globalThis).addEventListener?.('popstate', this._onPopState);
@@ -660,6 +668,8 @@ export class KikxApp extends HTMLElement {
       this.removeEventListener('kikx-session-enter', this._onSessionEnter);
     if (this._onQuoteFrame)
       this.removeEventListener('kikx-quote-frame', this._onQuoteFrame);
+    if (this._onUpdateAction)
+      this.removeEventListener('kikx-update-action', this._onUpdateAction);
     if (this._onPopState)
       (globalThis.window || globalThis).removeEventListener?.('popstate', this._onPopState);
     if (this._onAppKeydown)
