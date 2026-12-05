@@ -1,0 +1,322 @@
+---
+title: Filter system — one global bag, scoped universes, Inbox facet
+status: current
+doc_type: plan
+audience: [developers, maintainers, operators]
+applies_to: development-v3
+last_verified: 2026-12-05
+---
+
+# Filter system — one global bag, scoped universes, Inbox facet
+
+> **DESIGN STAGE (2026-12-05): agreed in review, not yet implemented.** This
+> document is the sign-off artifact for the filter redesign that grew out of
+> the Inbox/Update-message feature discussion. The owner's instruction: land it
+> now even if we update it as we recurse. Items under §15 are proposed but not
+> yet confirmed; everything else reflects explicit owner rulings.
+
+## 1. Context
+
+Three conversations merged into one design:
+
+1. **Update messages** — the coordinator's `progress` and `end-turn` calls
+   ("big updates") must land in the user's Inbox as a message with a collapsed
+   summary, an expandable full body, a Question-style optional reply input, and
+   a single button (`Acknowled`, caption flips to `Respond` when text is
+   typed). Respond = the existing Quoted-Message feature; Acknowledge = mark
+   for clear-after-timeout, exactly like a Question.
+2. **Inbox = filters for the Session** — the Inbox becomes a filtered view
+   rendered by the session machinery (same scrollview, same components, one
+   single Question component), not a parallel list with its own cards.
+3. **One global filter bag** — owner ruling: filter state is global;
+   navigation changes it; any system that touches filters touches *only the
+   keys it needs*, which is how we avoid collisions between features.
+
+## 2. The model
+
+There is **one global view of messages across all sessions** and **one global
+filter bag** on app state. A session is not a special view — a session is the
+global view narrowed by a filter whose value is a session UUID (owner: *"A
+'Session' filter would also provide a UUID for a Session ID … it is the way we
+filter the global view of messages across all Sessions down to a specific
+session"*).
+
+Navigation never swaps filter state; it applies **minimal named deltas** to
+the one bag. Because a surface's *universe* (which frame types it can ever
+show) is a property of the surface — not of the category checkboxes — presets
+never need to stomp unrelated keys.
+
+## 3. Five segregated parts
+
+| Part | What it answers | Lives in the bag? | Written by |
+| --- | --- | --- | --- |
+| **Universe** (source) | What the feed can serve: `scope` + per-surface type set | `scope` yes; type set = surface descriptor | Navigation presets (`scope`), surfaces (types) |
+| **Facets** (categories) | Narrowing *within* the universe (checkboxes) | yes | User gestures (full-set) / systems (delta) |
+| **Gates** | Widen-only reveals (`Hidden`) | yes | User gestures only; presets never touch |
+| **Query** | `q`, one global text key, valid in any universe | yes | Search UI; presets clear it **only with the toast contract (§9)** |
+| **Presentation toggles** | `Raw`, `Debug` render modes | **no** — never transport | Own controls, popup-only |
+
+Deliberately **outside** the bag: **badges**. A badge counts world state
+(unread questions, later pending Inbox messages); filters describe view state.
+Keeping the two apart is what lets the Inbox badge exist without entangling
+with filter keys.
+
+## 4. Key table (final, Option A)
+
+Owner chose **Option A**: `Inbox` is a sibling facet beside `Question`
+(Question keeps its own transport, counts, and specs).
+
+| key | kind | label | default | wire | status |
+| --- | --- | --- | --- | --- | --- |
+| `user` | facet | User | on | `f_user` | existing |
+| `agent` | facet | Agent | on | `f_agent` | existing |
+| `question` | facet | Question | on | `f_question` | existing |
+| **`inbox`** | **facet** | **Inbox** | **on** | **`f_inbox`** | **NEW** — frames that route to the Inbox (progress + end-turn updates) |
+| `session` | facet | Child Sessions | on | `f_session` | existing — *historical key name kept for wire stability; means child-session frames, **not** scope* |
+| `tools` | facet | Tools | on | `f_tools` | existing |
+| `commands` | facet | Commands | on | `f_commands` | existing |
+| `compaction` | facet | Compaction | on | `f_compaction` | existing |
+| `deleted` | gate | Hidden | off | `f_deleted` | existing (widen-only) |
+| **`scope`** | **scope** | Session scope | `all` | **`s=<uuid>`** (proposed, §15) | **NEW** — value key; master/solo/gates never touch it; part of the refetch signature |
+| **`q`** | **query** | Search | `''` | `q` | existing state (`sessionSearch`), promoted to a first-class kind |
+
+The earlier working name **"Important" was renamed to "Inbox"** (owner):
+*"Inbox properly describes my desire for this set of filters"* — the label
+names a place, not a judgment. The word appears in two namespaces — view id
+`inbox` and facet key `inbox` — with no code collision; specs speak
+`view:inbox` vs `filter:inbox`.
+
+## 5. Write contract, cascade, execution order
+
+### 5.1 Two writer classes
+
+- **Systems** (navigation presets, features, toast-restore) write **only**
+  through `applyFilterDelta(bag, patch)`: sets the listed keys, normalizes
+  them, runs declared on-cascades, touches nothing else. Spec asserts
+  untouched keys are byte-identical.
+- **User gestures** in the popup (master row, Ctrl-solo, row toggles) keep
+  full-set select semantics — those are deliberate user actions, not system
+  writes.
+
+### 5.2 The cascade rule (owner FYI, 2026-12-05)
+
+`inbox` carries one declared edge: `onCascadesTo: ['question']`.
+
+- When `inbox` transitions **off → on**, `question` is forced **on**.
+- When `inbox` transitions **on → off**, `question` is **never touched** —
+  turning updates off must not hide important Question messages by accident.
+
+Reachability: `inbox=on, question=off` is a **legal, served** state — it is
+the "scan for one important message" view — but it is only reachable by the
+user explicitly turning Question off, never as a side effect of an Inbox
+action. The server never enforces the cascade; every combination is
+legitimate wire.
+
+### 5.3 Execution order makes solo an exception-less case
+
+Ctrl-solo is not special-cased (owner): solo = **turn every facet off first,
+then toggle the target on** — and the target's on-cascade fires during that
+toggle. Solo(`inbox`) therefore yields `inbox + question` on, everything else
+off, with no solo-specific code. All facet writes funnel through one
+primitive, `setFacet(bag, key, on)`, which applies declared on-cascades; the
+popup, the master row, solo, and system deltas all get the rule for free.
+
+### 5.4 Master row
+
+Governs **categories only** (existing code contract): all-on satisfies the
+cascade trivially; all-off is an explicit action with the master row as the
+escape; it never touches gates, `scope`, or `q`.
+
+## 6. Surface descriptors
+
+Each surface declares its universe and its applicable facet rows — a
+generalization of the existing, proven precedent (*"No session means no frames
+on screen … the popup keeps only the one control that still applies"*).
+
+```js
+{
+  id: 'inbox',
+  universeTypes: ['Question', 'InboxUpdate'],  // source constraint — the real narrowing
+  rows: [ 'question', 'inbox' ],               // facets offered on this surface
+  gates: [],                                   // Hidden omitted: the source serves none
+  source: 'global',                            // route family (§10)
+}
+```
+
+| Surface | Universe | Facet rows | Gate | Notes |
+| --- | --- | --- | --- | --- |
+| Session | one session's frames (`scope=<uuid>`) | all 8 | Hidden | scope fixed by navigation; no scope chip needed |
+| Inbox | all sessions, types `{Question, InboxUpdate}` | `question`, `inbox` | none | unchecking both rows = "No frames" + existing escape rules |
+| Projects grid | sessions, not frames | none | Hidden | the existing behavior, now stated as a descriptor |
+| Plugin views | declared by the plugin | declared | declared | same mechanism, no core edit |
+
+Because the **universe does the narrowing**, the Inbox preset never has to
+switch off `tools`/`compaction`/etc. — those types are not in its universe —
+which is what makes the minimal-touch deltas of §7 actually minimal.
+
+## 7. Navigation presets — exact deltas
+
+Every jump also pins bottom per the scroll doctrine (arrived-via-nav case).
+
+| Trigger | Delta (only these keys) | Side effects |
+| --- | --- | --- |
+| Open session `S` | `{ scope: S }` (+ `q: ''` if q non-empty) | toast per §9; pin bottom |
+| Open **Inbox** | `{ scope: 'all', question: true, inbox: true, q: '' }` (+toast if q was set) | pin bottom; universe supplies the type narrowing |
+| Open Projects grid | `{ scope: 'all', q: '' }` (+toast if q was set) | grid behavior otherwise untouched |
+| Settings | *touches nothing* (P7 holds: the shell must not branch on view name) | — |
+
+The Inbox preset sets both facet keys explicitly; the §5.2 cascade is
+idempotent with it. Minimality spec: after any preset, every key not listed
+(and not reachable by a declared on-cascade) is byte-identical.
+
+## 8. Per-surface popup behavior
+
+The popup renders from the surface descriptor: pinned master row over that
+surface's facets, the applicable facet rows with counts, the surface's gates
+below a rule, then the Raw/Debug view toggles (never rows, never transport).
+`stateHasFilters` / clear-button behavior are unchanged and include `q` and
+the gate, never `scope`.
+
+## 9. Search-clear alert contract
+
+Owner: clear the search on navigation **but alert the user**, with an easy
+restore.
+
+- **Trigger:** a preset sets `q` from non-empty → `''` (i.e. any navigation
+  jump taken while a search term is live). Filter tweaks never clear `q`.
+- **UI (primary):** the framework toast helper —
+  `showToast('We just cleared your search filter term.', { actionLabel: 'Restore', onAction })`
+  where `onAction` re-applies the saved term via `applyFilterDelta({ q: saved })`.
+  Single instance (a newer clear replaces the container's toast); Restore is
+  idempotent (helper returns an idempotent dismiss function).
+- **Wiring:** `aeor-toast.js` joins `OPTIONAL_COMPONENT_URLS` in
+  `src/client/lib/aeor-ui.mjs` (boot-tolerant optional-load pattern).
+- **Alternate UI (documented fallback, owner's wording):** an inline filter
+  box — *"{N} messages are hidden because of your active search term.
+  [Clear it to see all messages]"* — kept in this document if the toast proves
+  insufficient in review.
+
+## 10. Transport
+
+Filters are a **transport** concern (existing doctrine): the client sends
+what changed; the server decides what is served; a local predicate may never
+gate rendering (lazy-load honesty).
+
+- **One query core**, two doorways: the existing path route
+  (`/api/v1/sessions/:id/frames|frame-counts|messages`) keeps serving the
+  session view unchanged; a **new global route** (`/api/v1/frames`,
+  proposed shape in §15) serves `scope=all` for the Inbox and the grid, taking
+  `scope`, the surface's universe types, facet deltas, `q`, and a window
+  cursor. Both doorways call the same core.
+- **Counts** mirror scope+universe (`null` = unknown remains legal; the popup
+  already handles it).
+- **Refetch signature** = surface-applicable facet keys + gate + `scope` + `q`
+  — a scope change refetches exactly like a checkbox does.
+- Wire deltas stay sparse (`f_*` only when different from default) so "no
+  params" still means "the default view".
+
+## 11. Scrollview integration
+
+The Inbox is the session view with a different source — the framework already
+provides the mechanics:
+
+- One **source adapter** per surface: `setSource()` + `pageToken(index)` +
+  row rendering; the component drives `scrollview-page-load/loaded/error`,
+  the follow contract (`scrollview-follow-change`, open-at-bottom), and
+  `scrollview-state`.
+- Consumer-owned writes use the doctrine seams only:
+  `programmaticScrollActive`, `pageAtOffset`, `markProgrammaticScroll`.
+- Filter change → pin bottom rides the same open-at-bottom contract the
+  search/filter work established (1s debounce search untouched).
+
+## 12. Components
+
+- **One Question component.** `<kikx-question-frame>` renders in the session
+  transcript, in the filtered views, and in the Inbox. The Inbox's own card
+  builders (`kikx-inbox-view`/`kikx-inbox-list` rows) are deleted. A **guard
+  spec** asserts a single registered question-card element that the inbox
+  imports — "an exact copy" made structural.
+- **One Update component**, same rule, used on both surfaces; expand/collapse
+  candidates `aeor-disclosure` (verify API before committing).
+- **Badge seam:** sidebar descriptors may carry an optional
+  `count(state) → number|null` with one generic badge renderer — **the Inbox
+  is the only item that ever passes a count** (owner: no badges on other menu
+  items). The current hand-rendered Inbox row folds into this seam.
+
+## 13. Red-first spec seeds
+
+1. Delta minimality — preset changes only listed keys + declared cascade
+   closure; others byte-identical.
+2. Cascade on — `inbox` off→on ⇒ `question` on.
+3. Cascade off — `inbox` on→off ⇒ `question` byte-identical.
+4. Scan state — `inbox=on/question=off` reachable via Q toggle; served as
+   inbox-only.
+5. Solo order — solo(`inbox`) = all-off then on-cascade ⇒ `{inbox, question}`
+   only; solo(`question`) ⇒ `question` only, inbox off.
+6. Master row never touches gates/scope/q.
+7. Scope signature — changing `scope` refetches; signature stable across
+   no-op re-renders.
+8. Transport — global route serves universe types with facet/gate/q deltas;
+   counts mirror scope.
+9. Surface descriptors — popup rows per surface (session 8+gate; inbox 2;
+   grid gate-only — the existing precedent, now asserted).
+10. Toast round-trip — clear→toast→Restore re-applies exact term; no toast
+    when q already empty.
+11. Single question element guard (component rule §12).
+12. Origin routing — Inbox reply/quote/ack acts on the frame's origin session.
+13. Pagination — window/offset against the scrollview page protocol; arrival
+    via nav pins bottom; no jump on filter change mid-scroll.
+14. Inbox badge — unread-open count unchanged; no other descriptor renders a
+    badge.
+
+## 14. Slices (implementation order)
+
+- **S1** Taxonomy: kinds (`facet`/`gate`/`scope`/`query`), `inbox` row,
+  cascade metadata, `setFacet` + `applyFilterDelta` — shared module, specs 1–6.
+- **S2** `scope` key through state, signature, and the new global route +
+  shared query core (specs 7–8).
+- **S3** Surface descriptors driving the popup (spec 9).
+- **S4** Source adapters on the scrollview protocol + navigation presets +
+  pin-bottom (spec 13).
+- **S5** Toast wiring: optional-URL load + preset trigger + restore (spec 10).
+- **S6** Single Question component extraction + guard spec (spec 11), Inbox
+  card builders deleted.
+- **S7** Badge seam; Inbox row folds in (spec 14).
+- **S8** The Update message feature itself: frame type, origin routing
+  (spec 12), renderer, `Acknowled`/`Respond` state machine — lands on top of
+  S1–S7 with no new surfaces.
+
+## 15. Open — proposed, awaiting owner confirm
+
+1. **Scope wire name `s=<uuid>`** and keeping the historical `session` facet
+   key (Child Sessions) for wire stability — proposed as stated in §4.
+2. **Two-doorway transport** (§10): add the global route sharing the query
+   core; do **not** migrate the session path route now — proposed.
+3. **Toast trigger breadth:** fire on *every* navigation jump that clears a
+   non-empty `q` (including session→session), not only surface-crossing jumps
+   — proposed.
+
+## 16. Parked — Update-feature micro-decisions
+
+Carried from the feature discussion; blocking only at S8:
+
+- Progress flood: coalesce to one open Update per session vs one entry per
+  call.
+- Does **Respond** also mark the update cleared, or only Acknowledge?
+- Acknowledge-only wakes nobody (no message) — confirm.
+- Literal button caption `Acknowled` (owner's spelling) vs `Acknowledge`.
+- Does the Inbox badge start counting pending Updates, or stay
+  questions-only?
+- Vendor docs: component catalog's "`aeor-scrollview` exists only in the
+  current uncommitted working tree" note is stale (three committed fix rounds
+  since) — tiny vendor docs fix, awaiting go.
+
+## 17. Changelog
+
+- **2026-12-05** — initial design landed (owner: "land a doc now — even if we
+  end up updating it as we recurse"). Incorporates: Option A (`Inbox` facet),
+  the rename from "Important", the cascade rule + execution-order solo
+  resolution, master-row agreement, the aeor-web-components scout corrections
+  (toast exists; scrollview page protocol committed; no in-repo vendor copy —
+  the server maps `/vendor/` to the live checkout, and deploy archives
+  committed refs only).
