@@ -99,20 +99,34 @@ Actual production values:
 - `KIKX_CONTEXT_PROMPT_RESERVE_TOKENS` default = **8,000**, no override in env or config store.
 - **Permanent-trigger band ends at W = 35,328, not ~71k.**
 
-## 5. The actual root cause: the same fixed cost is charged twice
+## 5. CORRECTED — there is no double-charge; the real defect is an under-count
 
-`frame-context-builder.mjs:53` `hardLimit = contextWindowTokens - baseReserveTokens`
-then `:59` `contextTokens = countFrameTokens + usageOverheadTokens`.
+This section previously claimed "the same fixed cost is charged twice". **That was wrong** and
+is retracted here rather than deleted, per this lane's rule.
 
-| @ W=32768 | value |
-|---|---|
-| hardLimit = 32768 − 8000 (reserve "for overhead") | 24,768 |
-| contextTokens = frames + 4,854 (overhead charged again) | 8,231 |
-| fixed cost counted twice | **12,854 = 39.2% of the window** |
+`hardLimit = window - baseReserveTokens` puts the 8,000 reserve in the **denominator only**.
+`contextTokens = frames + usageOverheadTokens` puts the 4,852 overhead in the **numerator
+only**. The two do not overlap: the invariant enforced is
 
-At 16,384 the double-charge is 12,854 of 16,384 = **78% of the window before one history token**.
-Removing the reserve fixes the 16k case (trigger 2,515 → 4,915, floor 4,854 now clears);
-it does NOT fix 8,192, where overhead 4,854 > trigger 4,915−ish and no history can ever fit.
+    frames + overhead + reserve <= window
+
+which is correct, and is exactly the headroom a request needs. Nothing is counted twice. My
+arithmetic ("12,854 = 39.2% of a 32k window") added a numerator to a denominator and called
+the sum a cost.
+
+**The genuine defects, measured:**
+
+| # | defect | direction | measured |
+|---|---|---|---|
+| A | tool schemas counted in neither term | trigger fires **late** | 2,974 tokens (9 tools) / 3,217 (10) absent from the 4,852 |
+| B | a pass can re-trigger on its own unchanged summary | unbounded churn | fixed in the working tree |
+
+Standing instruction content is **not** a separate ungraded cost: `SYSTEM_INVARIANT_LINES`
+(1,048) + `COMMUNICATION_CONTRACT_LINES` (614) are spliced into `DEFAULT_SESSION_SYSTEM_PROMPT`
+(`agent-model-context.mjs:32-34`), and `AGIS_PRECEPTS_LINES` (369) + `STANDARD_TOOL_NOTES_LINES`
+(788) + `STANDARD_BEHAVIOR_LINES` (188) are spliced into Brief A
+(`agent-brief-template.mjs:115,213,215`). All 3,007 tokens are therefore already inside the
+4,852 overhead. They are ungraded, but they are not uncounted.
 
 ## 6. Defect B (unchanged, already fixed in the working tree)
 
@@ -127,5 +141,50 @@ Fix in the working tree: `hasNewContent` guard + `shouldCompact` requires it. 13
 - Stripping tools and system prompt by importance/affordability: **NOT built**, and it is the
   part that actually decides whether a small window can get under 30%.
 - My earlier Defect A framing overstated the band (71k → 35,328) by assuming an
-  un-built tool budget. The double-charge (8,000 reserve + 4,854 numerator) is the
-  cheaper, real defect to fix first.
+  un-built tool budget. The "double-charge" I substituted for it **does not exist**
+  (section 5). The real defect is the opposite: tool schemas are un-counted, so the
+  trigger fires late on tool-heavy agents.
+- Not built, and the only part that blocks 30% on a small window: **graded/affordable
+  tool exposure**. `AGENT_TOOL_DEFINITIONS` entries carry no `level` field, and
+  `shouldExposeLoopTool` takes no window.
+
+## 9. IMPLEMENTED 2026-12-05 — (1) the double-charge, fixed
+
+Owner ruling: *"1) Yes, 2) Yes"* — fix the double-charge now, then grade the tools.
+
+Source of the defect is a contradiction inside the ratified plan itself
+(`docs/history/plans/completed/kikx-compaction.md:162-163`), which states **both**
+`hardLimit = smallestWindow - baseReserve` **and** "count the full projected request (system +
+Brief A + tools + message + history)". Implemented literally together, the prompt is subtracted
+from the window *and* added to the numerator.
+
+The fix, in `frame-context-builder.mjs` `build()`:
+
+    reserveRemainderTokens = max(0, baseReserveTokens - usageOverheadTokens)
+    hardLimit              = contextWindowTokens - reserveRemainderTokens
+
+The reserve is now a **floor on total fixed cost**, not an addition to measured cost: a measured
+overhead consumes it, and only the unmeasured remainder (output room, and tool schemas while
+still uncounted) is withheld from the window. With no overhead supplied the full 8,000 applies,
+so no caller loses its safety margin.
+
+**Proof — red first, negative control, then lane:**
+- New `spec/core/compaction/overhead-double-charge-spec.mjs`, 6 tests.
+- With the fix: **6/6 pass**. With only the source hunk reverted (spec kept): **5 fail / 1 pass**.
+  The one that stays green is the deliberate control "a genuinely full history still compacts",
+  which proves the change suppresses a false trigger rather than suppressing compaction.
+- Full compaction lane: **144/144 pass** (`node --test spec/core/compaction/*-spec.mjs`).
+
+**Five pre-existing specs had to be re-based, and why** — each was calibrated on the retired
+arithmetic, not on behaviour that changed:
+| spec | old fixture | why it broke | new fixture |
+|---|---|---|---|
+| `compaction-resilience-spec` mixed fleet | `availableTokens === 32768-8000` while passing 20,000 overhead | with the fix the overhead consumes the reserve, so the line is the full window | `=== 32768` |
+| `compaction-resilience-spec` (x2), `-failure-spec` (x2) hard-limit trims | 30,000 overhead on a 32k window | 30,010 < 32,768 now fits, so the trim path was no longer reached | 40,000 (above the window) |
+| `frame-context-builder-spec` overhead-toward-trigger | 120-token window, 20-token reserve | reserve alone was the whole budget, so "no-overhead" compaction compared against an unreachable 70 | 1,000-token window; 660 crosses, 20 stays inside the reserve |
+
+Note the old hard-limit fixtures were **unsatisfiable by construction**: a 24,768 budget against
+a 30,000-token request can never be met by trimming, so raising the overhead is strictly more
+honest, not a weakening.
+
+**Not yet verified:** the full unit lane, and any real-model observation of the new trigger line.

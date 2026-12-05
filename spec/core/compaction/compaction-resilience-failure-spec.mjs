@@ -259,7 +259,7 @@ test('fail-safe: a manager failure cannot make prepareAgentContext throw or wait
     triggerFrame: frameEngine.get('msg_2'),
     agent: { id: 'agent_1' },
     agentContextWindowTokens: 32768,
-    usageOverheadTokens: 30000,
+    usageOverheadTokens: 40000,
     services: {},
   });
 
@@ -338,7 +338,7 @@ test('failure: compaction failure cannot hold the bot; the turn proceeds with a 
       triggerFrame: frameEngine.get('msg_2'),
       agent: { id: 'agent_1' },
       agentContextWindowTokens: 32768,
-      usageOverheadTokens: 30000,
+      usageOverheadTokens: 40000,
       services: {},
     });
   });

@@ -174,17 +174,35 @@ test('FrameContextBuilder counts non-history overhead toward the trigger', () =>
     estimateTokens: () => 25,
   });
 
-  // history alone = 50 < 70; history (50) + overhead (20) = 70 == soft limit.
-  let withoutOverhead = builder.build(frames, { agentContextWindowTokens: 120 });
+  // Window 1000, reserve 20, ratio 0.7.
+  // history alone = 50, trigger without overhead = floor(980 * 0.7) = 686.
+  // A measured overhead of 660 consumes the reserve entirely, so hardLimit is
+  // the full 1000 and the trigger is floor(1000 * 0.7) = 700. Then
+  // 50 + 660 = 710 >= 700, which is the crossing this test asserts.
+  //
+  // An overhead SMALLER than the reserve must not move the line at all, because
+  // the reserve already covers it (each fixed cost counted once): with overhead
+  // 20 the reserve remainder is 0 and the trigger is still 686, so this cannot
+  // pass merely because the window grew.
+  let withoutOverhead = builder.build(frames, { agentContextWindowTokens: 1000 });
   let withOverhead = builder.build(frames, {
-    agentContextWindowTokens: 120,
+    agentContextWindowTokens: 1000,
+    usageOverheadTokens: 660,
+  });
+  let insideReserve = builder.build(frames, {
+    agentContextWindowTokens: 1000,
     usageOverheadTokens: 20,
   });
 
   assert.equal(withoutOverhead.shouldCompact, false);
-  assert.equal(withOverhead.contextTokens, 70);
-  assert.equal(withOverhead.usageOverheadTokens, 20);
+  assert.equal(withoutOverhead.reserveRemainderTokens, 20);
+  assert.equal(withOverhead.contextTokens, 710);
+  assert.equal(withOverhead.usageOverheadTokens, 660);
+  assert.equal(withOverhead.reserveRemainderTokens, 0,
+    'an overhead above the reserve consumes it entirely');
   assert.equal(withOverhead.shouldCompact, true);
+  assert.equal(insideReserve.shouldCompact, false,
+    'overhead already covered by the reserve must not move the trigger');
 });
 
 test('FrameContextBuilder keeps the global window when no agent window is provided', () => {

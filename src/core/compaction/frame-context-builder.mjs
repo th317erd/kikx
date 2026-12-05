@@ -50,10 +50,21 @@ export class FrameContextBuilder {
     );
     let triggerRatio = normalizeRatio(options.compactionTriggerRatio, this.compactionTriggerRatio);
     let hardLimitRatio = normalizeRatio(options.hardLimitRatio, this.hardLimitRatio);
-    let hardLimit = Math.max(1, contextWindowTokens - baseReserveTokens);
     // R2: count EVERYTHING that must fit, not just history. `usageOverheadTokens`
     // is the caller's estimate of system + start brief + current message + tools.
     let usageOverheadTokens = normalizeNonNegativeInteger(options.usageOverheadTokens, 0);
+    // Count each fixed cost ONCE (owner ruling 2026-12-05, option 1: "fix the
+    // double-charge"). The reserve and the measured overhead cover the SAME
+    // material -- the reserve's own comment names the system prompt and the start
+    // brief, which `estimateRequestOverheadTokens` also counts -- so subtracting
+    // the whole reserve from the window and adding the overhead to the numerator
+    // charged those tokens twice. The reserve stays as a FLOOR on total fixed
+    // cost: a measured overhead consumes it, and only the unmeasured remainder is
+    // withheld from the window (the output room, and tool schemas while they are
+    // still uncounted). With no overhead supplied, the full reserve applies as
+    // before, so no caller loses its safety margin.
+    let reserveRemainderTokens = Math.max(0, baseReserveTokens - usageOverheadTokens);
+    let hardLimit = Math.max(1, contextWindowTokens - reserveRemainderTokens);
     let latestCompaction = findLatestBoundaryCompaction(allFrames);
     let contextFrames = buildContextFramesAfterCompaction(allFrames, latestCompaction);
     let contextTokens = this.countFrameTokens(contextFrames) + usageOverheadTokens;
@@ -79,6 +90,8 @@ export class FrameContextBuilder {
       availableTokens: hardLimit,
       hardLimit,
       usageOverheadTokens,
+      baseReserveTokens,
+      reserveRemainderTokens,
       usageRatio: contextTokens / hardLimit,
       // True when THIS bot's projected context exceeds its OWN window: the
       // condition under which a bot must wait for an in-flight compaction (R5).

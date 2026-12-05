@@ -64,7 +64,9 @@ test('mixed fleet: trigger fires off the SMALL window and selects the BIG bot', 
 
   // R1: the trigger follows the smallest participant window, not the global
   // default and not the big bot.
-  assert.equal(result.availableTokens, 32768 - 8000);
+  // The 8,000 reserve is consumed by the measured 20,000 overhead (each fixed
+  // cost counted once), so the available token line is the full window.
+  assert.equal(result.availableTokens, 32768);
   assert.equal(result.shouldCompact, true);
   assert.equal(result.shouldWaitForCompaction, false);
   assert.equal(result.compactionPending, true);
@@ -129,7 +131,9 @@ test('no bot waits for compaction; a hard-limit turn trims the oldest frames ins
     triggerFrame: frameEngine.get('msg_3'),
     agent: { id: 'agent_1' },
     agentContextWindowTokens: 32768,
-    usageOverheadTokens: 30000,
+    // Above the window: the request cannot fit at all, which is the condition
+    // this test exists for (trim for this turn, never wait for compaction).
+    usageOverheadTokens: 40000,
     services: small.services,
   });
   // The old behavior held this turn until compaction finished. The new contract
@@ -158,7 +162,9 @@ test('no bot waits for compaction; a hard-limit turn trims the oldest frames ins
     triggerFrame: frameEngine2.get('msg_3'),
     agent: { id: 'agent_1' },
     agentContextWindowTokens: 32768,
-    usageOverheadTokens: 30000,
+    // Above the window: the request cannot fit at all, which is the condition
+    // this test exists for (trim for this turn, never wait for compaction).
+    usageOverheadTokens: 40000,
     services: large.services,
   });
   assert.equal(largeResult.compactionPending, true);
