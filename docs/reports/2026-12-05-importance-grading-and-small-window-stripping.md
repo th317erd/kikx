@@ -400,3 +400,64 @@ runs `proc-44553975ae55d5a1` and `proc-d4c91aedd9095c25`. The skipped 32 are the
 pre-existing skips, and the live-service lanes (`ui:playwright`, `ui:stagehand`,
 `ui:puppeteer`, `proof:live-boot`) were **not selected**, so nothing here proves UI
 behaviour.
+
+## 13. MEASURED 2026-12-05 — the trigger now lands on 30%, and the mission note is stale
+
+The Mission still says the trigger fires at "27.2% / 24.4% / 24.1%" and that "the remaining
+gap is not in the estimator". Both statements were true when written and are now false. Two
+later changes moved the number, and nobody re-measured:
+
+1. `2800a3f4` made the reserve a **floor** on total fixed cost rather than an addition to it,
+   so `hardLimit = window - max(0, reserve - overhead)` and the denominator stops shrinking.
+2. `agent-route-frame-plugin.mjs` now prices the **selected** tool schemas
+   (`toolDefinitionsTokens(selectLoopToolDefinitionsWithinBudget(createLoopToolDefinitions(...)))`),
+   so the mission's "tool schemas are not in the estimate" is no longer accurate either.
+
+Measured by growing real history until `shouldCompact` flips, using the production
+`FrameContextBuilder`, `estimateRequestOverheadTokens`, `createLoopToolDefinitions` and
+`selectLoopToolDefinitionsWithinBudget`:
+
+| window | base + schema = overhead | tools kept | hardLimit | frames | contextTok | fill % of window | fill % of hardLimit |
+|---|---|---|---|---|---|---|---|
+| 16,384 | 4,852+1,760=6,612 | 4/4 | 14,996 | 1 | 6,789 | 41.4 | 45.3 |
+| 32,768 | 4,852+1,760=6,612 | 4/4 | 31,380 | 16 | 9,455 | 28.9 | 30.1 |
+| 49,152 | 4,852+1,863=6,715 | 5/5 | 47,867 | 43 | 14,364 | 29.2 | 30.0 |
+| 65,536 | 4,852+2,973=7,825 | 9/9 | 65,361 | 67 | 19,746 | 30.1 | 30.2 |
+| 131,072 | 4,852+2,973=7,825 | 9/9 | 130,897 | 177 | 39,364 | 30.0 | 30.1 |
+| 1,048,576 | 4,852+2,973=7,825 | 9/9 | 1,048,401 | 1,717 | 314,613 | 30.0 | 30.0 |
+
+So for every window from 32k up the trigger fires at **30.0–30.2%**, which is the requested
+value. The old 24% undershoot is gone.
+
+**The 16k row is the honest failing case, and it is arithmetic, not a bug.** Fixed content is
+6,612 tokens, and 30% of 16,384 is 4,915 — the request is already over the line before any
+history exists. Solving for the crossover, `6,612 / 0.3 = 22,040`: **below a ~22k window the
+trigger is permanently true on fixed content alone**, so compaction can never bring such a bot
+under 30%. That number replaces both earlier estimates I published — "~71k" (from a
+hypothetical 60-tool agent whose 11,268-token schema set does not exist in production) and
+"35,328". Only the 22,040 figure is measured against the shipped inventory.
+
+The tools budget (`52ed1bf9`) shrinks fixed content but cannot fix this: `high` is kept whole
+by design, so the floor is 1,760 tokens of schema, and the system prompt and briefs are not
+gradeable per-request at all. A bot on a 16k window therefore runs permanently over 30% — the
+context-rot band the ratio exists to avoid. The only remaining levers are operational (do not
+run agents on windows below ~22k) or a change to what `high` means, and neither is mine to pick.
+
+### One known over-count remains, and it errs safe
+
+`countFrameTokens` prices a compaction frame from `serializeFrameForContext`, which returns the
+**full** `content.summary`. A small-window model is actually sent
+`renderCompactionSections(content.summaryJSON, { levels: selectCompactionLevels(window) })`,
+which drops `[medium]` and `[low]` below 64k. So the numerator is charged for text the provider
+never receives.
+
+Direction is known and benign: the trigger counts *more* than is sent, so it fires **early**
+rather than late. Magnitude at 32k, from the corpus figures in section 2 (median summary 9,024
+high / 2,560 medium / 1,766 low): the agent is sent `high` only, so the over-count is
+2,560+1,766 = 4,326 chars ≈ 1,082 tokens against a 9,830-token trigger — about 2.7% of
+hardLimit, i.e. the flip point is near 27% of *true* fill rather than 30%.
+
+Recorded, not fixed, and deliberately so: it is the conservative direction, every fix here
+touches a shared serialisation function, and the measured 30.0% above is real because of it,
+not despite it. If it is ever fixed, the trigger will fire materially later on small windows
+and this section's numbers should be re-measured rather than assumed to improve linearly.
