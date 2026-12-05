@@ -7,6 +7,13 @@ import { DEFAULT_BEHAVIOR_SCRIPT_ID } from '../scripts/script-registry.mjs';
 // Providers build model-facing tool schemas from `description || help`; when a
 // description exists, `help` is NOT sent. Keep mandatory communication rules in
 // the description (and still mirror them in help for the `help` tool).
+//
+// Owner-directed hard cap (2026-12-05): `summary` is the collapsed line the user
+// actually reads, so it must be a SUMMARY, not a book. `details` is deliberately
+// left uncapped — it is the expandable field and carries whatever evidence the
+// turn needs.
+export const MAX_END_TURN_SUMMARY_LENGTH = 1024;
+
 export const AGENT_TOOL_DEFINITIONS = [
   {
     name: 'end-turn',
@@ -15,6 +22,7 @@ export const AGENT_TOOL_DEFINITIONS = [
       'Use end-turn only when the request is satisfied, or when you are pausing/waiting after work. It is terminal: no later tool call in the same model round executes.',
       'Ending with a summary posts a completion notice to the nearest coordinator responsible for you, who is asked to validate your work. If you are the highest coordinator, no notice is posted. A silent end-turn with no summary or details notifies nobody.',
       'summary is REQUIRED: start with one or two sentences summarizing the goals completed, then add 2-5 Markdown bullets describing the steps taken, outcome first. This summary is the first thing the user will see when you end your turn; do not paste tables, logs, or a full report into summary.',
+      'summary is hard-capped at MAX_END_TURN_SUMMARY_LENGTH (1024) characters including Markdown; an over-long summary is REFUSED by the tool. Keep it to one or two sentences plus 2-5 one-line bullets; put everything longer in details, which is uncapped.',
       'details is optional for evidence, proof, failures/risks, and remaining work. The user can expand the collapsed end-turn frame to read it.',
       'Omit both only when you did no visible work and have nothing new to report; the completion or reply will wake you.',
       'If you have actionable work you can do right now, use continue-turn instead and name the next step.',
@@ -25,7 +33,8 @@ export const AGENT_TOOL_DEFINITIONS = [
       properties: {
         summary: {
           type: 'string',
-          description: 'REQUIRED summary: one or two sentences on the goals completed, then 2-5 Markdown bullets of the steps taken. This summary is the first thing the user will see when you end your turn; it is the collapsed visible line. Do not paste a full report here.',
+          maxLength: MAX_END_TURN_SUMMARY_LENGTH,
+          description: `REQUIRED summary, at most ${MAX_END_TURN_SUMMARY_LENGTH} characters (Markdown included): one or two sentences on the goals completed, then 2-5 one-line Markdown bullets of the steps taken. This summary is the first thing the user will see when you end your turn; it is the collapsed visible line. Do not paste a full report here — longer evidence belongs in details (uncapped).`,
         },
         details: {
           type: 'string',

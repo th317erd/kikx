@@ -5,6 +5,7 @@ import test from 'node:test';
 
 import {
   AGENT_TOOL_DEFINITIONS,
+  MAX_END_TURN_SUMMARY_LENGTH,
   REVIEW_ONLY_TOOL_DENYLIST,
 } from '../../../src/core/plugins/agent-tool-definitions.mjs';
 import {
@@ -252,6 +253,42 @@ test('script-get fails clearly for unknown agents and missing targets', async ()
     services: { agentManager: { async getAgent() { return null; } } },
   });
   await assert.rejects(() => noContext['script-get']({}), /script-get requires an agent id/);
+});
+
+test('end-turn refuses an over-long summary and forces the overflow into details', () => {
+  let state = createLoopState();
+  let tools = createLoopTools(state, { isCoordinator: false });
+
+  // Owner-directed hard cap: summary is the collapsed line the user reads, so it
+  // must be a summary, not a book. details is deliberately uncapped.
+  let overLong = 'x'.repeat(MAX_END_TURN_SUMMARY_LENGTH + 1);
+  assert.throws(
+    () => tools['end-turn']({ summary: overLong }),
+    (error) => error instanceof TypeError
+      && error.message.includes(String(MAX_END_TURN_SUMMARY_LENGTH + 1))
+      && error.message.includes(String(MAX_END_TURN_SUMMARY_LENGTH))
+      && /details/.test(error.message),
+  );
+  assert.notEqual(state.finalized, true, 'an over-long summary must not finalize the turn');
+  assert.equal(state.finalFrame, null, 'an over-long summary must not produce a frame');
+  assert.equal(state.endTurnNotice, null, 'an over-long summary must not queue a notice');
+
+  // Exactly at the cap passes (Markdown included in the count). The cap judges
+  // the ARGUMENT, per the owner's directive; a bullet-form summary is stored
+  // unchanged by the normalizer, so the visible line is 1024 here.
+  let atCap = '- ' + 'y'.repeat(MAX_END_TURN_SUMMARY_LENGTH - 2);
+  let allowed = tools['end-turn']({ summary: atCap, details: 'z'.repeat(MAX_END_TURN_SUMMARY_LENGTH * 4) });
+  assert.equal(allowed.action, 'finalize');
+  assert.equal(state.finalized, true);
+  assert.equal(state.finalFrame.content.summary.length, MAX_END_TURN_SUMMARY_LENGTH);
+  assert.ok(state.finalFrame.content.details.length > MAX_END_TURN_SUMMARY_LENGTH, 'details stays uncapped');
+
+  // The model-facing schema carries the same number.
+  let definition = AGENT_TOOL_DEFINITIONS.find((entry) => entry.name === 'end-turn');
+  assert.equal(definition.parameters.properties.summary.maxLength, MAX_END_TURN_SUMMARY_LENGTH);
+  assert.equal(definition.parameters.properties.summary.type, 'string');
+  assert.equal(definition.parameters.properties.details.maxLength, undefined);
+  assert.match(definition.parameters.properties.summary.description, /1024/);
 });
 
 test('P5(c): end-turn refuses a scripted agent with the §12.1 message', () => {

@@ -12,6 +12,7 @@ import {
   AGENT_TOOL_DEFINITIONS,
   AGENT_TOOL_NAME_PATTERN,
   DELEGATION_TOOL_NAMES,
+  MAX_END_TURN_SUMMARY_LENGTH,
   REVIEW_ONLY_AGENT_PATTERN,
   REVIEW_ONLY_TOOL_DENYLIST,
 } from './agent-tool-definitions.mjs';
@@ -94,6 +95,17 @@ export function createLoopTools(state, context) {
     });
     if (gateMessage)
       throw new TypeError(gateMessage);
+    // Owner-directed hard cap (2026-12-05): `summary` is the collapsed line the
+    // user actually reads, so it must be a summary, not a book. Thrown BEFORE
+    // finalize, so the refusal teaches the model to shorten summary and move the
+    // overflow into `details` (deliberately uncapped). Judged on the raw argument,
+    // like the scripted-exit gate above — no JSON-schema validator exists here.
+    if (typeof content?.summary === 'string' && content.summary.length > MAX_END_TURN_SUMMARY_LENGTH) {
+      throw new TypeError(
+        `end-turn summary is ${content.summary.length} characters; the limit is ${MAX_END_TURN_SUMMARY_LENGTH} (Markdown included). `
+        + 'Shorten summary to one or two sentences plus 2-5 one-line bullets, and move everything longer into details (details is uncapped).',
+      );
+    }
     logScriptExec('end-turn-permitted', {
       agent: typeof context.agent?.id === 'string' ? context.agent.id : null,
       reason: typeof content?.reason === 'string' && content.reason ? content.reason : 'none',
