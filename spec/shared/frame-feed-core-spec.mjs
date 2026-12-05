@@ -1,0 +1,122 @@
+'use strict';
+
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  countFrameFeed,
+  parseFeedParams,
+  selectFrameFeedPage,
+} from '../../src/shared/frame-feed-core.mjs';
+
+// Specs 8 + 23 (filter-system.md §13), pinned against §10.1's wire table.
+// The core owns the SEMANTICS over plain rows ({path, body, updated_at});
+// drivers may push pieces down as an optimization, never as a different
+// answer. "Chunks slice AFTER filtering" is the whole point of 8c.
+
+function row(path, updated, extra = {}) {
+  const frameID = path.split('/').pop().replace(/\.json$/, '');
+  // The core returns BODIES; the test body mirrors the row metadata (path,
+  // updated_at) so assertions can read cursor/order values off the frame.
+  return {
+    path,
+    updated_at: updated,
+    body: { id: frameID, type: 'AgentMessage', path, updated_at: updated, ...extra },
+  };
+}
+
+const SESSION_A = '/kikx/sessions/aaa-111/interactions/i1/frames/';
+const SESSION_B = '/kikx/sessions/bbb-222/interactions/i1/frames/';
+
+const ROWS = [
+  row(`${SESSION_A}0000000000000010-Question-q1.json`, 1000, { type: 'Question', content: { text: 'deploy status?' } }),
+  row(`${SESSION_A}0000000000000020-AgentMessage-m1.json`, 2000, { content: { text: 'hello world' } }),
+  row(`${SESSION_B}0000000000000030-Question-q2.json`, 3000, { type: 'Question', content: { text: 'unrelated' } }),
+  row(`${SESSION_A}0000000000000040-AgentMessage-m2.json`, 4000, { content: { text: 'deploy finished' } }),
+  row(`${SESSION_B}0000000000000050-ShellToolFrame-t1.json`, 5000),
+];
+
+test('23. absent type = ALL types; present type = inclusion list', () => {
+  const absent = parseFeedParams(new URLSearchParams(''));
+  assert.equal(absent.types, null, 'no type param means no type constraint');
+
+  const present = parseFeedParams(new URLSearchParams('type=Question'));
+  assert.deepEqual(present.types, [ 'Question' ]);
+
+  const all = selectFrameFeedPage(ROWS, { ...absent, limit: 100 });
+  assert.equal(all.frames.length, 5, 'untyped feed serves every type');
+
+  const onlyQuestions = selectFrameFeedPage(ROWS, { ...present, limit: 100 });
+  assert.equal(onlyQuestions.frames.length, 2);
+  assert.ok(onlyQuestions.frames.every((frame) => frame.type === 'Question'));
+});
+
+test('8a. ownership clamp + scope: absent s serves the allowed set, foreign s serves nothing', () => {
+  const allowed = new Set([ 'aaa-111' ]);
+  const open = selectFrameFeedPage(ROWS, { ...parseFeedParams(new URLSearchParams('')), allowedSessionIDs: allowed, limit: 100 });
+  assert.equal(open.frames.length, 3, 'allowed sessions only');
+  assert.ok(open.frames.every((frame) => frame.path.includes('/kikx/sessions/aaa-111/')));
+
+  const scoped = selectFrameFeedPage(ROWS, {
+    ...parseFeedParams(new URLSearchParams('s=bbb-222')),
+    allowedSessionIDs: allowed,
+    limit: 100,
+  });
+  assert.equal(scoped.frames.length, 0, 's outside the visible set serves nothing (200, empty)');
+
+  const inSet = selectFrameFeedPage(ROWS, {
+    ...parseFeedParams(new URLSearchParams('s=aaa-111')),
+    allowedSessionIDs: allowed,
+    limit: 100,
+  });
+  assert.equal(inSet.frames.length, 3);
+});
+
+test('8b. newest-first by updated_at, keyset cursors page through MATCHES', () => {
+  const first = selectFrameFeedPage(ROWS, { ...parseFeedParams(new URLSearchParams('')), limit: 2 });
+  assert.deepEqual(first.frames.map((frame) => frame.updated_at), [ 5000, 4000 ]);
+  assert.equal(first.hasMore, true);
+
+  const second = selectFrameFeedPage(ROWS, {
+    ...parseFeedParams(new URLSearchParams(`before=${first.frames[1].updated_at}`)),
+    limit: 2,
+  });
+  assert.deepEqual(second.frames.map((frame) => frame.updated_at), [ 3000, 2000 ], 'cursors walk matches, never raw rows');
+
+  const tail = selectFrameFeedPage(ROWS, {
+    ...parseFeedParams(new URLSearchParams(`before=${second.frames[1].updated_at}`)),
+    limit: 2,
+  });
+  assert.deepEqual(tail.frames.map((frame) => frame.updated_at), [ 1000 ]);
+  assert.equal(tail.hasMore, false);
+});
+
+test('8c. chunks slice AFTER filtering (limit counts matches, not rows)', () => {
+  const page = selectFrameFeedPage(ROWS, {
+    ...parseFeedParams(new URLSearchParams('type=Question')),
+    limit: 1,
+  });
+  assert.equal(page.frames.length, 1);
+  assert.equal(page.frames[0].updated_at, 3000, 'the newest MATCH, not the newest raw row');
+  assert.equal(page.hasMore, true, 'older matches still exist past the raw-row gap');
+
+  const q = parseFeedParams(new URLSearchParams('q=deploy'));
+  const searched = selectFrameFeedPage(ROWS, { ...q, limit: 100 });
+  assert.equal(searched.frames.length, 2, 'q rides every page request');
+
+  const fOff = parseFeedParams(new URLSearchParams('f_question=0'));
+  assert.deepEqual(fOff.filters.question, false, 'f_* deltas parse into the same bag');
+  const withoutQuestions = selectFrameFeedPage(ROWS, { ...fOff, limit: 100 });
+  assert.equal(withoutQuestions.frames.length, 3);
+});
+
+test('8d. counts mirror the same params (path-only classification)', () => {
+  const counts = countFrameFeed(ROWS.map((entry) => entry.path), parseFeedParams(new URLSearchParams('type=Question')));
+  const total = Object.values(counts).reduce((sum, value) => sum + (Number(value) || 0), 0);
+  assert.equal(total, 2, 'counts describe the same admitted set, classified from paths');
+});
+
+test('status param parses and plumbs (semantics land with S8 vocabulary)', () => {
+  assert.deepEqual(parseFeedParams(new URLSearchParams('')).statuses, null);
+  assert.deepEqual(parseFeedParams(new URLSearchParams('status=open')).statuses, [ 'open' ]);
+});

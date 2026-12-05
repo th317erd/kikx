@@ -51,19 +51,26 @@ export {
 };
 
 export function defaultFrameFilters() {
-  return defaultFrameWindowFilters();
+  return { ...defaultFrameWindowFilters(), scope: 'all' };
+}
+
+// `scope` is a VALUE key (kind `scope`, §3 of the filter-system plan): it
+// rides normalize/signature/params but is never a toggle row — master/solo
+// and `toggleFilter` ignore it because they iterate FILTER_KEYS.
+function normalizeScope(value) {
+  return typeof value === 'string' && value.trim() !== '' ? value.trim() : 'all';
 }
 
 export function normalizeFrameFilters(filters) {
-  return normalizeWindowFilters(filters);
+  return { ...normalizeWindowFilters(filters), scope: normalizeScope(filters?.scope) };
 }
 
 export function cloneFrameFilters(filters) {
-  return { ...normalizeWindowFilters(filters) };
+  return normalizeFrameFilters(filters);
 }
 
 export function toggleFilter(filters, key) {
-  let next = normalizeWindowFilters(filters);
+  let next = normalizeFrameFilters(filters);
   if (!FILTER_KEYS.includes(key))
     return next;
 
@@ -79,7 +86,7 @@ export function toggleFilter(filters, key) {
 // category) restores every category so the view cannot become empty by
 // accident.
 export function onlyFilter(filters, key) {
-  let normal = normalizeWindowFilters(filters);
+  let normal = normalizeFrameFilters(filters);
 
   // Ctrl+Click on a gate row means "this reveal, on" — it must not clear the
   // category selection, or isolating the reveal would empty the thread.
@@ -102,7 +109,7 @@ export function onlyFilter(filters, key) {
 }
 
 export function allFilters(filters, value = true) {
-  let next = normalizeWindowFilters(filters);
+  let next = normalizeFrameFilters(filters);
   for (let key of CATEGORY_KEYS)
     next[key] = value === true;
 
@@ -113,7 +120,7 @@ export function allFilters(filters, value = true) {
 // the gate rows are not selectors and must not make the master row read
 // "mixed" merely because Deleted is off.
 export function everyFilterOn(filters) {
-  let normal = normalizeWindowFilters(filters);
+  let normal = normalizeFrameFilters(filters);
   return CATEGORY_KEYS.every((key) => normal[key] === true);
 }
 
@@ -133,19 +140,19 @@ export function stateHasFilters(state = {}) {
 }
 
 export function noFilterOn(filters) {
-  let normal = normalizeWindowFilters(filters);
+  let normal = normalizeFrameFilters(filters);
   return CATEGORY_KEYS.every((key) => normal[key] === false);
 }
 
 // Pinned-row toggle: if anything is off, turn everything on; otherwise turn
 // everything off. The three-state rendering (indeterminate) lives in the popup.
 export function toggleAllFilters(filters) {
-  let normal = normalizeWindowFilters(filters);
+  let normal = normalizeFrameFilters(filters);
   return allFilters(normal, !everyFilterOn(normal));
 }
 
 export function filterSummary(filters) {
-  let normal = normalizeWindowFilters(filters);
+  let normal = normalizeFrameFilters(filters);
   if (everyFilterOn(normal))
     return 'on';
   if (noFilterOn(normal))
@@ -157,7 +164,7 @@ export function filterSummary(filters) {
 // Short label for the button's title, e.g. "All frames" or "Sessions + 2 more",
 // so a person can tell what is hidden without opening the popup.
 export function filterButtonSummary(filters) {
-  let normal = normalizeWindowFilters(filters);
+  let normal = normalizeFrameFilters(filters);
   let selected = CATEGORY_KEYS.filter((key) => normal[key] === true);
   let labelFor = (key) => FILTER_ROWS.find((row) => row.key === key)?.label || key;
 
@@ -182,14 +189,17 @@ export function filterButtonSummary(filters) {
 // keeps the URL short and keeps "no params" meaning "the default view", which
 // is also the server's fast path.
 export function frameFilterSearchParams(filters, query = '') {
-  let normal = normalizeWindowFilters(filters);
-  let defaults = defaultFrameWindowFilters();
+  let normal = normalizeFrameFilters(filters);
+  let defaults = defaultFrameFilters();
   let params = new URLSearchParams();
 
   for (let key of FILTER_KEYS) {
     if (normal[key] !== defaults[key])
       params.set(`f_${key}`, normal[key] === true ? '1' : '0');
   }
+
+  if (normal.scope !== defaults.scope)
+    params.set('s', normal.scope);
 
   let normalizedQuery = normalizeFrameQuery(query);
   if (normalizedQuery !== '')
@@ -202,8 +212,10 @@ export function frameFilterSearchParams(filters, query = '') {
 // reload is actually needed. Changing a checkbox must refetch; re-rendering the
 // same state must not.
 export function frameFiltersSignature(filters, query = '') {
-  let normal = normalizeWindowFilters(filters);
+  let normal = normalizeFrameFilters(filters);
+  let defaults = defaultFrameFilters();
   let parts = FILTER_KEYS.map((key) => `${key}:${normal[key] === true ? 1 : 0}`);
+  parts.push(`s:${normal.scope}`);
   parts.push(`q:${normalizeFrameQuery(query)}`);
   return parts.join(',');
 }
@@ -217,7 +229,7 @@ export function frameFiltersSignature(filters, query = '') {
 
 export const classifyFrame = frameFilterCategories;
 export const filterCounts = frameFilterCounts;
-export const wantsDeletedFrames = (filters) => normalizeWindowFilters(filters).deleted === true;
+export const wantsDeletedFrames = (filters) => normalizeFrameFilters(filters).deleted === true;
 export const frameMatchesFilters = (frame, filters, query = '') => (
   frameMatchesWindowFilters(frame, filters, query)
 );
@@ -225,6 +237,6 @@ export const frameMatchesFilters = (frame, filters, query = '') => (
 // Does a frame pass the current filter set? Used only to explain an empty
 // already-loaded window; it never decides what the server sends.
 export function applyFrameFilters(frames, filters, query = '') {
-  let normal = normalizeWindowFilters(filters);
+  let normal = normalizeFrameFilters(filters);
   return (Array.isArray(frames) ? frames : []).filter((frame) => frameMatchesWindowFilters(frame, normal, query));
 }
