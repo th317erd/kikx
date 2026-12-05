@@ -439,9 +439,11 @@ class ContinuingAgentProvider extends AgentInterface {
 test('production passes the request overhead into prepareAgentContext (the 30% trigger must count the whole request)', async () => {
   // The trigger compares (history + usageOverheadTokens) against a ratio of the
   // window. The builder always accepted the overhead, but nothing in production
-  // supplied it, so it was 0 and the trigger measured history alone -- the "30%"
-  // threshold actually fired at 31.3% real fill on a 128k window and 35.2% on a
-  // 32k window.
+  // supplied it, so it was 0 and the trigger measured history alone -- which made
+  // it fire at 23.6% of the hard limit on 32k, 128k and 200k alike: EARLY, not
+  // late. With the overhead counted it fires at 27.2% / 24.4% / 24.1%.
+  // (An earlier draft of this comment claimed 31.3% at 128k and 35.2% at 32k.
+  //  That was wrong -- wrong denominator -- and is retired; do not reintroduce it.)
   //
   // This test drives the REAL plugin and records what the compaction service is
   // handed. Removing the pass-through in agent-route-frame-plugin.mjs must turn
