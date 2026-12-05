@@ -190,3 +190,88 @@ export function resolveContextWindowTokens(params = {}) {
 
   return null;
 }
+
+// Non-history tokens this request carries: the system prompt, Brief A when it
+// is sent, and Brief B (the per-turn envelope). Excludes projected history,
+// which the caller counts separately.
+//
+// Why this exists: the compaction trigger computes
+// `countFrameTokens(contextFrames) + usageOverheadTokens`
+// (frame-context-builder.mjs:59). The builder always accepted that overhead, but
+// no production caller supplied it, so it was 0 and the trigger measured history
+// alone. MEASURED (see the spec for the harness):
+//   - a typical coordinator turn carries 4,205 non-history tokens;
+//   - with the overhead omitted, the trigger fired at 23.6% of the hard limit on
+//     32k, 128k and 200k windows alike -- i.e. the requested "~30%" was
+//     under-shooting by about a fifth, and the agent compacted earlier than asked.
+//   - with it counted, the same windows fire at 27.2% / 24.4% / 24.1%.
+// The remaining gap to 30% is NOT this function: countFrameTokens over-counts
+// rendered history by ~8% (it measures the serialized frame rather than the turn
+// the provider receives), which pushes the other way, and tool schemas --
+// uncounted here, see below -- push back again. Both are pre-existing and
+// recorded rather than silently absorbed here.
+//
+// Deliberately pure: it runs BEFORE the provider is constructed
+// (agent-route-frame-plugin.mjs prepares context ahead of `createProvider`), so
+// it cannot ask a provider for its tool schema. That ordering is also why this
+// value was previously left at 0.
+//
+// KNOWN UNDER-COUNT, stated rather than hidden: tool schemas are not included.
+// They are only known once a provider exists, and a tool-heavy agent can carry
+// 10-30k schema tokens. Erring low keeps the trigger from firing on a phantom
+// cost; the effect is that tool-heavy agents still compact a little late.
+export function estimateRequestOverheadTokens(params = {}) {
+  // Mirrors buildModelMessages() message for message. It does NOT re-derive the
+  // composition, because two independent derivations drift: rebuilding Brief B
+  // with an empty `startBriefText` and adding Brief A separately undercounted by
+  // 2 characters, since the builder splices Brief A in as extra array elements
+  // and each one adds a '\n' join. Parity is pinned by a test that compares this
+  // number against the real assembled request.
+  //
+  // Pure and side-effect free: it never mutates the start-brief marker (only
+  // markStartBriefSent does that), and it is safe to call before the provider
+  // exists. Timestamps inside the brief are fixed-width, so a millisecond
+  // boundary between this call and the real build cannot change the LENGTH.
+  let systemPrompt = typeof params.systemPrompt === 'string' && params.systemPrompt.trim() !== ''
+    ? params.systemPrompt
+    : DEFAULT_SESSION_SYSTEM_PROMPT;
+
+  // Accumulate characters and round once: the request is one request, so
+  // ceiling each piece separately drifts a token or two upward.
+  let totalChars = String(systemPrompt ?? '').length;
+
+  let isRawPrompt = params.rawPrompt === true || params.compaction === true || params.oneShot === true;
+
+  // Raw-prompt mode (one-shot / compaction) sends only [system, prompt] -- no
+  // Brief A, no envelope. Charging the envelope here would over-count, and
+  // over-counting fires compaction early, which is a cost, not a safe default.
+  if (isRawPrompt) {
+    let raw = resolvePromptContent(params);
+    if (typeof raw === 'string' && raw.trim() !== '')
+      totalChars += raw.length;
+    return Math.max(0, Math.ceil(totalChars / 4));
+  }
+
+  // Brief A is included only when buildModelMessages' identical check would
+  // include it. shouldSendStartBrief is a read; it does not set the marker.
+  let startBriefText = '';
+  if (shouldSendStartBrief(params).send === true) {
+    let startBrief = buildStartBrief(params);
+    if (typeof startBrief?.text === 'string' && startBrief.text.trim() !== '')
+      startBriefText = startBrief.text;
+  }
+
+  let messageBrief = buildMessageBrief({
+    ...params,
+    messageText: resolvePromptContent(params),
+    startBriefText,
+  });
+  let briefContent = typeof messageBrief?.text === 'string' ? messageBrief.text : '';
+  // Same fallback buildModelMessages applies: providers fall back to the raw
+  // prompt when no brief text can be produced.
+  if (briefContent.trim() === '')
+    briefContent = String(resolvePromptContent(params) ?? '');
+  totalChars += briefContent.length;
+
+  return Math.max(0, Math.ceil(totalChars / 4));
+}

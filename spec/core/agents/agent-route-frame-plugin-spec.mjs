@@ -436,6 +436,59 @@ class ContinuingAgentProvider extends AgentInterface {
   }
 }
 
+test('production passes the request overhead into prepareAgentContext (the 30% trigger must count the whole request)', async () => {
+  // The trigger compares (history + usageOverheadTokens) against a ratio of the
+  // window. The builder always accepted the overhead, but nothing in production
+  // supplied it, so it was 0 and the trigger measured history alone -- the "30%"
+  // threshold actually fired at 31.3% real fill on a 128k window and 35.2% on a
+  // 32k window.
+  //
+  // This test drives the REAL plugin and records what the compaction service is
+  // handed. Removing the pass-through in agent-route-frame-plugin.mjs must turn
+  // this red; asserting on the estimator alone would not (that spec is a pure
+  // unit of the estimator and stays green without the wiring).
+  let seen = [];
+  let compactionService = {
+    async prepareAgentContext(input) {
+      seen.push(input);
+      return null;
+    },
+  };
+
+  let runtime = createRuntime({
+    session: { participantAgentIDs: [ 'agent_1' ] },
+    agents: new Map([
+      [ 'agent_1', {
+        id: 'agent_1',
+        name: 'Coder',
+        pluginID: 'streaming-agent',
+        config: { model: 'test-model' },
+        secrets: { apiKey: 'sk-test' },
+        enabled: true,
+      } ],
+    ]),
+    services: { compactionService },
+  });
+
+  await runtime.createSession({ title: 'Scratch', participantAgentIDs: [ 'agent_1' ] });
+  await runtime.appendUserMessage('ses_1', { text: 'hello', userID: 'usr_1' });
+
+  assert.equal(seen.length, 1, 'the compaction service must be consulted exactly once');
+  let overhead = seen[0].usageOverheadTokens;
+
+  // 0 is precisely the bug: it makes the trigger blind to the prompt.
+  assert.ok(
+    Number.isInteger(overhead) && overhead > 0,
+    `usageOverheadTokens must be a positive integer, got ${overhead}`,
+  );
+
+  // It must be big enough to be the system prompt, not a token gesture.
+  assert.ok(
+    overhead > 500,
+    `the system prompt alone is far larger than ${overhead} tokens`,
+  );
+});
+
 test('AgentRouteFramePlugin dispatches normal user messages to invited provider plugins', async () => {
   let runtime = createRuntime({
     session: {

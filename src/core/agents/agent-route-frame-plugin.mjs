@@ -14,6 +14,7 @@ import {
   resolveRouteTargets,
   shouldRouteToAgents,
 } from './agent-route/targeting.mjs';
+import { estimateRequestOverheadTokens } from '../plugins/agent-model-context.mjs';
 import { totalTokensUsed } from './agent-route/usage.mjs';
 import { normalizeContinuation } from './agent-route/continuation.mjs';
 import { AgentRouteFramePluginBase } from './agent-route/agent-route-frame-plugin-base.mjs';
@@ -268,6 +269,21 @@ export class AgentRouteFramePlugin extends AgentRouteFramePluginBase {
       let compactionService = resolveService(services, 'compactionService');
       let contextMemory = null;
       if (typeof compactionService?.prepareAgentContext === 'function') {
+        // Count what this request will really carry, not just the projected
+        // history. Measured without it: the 30% trigger actually fired at 23.6%
+        // of the hard limit (32k, 128k and 200k alike), so agents compacted
+        // earlier than the threshold asks. The estimate is pure and runs before
+        // the provider exists, so tool schemas are deliberately NOT included
+        // (see the estimator's comment, which also records the ~8% over-count
+        // in countFrameTokens and the remaining gap to a true 30%).
+        let usageOverheadTokens = estimateRequestOverheadTokens({
+          session: this.context.session,
+          frame,
+          agent,
+          participantAgents,
+          coordinatorAgentID,
+          config: agent?.config || {},
+        });
         contextMemory = await compactionService.prepareAgentContext({
           session: this.context.session,
           frameEngine: this.context.engine,
@@ -277,6 +293,7 @@ export class AgentRouteFramePlugin extends AgentRouteFramePluginBase {
           services,
           routerContext: this.context,
           coordinatorAgentID,
+          usageOverheadTokens,
         });
         if (Array.isArray(contextMemory?.frames))
           sessionFrames = contextMemory.frames;
