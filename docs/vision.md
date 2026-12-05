@@ -196,12 +196,21 @@ cancel request naming the one agent whose brain it belongs to
 click issues none. The blast radius is therefore tested as a shape and as a
 request, not merely asserted in source.
 
-What is still missing is the other half of the asymmetry in practice: the
-cascade exists and is pinned (`spec/core/agents/agent-cancellation-spec.mjs`),
-but no browser test drives *stopping the coordinator* through the interface and
-observes the rest of the team halt. Until that runs against a deployed
-instance, treat the cascade as proven by argument and by unit test, not by a
-stopped team.
+The other half of the asymmetry is now measured through the interface, not
+argued from source: `spec/ui/playwright/coordinator-stop-cascade-playwright.mjs`
+drives a real browser, clicks the coordinator's hexagon, and asserts what the
+server answered and what the transcript recorded — 200, `cascaded: true`, and
+every participant suspended. It carries its own controls, because the assertion
+is worthless without them: in the same fixture a specialist's hexagon must
+suspend exactly one agent, so a route that always halted everybody cannot pass;
+and an unresolvable target must fail closed with a 404 having suspended nobody.
+Green 2/2 on `0bc5278b`, and red under a mutation that forces the cascade off —
+so the test is load-bearing, not decorative.
+
+That is still not the production claim. The fixture starts its own server
+against a scripted session and no agent in it ever runs a real provider turn, so
+what is proven is the shape, the request and the server's cascade response. A
+team going quiet mid-flight against a deployed instance remains unobserved.
 
 **7. A working memory that stays small enough to think in.** Evidence beats
 intuition here, and the evidence is blunt: a full context hurts. Studies of

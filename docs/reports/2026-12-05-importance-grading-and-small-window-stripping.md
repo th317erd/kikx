@@ -148,15 +148,37 @@ Fix in the working tree: `hasNewContent` guard + `shouldCompact` requires it. 13
   tool exposure**. `AGENT_TOOL_DEFINITIONS` entries carry no `level` field, and
   `shouldExposeLoopTool` takes no window.
 
-## 9. IMPLEMENTED 2026-12-05 — (1) the double-charge, fixed
+## 9. IMPLEMENTED 2026-12-05 — (1) the reserve and the overhead no longer budget the same material
 
-Owner ruling: *"1) Yes, 2) Yes"* — fix the double-charge now, then grade the tools.
+Owner ruling: *"1) Yes, 2) Yes"* — fix the accounting now, then grade the tools.
 
-Source of the defect is a contradiction inside the ratified plan itself
+**Read this with section 5, which retracts the "double-charge" label and stands.** The two
+sections described one measurement from two directions and are reconciled here rather than
+left looking contradictory:
+
+- **Section 5 is right about the arithmetic.** `frames + overhead + reserve <= window` was
+  self-consistent; nothing was literally subtracted twice, and the "12,854 = 39.2%" figure
+  did add a numerator to a denominator.
+- **This section is right about the budget.** The reserve's own comment
+  (`frame-context-builder.mjs:24-26`) names what it covers — "system prompt, start brief,
+  tool-schema headroom and the output reserve" — and `estimateRequestOverheadTokens`
+  measures the first two. So the same material was budgeted twice *by intent*, and the
+  window paid for the system prompt and brief whether or not they had already been measured.
+  On a 32k window that withheld 12,854 tokens of the 32,768 before a single frame of
+  history.
+
+What landed is therefore not a bug fix for a subtraction error but a simplification of two
+budgets into one floor on total fixed cost. The defect name in the commit subject
+("count fixed request cost once, not twice") describes the behaviour, not a proven
+double-subtraction; section 5's retraction of the stronger claim is the accurate one.
+
+Where the two budgets came from is a contradiction inside the ratified plan itself
 (`docs/history/plans/completed/kikx-compaction.md:162-163`), which states **both**
 `hardLimit = smallestWindow - baseReserve` **and** "count the full projected request (system +
-Brief A + tools + message + history)". Implemented literally together, the prompt is subtracted
-from the window *and* added to the numerator.
+Brief A + tools + message + history)". The first sentence prices the prompt by subtraction and
+the second prices it by addition, and each was implemented where it was written. That is the
+origin of the double budgeting — two instructions, one charge each — not a single arithmetic
+slip.
 
 The fix, in `frame-context-builder.mjs` `build()`:
 
