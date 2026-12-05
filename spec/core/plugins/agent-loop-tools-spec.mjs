@@ -52,7 +52,10 @@ test('end-turn keeps a goals paragraph before the step bullets and long details 
 
   assert.equal(control.type, 'LoopControl');
   assert.equal(control.action, 'finalize');
-  assert.equal(state.finalFrame.type, 'AgentMessage');
+  // Filter-system §1: the end-turn report IS the Update message — it rides
+  // the EndTurnToolFrame type (inbox + agent categories, Update card in the
+  // client). content shape is untouched: same summary/details/turnReport.
+  assert.equal(state.finalFrame.type, 'EndTurnToolFrame');
   assert.equal(
     state.finalFrame.content.summary,
     'Synced the branch and verified it with the focused spec.\n\n- Synced the branch.\n- Ran the focused spec.',

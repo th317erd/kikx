@@ -138,9 +138,12 @@ export function createLoopTools(state, context) {
     }
     let hasText = typeof normalized.text === 'string' && normalized.text.trim() !== '';
     state.finalFrame = hasText
-      ? { type: 'AgentMessage', content: normalized }
+      // Filter-system §1: the end-turn report IS the Update message — same
+      // content (summary/details/turnReport untouched), new type so it rides
+      // the Inbox membership + the Update card.
+      ? { type: 'EndTurnToolFrame', content: normalized }
       : null;
-    // The loop dispatches this after the final AgentMessage is yielded and
+    // The loop dispatches this after the final message is yielded and
     // committed, so the coordinator does not race the child's visible report.
     if ((hasText && (summary !== '' || details !== '')) || reason !== '')
       state.endTurnNotice = {

@@ -725,7 +725,8 @@ test('AgentInterface base loop exposes response tools that can finalize without 
 
   assert.deepEqual(outputs, [
     {
-      type: 'AgentMessage',
+      // Filter-system §1: the end-turn report rides EndTurnToolFrame.
+      type: 'EndTurnToolFrame',
       content: { text: 'tool final answer' },
     },
     {
@@ -893,8 +894,9 @@ test('end-turn with a summary notifies the nearest non-self coordinator after th
     sequence.push(output.type);
   }
 
-  assert.deepEqual(outputs.map((output) => output.type), [ 'AgentMessage', 'Done' ]);
-  assert.deepEqual(sequence, [ 'AgentMessage', 'notice', 'Done' ]);
+  // Filter-system §1: the end-turn report IS the Update message (type change).
+  assert.deepEqual(outputs.map((output) => output.type), [ 'EndTurnToolFrame', 'Done' ]);
+  assert.deepEqual(sequence, [ 'EndTurnToolFrame', 'notice', 'Done' ]);
   assert.equal(postedFrames.length, 1);
   assert.equal(postedFrames[0].sessionID, parent.id);
   assert.equal(postedFrames[0].authorID, 'agent_1');
@@ -949,7 +951,7 @@ test('a failed coordinator notice does not prevent the final end-turn report', a
     },
   })));
 
-  assert.deepEqual(outputs.map((output) => output.type), [ 'AgentMessage', 'Done' ]);
+  assert.deepEqual(outputs.map((output) => output.type), [ 'EndTurnToolFrame', 'Done' ]);
   assert.equal(warnings.length, 1);
   assert.match(warnings[0], /Unable to notify the coordinator/);
   assert.match(warnings[0], /store unavailable/);
@@ -1017,7 +1019,8 @@ test('AgentInterface base loop forwards provider Done usage through the agent lo
 
   assert.deepEqual(outputs, [
     {
-      type: 'AgentMessage',
+      // Filter-system §1: end-turn report type.
+      type: 'EndTurnToolFrame',
       content: { text: 'usage answer' },
     },
     {

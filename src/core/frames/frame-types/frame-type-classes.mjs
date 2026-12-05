@@ -13,6 +13,7 @@ import { FrameTypeCompactionFrame } from './frame-type-compaction-frame.mjs';
 import { FrameTypeToolCall } from './frame-type-tool-call.mjs';
 import { FrameTypeToolResult } from './frame-type-tool-result.mjs';
 import { FrameTypeAgentProgress } from './frame-type-agent-progress.mjs';
+import { FrameTypeEndTurn } from './frame-type-end-turn.mjs';
 
 export const FRAME_TYPE_CLASSES = {
   UserMessage: FrameTypeUserMessage,
@@ -23,6 +24,7 @@ export const FRAME_TYPE_CLASSES = {
   ToolCall: FrameTypeToolCall,
   ToolResult: FrameTypeToolResult,
   AgentProgress: FrameTypeAgentProgress,
+  EndTurnToolFrame: FrameTypeEndTurn,
 };
 
 // Registry keys: 'FrameType' + type, plus the default fallback key.

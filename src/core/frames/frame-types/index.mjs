@@ -22,3 +22,4 @@ export { FrameTypeCompactionFrame } from './frame-type-compaction-frame.mjs';
 export { FrameTypeToolCall } from './frame-type-tool-call.mjs';
 export { FrameTypeToolResult } from './frame-type-tool-result.mjs';
 export { FrameTypeAgentProgress } from './frame-type-agent-progress.mjs';
+export { FrameTypeEndTurn } from './frame-type-end-turn.mjs';

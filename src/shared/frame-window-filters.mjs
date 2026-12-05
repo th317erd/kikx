@@ -123,7 +123,7 @@ export function frameCategoriesFromType(type) {
   // user-authored; agent prose and agent progress are both agent output.
   if (value === 'UserMessage' || value === 'UserDraft')
     keys.add('user');
-  if (value === 'AgentMessage' || value === 'AgentProgress')
+  if (value === 'AgentMessage' || value === 'AgentProgress' || value === 'EndTurnToolFrame')
     keys.add('agent');
   if (value === 'Question')
     keys.add('question');
@@ -140,7 +140,10 @@ export function frameCategoriesFromType(type) {
     keys.add('compaction');
   if (isCommandFrameType(value))
     keys.add('commands');
-  if (isToolFrameType(value))
+  // EndTurnToolFrame follows the tool-frame naming convention for the path
+  // prefilter, but an end-turn summary is agent prose — filing it under Tools
+  // (the suffix would) mis-filed every Update.
+  if (isToolFrameType(value) && value !== 'EndTurnToolFrame')
     keys.add('tools');
 
   return FRAME_FILTER_CATEGORY_KEYS.filter((key) => keys.has(key));
@@ -301,6 +304,7 @@ const AUTHORED_TYPES = Object.freeze(new Set([
   'UserDraft',
   'AgentMessage',
   'AgentProgress',
+  'EndTurnToolFrame',
   'Question',
 ]));
 
@@ -344,7 +348,11 @@ export function frameFilterCategories(frame) {
 // classified the day it is written.
 const SINGLE_TYPE_CATEGORIES = Object.freeze({
   user: Object.freeze([ 'UserMessage', 'UserDraft' ]),
-  agent: Object.freeze([ 'AgentMessage', 'AgentProgress' ]),
+  agent: Object.freeze([ 'AgentMessage', 'AgentProgress', 'EndTurnToolFrame' ]),
+  // The Inbox facet is type-decidable: its two big-update sources (the
+  // convention comment above). Without this the solo-Inbox selection narrowed
+  // to [] — which rejects EVERY path instead of the Update sources.
+  inbox: Object.freeze([ 'AgentProgress', 'EndTurnToolFrame' ]),
   question: Object.freeze([ 'Question' ]),
   compaction: Object.freeze([ 'CompactionFrame' ]),
 });
