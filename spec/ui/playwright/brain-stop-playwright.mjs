@@ -58,13 +58,13 @@ async function openThinkingSession(page, fixture) {
 // Start one agent thinking. Identity travels the same way production sends it:
 // BeginTyping names the agent, and the rack must carry that identity through to
 // the panel so the STOP knows which mind it is aimed at.
-async function startThinking(page, sessionID, { agentID = 'agent_1', agentName = 'Zav' } = {}) {
-  await page.evaluate(({ sessionID, agentID, agentName }) => {
+async function startThinking(page, sessionID, { agentID = 'agent_1', agentName = 'Zav', text = 'weighing the next step' } = {}) {
+  await page.evaluate(({ sessionID, agentID, agentName, text }) => {
     let app = document.querySelector('kikx-app');
     let send = (frame) => app._onRuntimeEvent({ data: JSON.stringify({ type: 'frame.phantom', sessionID, frame: { sessionID, ...frame } }) });
     send({ id: 'resp_stop:typing', type: 'BeginTyping', phantom: true, responseFrameID: 'resp_stop', content: { agentID, agentName } });
-    send({ id: 'resp_stop:thinking', type: 'AgentThinking', phantom: true, responseFrameID: 'resp_stop', content: { text: 'weighing the next step' } });
-  }, { sessionID, agentID, agentName });
+    send({ id: 'resp_stop:thinking', type: 'AgentThinking', phantom: true, responseFrameID: 'resp_stop', content: { text } });
+  }, { sessionID, agentID, agentName, text });
   await page.waitForTimeout(300);
 
   let brainCount = await page.locator('.kikx-thinking-brain').count();
@@ -375,6 +375,135 @@ test('the same hover without a press stops nothing', async (t) => {
     });
     assert.equal(stillThinking.panels, 1, 'the agent is still mounted and thinking');
     assert.equal(stillThinking.tipHidden, false, 'the window stayed open under the hovering pointer');
+  } finally {
+    await browser.close().catch(() => {});
+    await fixture.close();
+  }
+});
+
+test('the rail layout survives a phone viewport without squeezing the text away', async (t) => {
+  let chromePath = findChromeExecutable();
+  if (!chromePath) {
+    t.skip('real-browser coverage requires Chrome');
+    return;
+  }
+
+  // Why this test exists: the change widened the tip from 22rem to 26rem and
+  // gave the rail 95px of its own column, with a cap of min(26rem, 72vw). On a
+  // 390px phone that cap leaves the TEXT column only 281 - 96 = 185px, and
+  // nothing in the 1280x800 lane can see that. Vision property 6 says the
+  // window must work "on a desktop window and on a phone", so the left-rail
+  // layout has to hold there too, not merely avoid crashing.
+  let fixture = await startStagehandUIServer({
+    sessions: [ { id: 'session_1', title: 'Brain STOP on a phone', messageCount: 0 } ],
+  });
+
+  let browser = await chromium.launch({
+    headless: true,
+    executablePath: chromePath,
+    chromiumSandbox: false,
+    args: [ '--no-sandbox', '--disable-setuid-sandbox' ],
+  });
+
+  try {
+    let page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    let sessionID = await openThinkingSession(page, fixture);
+    // Multi-line on purpose: the panel builds .kikx-thinking-tip__line elements
+    // from the text, so a one-line text leaves nothing to measure the line
+    // height from and the "2.4 visible lines" floor becomes vacuous.
+    let phoneText = Array.from({ length: 12 }, (_, i) => `phone thinking line ${i + 1}`).join('\n');
+    await startThinking(page, sessionID, { text: phoneText });
+
+    // The tip is position: fixed and is placed by _positionTip(), which needs a
+    // brain to anchor to and a hover to trigger. First attempt at this test
+    // measured WITHOUT opening the window and got 0x0 boxes on BOTH the target
+    // and the pre-change tree -- a "failure" that proved nothing and a "pass"
+    // that would have proved nothing either. Open it the same way the desktop
+    // test does.
+    await page.locator('.kikx-thinking-brain').first().hover({ timeout: 5000 });
+    await page.waitForTimeout(120);
+
+    let geometry = await page.evaluate(() => {
+      let tipElement = document.querySelector('.kikx-thinking-tip');
+      let stop = document.querySelector('.kikx-thinking-tip__stop');
+      let railElement = document.querySelector('.kikx-thinking-tip__rail');
+      let textElement = document.querySelector('.kikx-thinking-tip__window');
+      let lineBox = document.querySelector('.kikx-thinking-tip__line')?.getBoundingClientRect() || null;
+      if (!tipElement || !stop || !textElement)
+        return { found: false };
+      let box = (node) => {
+        if (!node) return null;
+        let r = node.getBoundingClientRect();
+        return { x: r.x, y: r.y, width: r.width, height: r.height, right: r.right, bottom: r.bottom };
+      };
+      let textStyle = getComputedStyle(textElement);
+      let text = box(textElement);
+      // A rendered line box is the honest measure. When none rendered, fall back
+      // to the resolved line-height of the container and SAY SO, so the caller
+      // can tell a measured line from an inherited style value.
+      let linesElement = document.querySelector('.kikx-thinking-tip__lines');
+      let renderedLineCount = document.querySelectorAll('.kikx-thinking-tip__line').length;
+      let fallbackHeight = linesElement ? parseFloat(getComputedStyle(linesElement).lineHeight) : NaN;
+      return {
+        found: true,
+        tipHidden: tipElement.hidden === true,
+        viewportWidth: window.innerWidth,
+        tip: box(tipElement),
+        stop: box(stop),
+        rail: box(railElement),
+        railDisplay: railElement ? getComputedStyle(railElement).display : null,
+        text,
+        textVisibleHeight: text.height - parseFloat(textStyle.paddingTop) - parseFloat(textStyle.paddingBottom),
+        renderedLineCount,
+        lineHeight: lineBox ? lineBox.height : null,
+        lineHeightSource: lineBox ? 'rendered-line' : (Number.isFinite(fallbackHeight) ? 'computed-container' : 'none'),
+        lineHeightFallback: Number.isFinite(fallbackHeight) ? fallbackHeight : null,
+      };
+    });
+
+    assert.equal(geometry.found, true, 'the phone viewport renders a STOP and a text window');
+    console.log('    PHONE_LAYOUT ' + JSON.stringify(geometry));
+
+    // A box that never laid out measures 0x0, and every relationship assertion
+    // below would then compare 0 with 0 and pass. Name it, like the public probe
+    // does, so a measurement failure can never look like the owner's layout.
+    assert.equal(geometry.tipHidden, false, 'the window is actually open before it is measured');
+    for (let [label, value] of [['tip', geometry.tip], ['STOP', geometry.stop], ['text window', geometry.text]]) {
+      assert.ok(value && value.width > 1 && value.height > 1,
+        `the ${label} box has real layout at phone width (got ${value ? value.width + 'x' + value.height : 'null'})`);
+    }
+
+    // The rail must still exist and still sit left of the text at this width.
+    // A media query that collapsed the rail to nothing would pass a "no crash"
+    // check but would silently restore the stacked layout the owner rejected.
+    assert.ok(geometry.rail, 'the STOP keeps its own rail on a phone viewport');
+    assert.notEqual(geometry.railDisplay, 'none', 'the rail is rendered on a phone, not collapsed away');
+    assert.ok(geometry.stop.right <= geometry.text.x + 0.5,
+      `the STOP still sits LEFT of the text on a phone: stop right ${geometry.stop.right} vs text left ${geometry.text.x}`);
+
+    // The point of the left rail was to give the text room. Squeezing it to a
+    // sliver at phone width would defeat the owner's request on exactly the
+    // device where the rail costs the most.
+    assert.ok(geometry.text.width >= 150,
+      `the text column keeps a readable measure on a phone; measured ${geometry.text.width}px`);
+
+    // A tip wider than the viewport would clip its own text, so check the box
+    // against the real inner width rather than trusting the vw cap.
+    assert.ok(geometry.tip.x >= -0.5 && geometry.tip.right <= geometry.viewportWidth + 0.5,
+      `the window stays inside the phone viewport: x ${geometry.tip.x} .. right ${geometry.tip.right} within ${geometry.viewportWidth}`);
+
+    // Same floor as the desktop test, so "double the vertical space" is a
+    // property of the panel rather than of one viewport. Require a real rendered
+    // line: a container's inherited line-height would still divide to a number,
+    // but it would not prove the text has anywhere to be read.
+    assert.ok(geometry.renderedLineCount >= 2,
+      `the phone panel renders actual thinking lines; renderedLineCount was ${geometry.renderedLineCount}`);
+    assert.ok(geometry.lineHeightSource === 'rendered-line',
+      `the line height comes from a rendered line, not a style fallback (source: ${geometry.lineHeightSource})`);
+    assert.ok(geometry.lineHeight > 0, `the phone viewport renders at least one real line; lineHeight was ${geometry.lineHeight}`);
+    let linesVisible = geometry.textVisibleHeight / geometry.lineHeight;
+    assert.ok(linesVisible >= 2.4,
+      `the phone text band also offers at least 2.4 visible lines; measured ${linesVisible.toFixed(2)}`);
   } finally {
     await browser.close().catch(() => {});
     await fixture.close();
