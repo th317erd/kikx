@@ -57,6 +57,35 @@ Current environments explicitly select PostgreSQL. The source fallback for an un
 | `/kikx/compaction/trigger/ratio` | `KIKX_COMPACTION_TRIGGER_RATIO` | 0.3 |
 | `/kikx/compaction/hard/ratio` | `KIKX_COMPACTION_HARD_RATIO` | 1.0 |
 
+### The trigger ratio cannot be satisfied on small windows
+
+Measured 2026-12-05. The trigger compares *total* context (fixed content plus
+history) against `window * ratio`. Fixed content alone — the system prompt,
+agent briefs and tool schemas — is 4,852 base tokens plus schemas, i.e. 6,612
+tokens with 4 tools exposed and 7,825 with 9.
+
+Since `0.3 * window == 6,612` at window **22,040**, any window below roughly
+22k is permanently above the trigger on fixed content alone: compaction fires
+on every turn and can never reach 30% fill. At the 16,384-token window measured,
+context was 6,789 tokens against a 4,915-token trigger — 41.4% of the window,
+over the line before any history exists.
+
+The tool budget cannot fix this: `high`-graded tools are kept whole by design
+(a bot without `end-turn` is a trap), so the schema floor is 1,760 tokens, and
+the system prompt and briefs are not gradeable per request.
+
+Three ways out, and this is an owner decision rather than a tuning change:
+
+1. **Operational floor** — do not run agents below ~22k windows. The trigger
+   then means what it says.
+2. **Redefine `high`** so fixed content can shrink below the floor, accepting
+   that some tools stop being unconditionally available.
+3. **Document it** — accept >30% fill on sub-22k agents as intended behaviour
+   and say so here.
+
+Until one is chosen, treat sub-22k windows as out of the intended operating
+envelope rather than as a tuning defect.
+
 Positive-integer and ratio values are parsed and normalized during server composition.
 
 ## Native authentication and mail
