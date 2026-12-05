@@ -434,11 +434,20 @@ kikx-thinking-panel {
   position: fixed;
   z-index: 60;
   display: grid;
-  /* head | scrolling thinking text | STOP */
-  grid-template-rows: auto 1fr auto;
-  width: 22rem;
-  max-width: min(22rem, 60vw);
-  height: 6rem;
+  /* head across the top; below it the STOP rail and the thinking text sit SIDE
+     BY SIDE. Stacking them -- head / text / STOP -- is what starved the text:
+     measured before this change, the STOP held a 48px row of its own and left
+     the text a 34.5px band, i.e. 0.61 wrapped lines visible in the whole window.
+     The owner's report is that band: "there really is very little room to view
+     or read this thinking text". */
+  grid-template-rows: auto 1fr;
+  grid-template-columns: auto minmax(0, 1fr);
+  /* 22rem -> 26rem: putting the STOP in its own left-hand column takes ~76px
+     off the text's line length, so the width grows to keep the reading measure
+     near what it was. 6rem -> 8rem doubles the band the text is given. */
+  width: 26rem;
+  max-width: min(26rem, 72vw);
+  height: 8rem;
   border: 1px solid #2a3138;
   border-radius: 8px;
   background: #0f1317;
@@ -457,6 +466,29 @@ kikx-thinking-panel {
   display: none;
 }
 
+/* The STOP's own container, on the LEFT of the thinking text.
+   It is a real element, not just a grid track, so "STOP has its own container
+   on the left" is something a spec can measure geometrically and a reader can
+   see in the DOM. The rule between it and the text is the container's edge.
+   Pointer events are inherited as none from the window, so the rail cannot
+   swallow clicks meant for the thread; the STOP alone re-enables them. */
+.kikx-thinking-tip__rail {
+  grid-column: 1;
+  grid-row: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  padding: 0 8px 0 10px;
+  border-right: 1px solid #1c2229;
+}
+
+/* No agent identity means no target to name: the rail collapses with the STOP
+   instead of leaving an empty bordered column beside the text. */
+.kikx-thinking-tip__rail[hidden] {
+  display: none;
+}
+
 /* The hexagon.
    `clip-path` rather than a rotated wrapper: a hexagon is a SHAPE, and rotating a
    square also rotates the label, which then needs a counter-rotation and reads as
@@ -464,7 +496,9 @@ kikx-thinking-panel {
 .kikx-thinking-tip__stop {
   justify-self: center;
   align-self: center;
-  margin: 2px 0 6px;
+  /* The rail places it left of the text rather than in a row beneath it, so the
+     stacked-row margins are gone: the rail's padding is the spacing now. */
+  margin: 0;
   min-width: 76px;
   min-height: 40px;
   padding: 0 14px;
@@ -512,7 +546,7 @@ kikx-thinking-panel {
   .kikx-thinking-tip__stop {
     min-width: 88px;
     min-height: 44px;
-    margin: 4px 0 8px;
+    margin: 0;
   }
 }
 

@@ -77,6 +77,43 @@ test('a brain whose identity is known offers a hexagonal STOP', () => {
     'the window carries a STOP control');
 });
 
+// Owner report against the shipped panel: "move the STOP button to the left, to
+// be in its own container on the left side of the text content (not below it).
+// Also ... double the vertical space that the thinking text has."
+//
+// The geometry of that is a browser measurement (spec/ui/playwright/
+// brain-stop-playwright.mjs). What belongs here is the STRUCTURE the geometry
+// depends on, because it is cheap to check and it fails fast: the STOP must be
+// wrapped in its own container rather than being a bare child of the window,
+// and that container must collapse with the control when there is no target.
+test('the STOP has its own container, so it can be placed beside the text', () => {
+  let panel = newPanel();
+  let tip = panel._tip;
+
+  let rail = tip?.querySelector('.kikx-thinking-tip__rail');
+  assert.ok(rail, 'the STOP is wrapped in its own container instead of sitting loose in the window');
+
+  let stop = rail.querySelector('.kikx-thinking-tip__stop');
+  assert.ok(stop, 'the STOP lives inside that container');
+  assert.equal(stop.parentElement, rail, 'the container is the STOP parent, not a sibling of it');
+  assert.equal(tip.querySelector('.kikx-thinking-tip__window')?.contains(stop), false,
+    'the STOP is NOT inside the thinking-text band -- that is what put it below the text');
+});
+
+test('the STOP container collapses with the control when there is no target', () => {
+  // A blank rail beside the text would read as a missing/broken control, so the
+  // container has to disappear together with the STOP it holds.
+  let unknown = newPanel({ agentID: '' });
+  assert.equal(unknown._tip?.querySelector('.kikx-thinking-tip__rail')?.hidden, true,
+    'with no agent identity the rail is hidden, not left as an empty column');
+  assert.match(cssRule(CSS, '.kikx-thinking-tip__rail[hidden]') || '', /display:\s*none/,
+    'and hiding the rail actually removes it from the layout');
+
+  let known = newPanel();
+  assert.equal(known._tip?.querySelector('.kikx-thinking-tip__rail')?.hidden, false,
+    'once the panel knows its agent the rail is shown again');
+});
+
 test('the STOP targets the agent it belongs to, never the team', async () => {
   let panel = newPanel();
   let targets = [];

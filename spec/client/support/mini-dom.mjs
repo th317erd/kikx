@@ -245,6 +245,16 @@ export class MiniElement extends MiniNode {
     return this.children[0] || null;
   }
 
+  // Browser parity. The DOM defines BOTH parentNode (any parent, including the
+  // document) and parentElement (only an ELEMENT parent). mini-dom had only
+  // parentNode, so a spec asserting `stop.parentElement === rail` compared
+  // undefined against a node for a harness reason, not a product one.
+  get parentElement() {
+    if (!this.parentNode || this.parentNode.nodeType !== 1)
+      return null;
+    return this.parentNode;
+  }
+
   get nextElementSibling() {
     if (!this.parentNode)
       return null;

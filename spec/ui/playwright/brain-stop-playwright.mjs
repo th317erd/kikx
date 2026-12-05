@@ -173,6 +173,13 @@ test('the brain STOP is a painted hexagon that is hittable and targets its own a
 
       let style = getComputedStyle(stop);
       let box = stop.getBoundingClientRect();
+      let railElement = tip.querySelector('.kikx-thinking-tip__rail');
+      let rail = railElement?.getBoundingClientRect() || null;
+      let textBand = tip.querySelector('.kikx-thinking-tip__window')?.getBoundingClientRect() || null;
+      let lineBox = tip.querySelector('.kikx-thinking-tip__line')?.getBoundingClientRect() || null;
+      let bandStyle = textBand ? getComputedStyle(tip.querySelector('.kikx-thinking-tip__window')) : null;
+      let padTop = bandStyle ? parseFloat(bandStyle.paddingTop) : 0;
+      let padBottom = bandStyle ? parseFloat(bandStyle.paddingBottom) : 0;
       let centreX = box.x + box.width / 2;
       let centreY = box.y + box.height / 2;
       let hitAt = (x, y) => {
@@ -190,6 +197,16 @@ test('the brain STOP is a painted hexagon that is hittable and targets its own a
         width: Math.round(box.width),
         height: Math.round(box.height),
         backgroundColor: style.backgroundImage || style.backgroundColor,
+        tipBox: (() => { let b = tip.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height, bottom: b.bottom }; })(),
+        // The STOP's own box. Without it the placement assertions below had
+        // nothing to read: they referenced a `geometry.stop` sub-object the probe
+        // never returned, so the spec threw a TypeError and measured nothing
+        // while still appearing to run.
+        stopBox: { x: box.x, y: box.y, width: box.width, height: box.height, right: box.right, bottom: box.bottom },
+        railBox: rail ? { x: rail.x, y: rail.y, width: rail.width, height: rail.height, bottom: rail.bottom, right: rail.right, display: getComputedStyle(railElement).display } : null,
+        textBox: textBand ? { x: textBand.x, y: textBand.y, width: textBand.width, height: textBand.height, bottom: textBand.bottom, right: textBand.right } : null,
+        textVisibleHeight: textBand ? textBand.height - padTop - padBottom : null,
+        lineHeight: lineBox ? lineBox.height : null,
         hitAtCentre: hitAt(centreX, centreY),
         // A hexagon with vertices at 0%/100% cuts its own bounding-box corners
         // off, so this point is inside the box but OUTSIDE the painted shape.
@@ -200,6 +217,7 @@ test('the brain STOP is a painted hexagon that is hittable and targets its own a
     assert.equal(geometry.found, true, 'the window carries a STOP control');
     assert.equal(geometry.hidden, false, 'the STOP is shown once the panel knows which agent it is');
     assert.equal(geometry.text, 'STOP', 'the control reads STOP');
+    console.log('    LAYOUT ' + JSON.stringify({ tip: geometry.tipBox, rail: geometry.railBox, stop: geometry.stopBox, text: geometry.textBox, textVisibleHeight: geometry.textVisibleHeight, lineHeight: geometry.lineHeight }));
 
     // 1. SHAPE. Not the text: the painted polygon.
     assert.match(geometry.clipPath, /polygon/, 'the control is clipped to a polygon, not a rectangle');
@@ -214,6 +232,80 @@ test('the brain STOP is a painted hexagon that is hittable and targets its own a
     // 2. HITTABILITY through the inert overlay.
     assert.equal(geometry.tipPointerEvents, 'none', 'the window itself stays transparent so it cannot swallow thread clicks');
     assert.equal(geometry.pointerEvents, 'auto', 'the STOP alone re-enables pointer events');
+
+    // 3. PLACEMENT: the STOP lives in its own container on the LEFT of the
+    //    thinking text, not stacked beneath it.
+    //
+    //    This was the owner's report against the shipped panel: "Stop being at
+    //    the bottom leaves precious little room for the thinking text. Can you
+    //    please move the STOP button to the left, to be in its own container on
+    //    the left side of the text content (not below it)."
+    //
+    //    Measured before the change, in this same viewport: the STOP occupied a
+    //    48px grid row beneath the text and the text band was 34.5px tall. So a
+    //    geometric assertion is the only one that can tell the two layouts
+    //    apart -- both put a hexagon labelled STOP on the screen.
+    assert.ok(geometry.railBox, 'the STOP is wrapped in its own container (the rail)');
+    assert.equal(geometry.railBox.display !== 'none', true, 'the rail is rendered when there is a target to stop');
+    assert.ok(geometry.textBox, 'the thinking text has a measurable band');
+
+    assert.ok(geometry.stopBox.right <= geometry.textBox.x + 0.5,
+      `the STOP must sit LEFT of the text: stop right edge ${geometry.stopBox.right} must not cross the text band's left edge ${geometry.textBox.x}`);
+    assert.ok(geometry.stopBox.bottom <= geometry.textBox.bottom + 0.5,
+      `the STOP must not be stacked BELOW the text: stop bottom ${geometry.stopBox.bottom} must not fall past the text band's bottom ${geometry.textBox.bottom}`);
+
+    // The rail is the thing that owns that space. If the STOP were merely
+    // floated left inside the text column, this would still pass -- so also
+    // require the rail to be a real box hugging the STOP.
+    assert.ok(geometry.railBox.right <= geometry.textBox.x + 0.5,
+      'the rail itself ends before the text column begins');
+    assert.ok(geometry.stopBox.x >= geometry.railBox.x - 0.5 && geometry.stopBox.right <= geometry.railBox.right + 0.5,
+      'the STOP is contained inside its rail, not loose in the window');
+
+    // 4. VERTICAL SPACE: the text band must stay worth reading.
+    //
+    //    A fixed pixel floor would drift out of date, and "2x the old band" is
+    //    not expressible in a spec that runs on one tree. What is expressible is
+    //    the property the floor protects: enough vertical room to read several
+    //    wrapped lines instead of a sliver. Measured baseline was 1.21 visible
+    //    lines (34.5px band, 18.56px per line); "double" therefore means >= 2.42,
+    //    so the floor is 2.4 rather than 2 -- a floor of 2 would still pass a
+    //    regression that gave half the owner's gain back.
+    assert.ok(geometry.textVisibleHeight > 0, 'the text band has visible height after padding');
+    // A null lineHeight would make this ratio Infinity and the floor would pass
+    // while measuring nothing, so a real rendered line is required first.
+    assert.ok(geometry.lineHeight > 0, `the thinking text renders at least one real line; lineHeight was ${geometry.lineHeight}`);
+    let linesVisible = geometry.textVisibleHeight / geometry.lineHeight;
+    assert.ok(linesVisible >= 2.4,
+      `the thinking text must offer at least 2.4 visible lines (2x the measured 1.21-line baseline); measured ${linesVisible.toFixed(2)} over a ${geometry.textVisibleHeight}px band at ${geometry.lineHeight}px per line`);
+
+    // 5. The window GREW, so re-check what growth can break: it must still open
+    //    UPWARD -- clear of the brain and the message input beneath it -- and
+    //    stay inside the viewport. Vision property 6 says the window "opens
+    //    upward, never downward, so it clears both the icon and the message
+    //    input beneath it"; doubling the height is precisely the change that
+    //    could violate it, and no spec asserted it before this one.
+    let openness = await page.evaluate(() => {
+      let tip = document.querySelector('.kikx-thinking-tip')?.getBoundingClientRect();
+      let brain = document.querySelector('.kikx-thinking-brain')?.getBoundingClientRect();
+      let composer = document.querySelector('.kikx-composer')?.getBoundingClientRect() || null;
+      return {
+        tipTop: tip ? tip.top : null,
+        tipBottom: tip ? tip.bottom : null,
+        brainTop: brain ? brain.top : null,
+        composerTop: composer ? composer.top : null,
+        viewportHeight: window.innerHeight,
+      };
+    });
+    assert.ok(openness.tipBottom != null && openness.brainTop != null,
+      'the window and its brain both have geometry');
+    assert.ok(openness.tipBottom <= openness.brainTop + 0.5,
+      `the window opens UPWARD and stops at its brain: tip bottom ${openness.tipBottom} must not reach past brain top ${openness.brainTop}`);
+    assert.ok(openness.tipTop >= 0,
+      `the window stays inside the viewport at the top: tip top ${openness.tipTop} must be >= 0`);
+    if (openness.composerTop != null)
+      assert.ok(openness.tipBottom <= openness.composerTop + 0.5,
+        `the window must not cover the message input: tip bottom ${openness.tipBottom} vs composer top ${openness.composerTop}`);
 
     // 3. THE PRESS produces a real cancel request naming this agent.
     let cancelled = page.waitForRequest(isCancelRequest, { timeout: 8000 });

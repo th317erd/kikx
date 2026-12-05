@@ -104,8 +104,9 @@ test('Puppeteer clears the thinking rack on EndTyping and keeps one brain per ag
     assert.ok(originX === originY, `animation origin is centered (${beforeAnimation.origin})`);
 
     // The tooltip is a real scroll window. Hover it, then add enough lines to
-    // overflow the fixed 6rem window and verify it stays pinned to the newest
-    // line instead of leaving a frozen lower block.
+    // overflow the fixed thinking window (8rem since the STOP moved into its
+    // own left-hand rail) and verify it stays pinned to the newest line,
+    // rather than leaving a frozen lower block.
     await inject('session_1', [
       { id: 'resp_1:thinking', type: 'AgentThinking', phantom: true, responseFrameID: 'resp_1', content: { text: Array.from({ length: 40 }, (_, index) => `reason line ${index + 1}`).join('\n') } },
     ]);

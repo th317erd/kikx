@@ -37,7 +37,7 @@ const TIP_HTML = `
   <div class="kikx-thinking-tip__window">
     <div class="kikx-thinking-tip__lines"></div>
   </div>
-  <button type="button" class="kikx-thinking-tip__stop" aria-label="Stop this agent">STOP</button>
+  <div class="kikx-thinking-tip__rail"><button type="button" class="kikx-thinking-tip__stop" aria-label="Stop this agent">STOP</button></div>
 `;
 
 function sameLines(previous = [], next = []) {
@@ -101,6 +101,7 @@ export class KikxThinkingPanel extends HTMLElement {
     this._tipName = null;
     this._tipLines = null;
     this._tipWindow = null;
+    this._tipRail = null;
     this._tipStop = null;
   }
 
@@ -147,6 +148,7 @@ export class KikxThinkingPanel extends HTMLElement {
     this._tipName = tip.querySelector('.kikx-thinking-tip__name');
     this._tipLines = tip.querySelector('.kikx-thinking-tip__lines');
     this._tipWindow = tip.querySelector('.kikx-thinking-tip__window');
+    this._tipRail = tip.querySelector('.kikx-thinking-tip__rail');
     this._tipStop = tip.querySelector('.kikx-thinking-tip__stop');
     if (this._tipStop) {
       this._tipStop.addEventListener('mouseenter', this._onTipEnter);
@@ -168,6 +170,12 @@ export class KikxThinkingPanel extends HTMLElement {
     let stop = this._tipStop;
     if (!stop)
       return;
+    // The rail is the STOP's own container. With no target to name, the control
+    // is meaningless, so the whole rail collapses and the text takes the width;
+    // an empty bordered column beside the text would read as a missing control.
+    if (this._tipRail)
+      this._tipRail.hidden = !this.agentID;
+
     if (this.agentID) {
       stop.hidden = false;
       stop.removeAttribute('aria-disabled');
