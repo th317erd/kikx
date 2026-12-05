@@ -75,6 +75,10 @@ export class SQLiteConnection extends DatabaseConnectionBase {
       let { DatabaseSync } = await import('node:sqlite');
       this.sqlite = new DatabaseSync(this.filename);
       this.sqlite.exec(CREATE_DOCUMENTS_TABLE);
+      // Feed keyset index (filter-system plan §10.1, measured 0.4ms vs 39ms):
+      // newest-first paging with updated_at cursors rides this directly.
+      // Ensure-at-connect IS the migration for core schema (house pattern).
+      this.sqlite.exec('CREATE INDEX IF NOT EXISTS documents_updated_at_idx ON documents (updated_at DESC)');
       this._connected = true;
       return this;
     } catch (error) {
@@ -169,6 +173,47 @@ export class SQLiteConnection extends DatabaseConnectionBase {
     }
 
     return result;
+  }
+
+  // Keyset page over descendants ordered by updated_at DESC — the feed's
+  // cursor vocabulary (§10.1: before/after are updated_at values on the
+  // global route). Glob is filtered in JS like entries() does; rows are
+  // bounded by the range + cursors, so the working set is a candidate page,
+  // not the table. hasMore = more rows existed past the post-glob slice.
+  async listByUpdated(prefix, options = {}) {
+    if (!this.sqlite)
+      throw new Error('not connected');
+
+    const base = normalizePath(prefix);
+    const params = [ ...pathBounds(base) ];
+    // NOTE: DESCENDANT_QUERY projects only `path` — this query must project
+    // updated_at too or every cursor/order value arrives as undefined.
+    let sql = 'SELECT path, updated_at FROM documents WHERE path >= ? AND path < ?';
+    if (options.before != null) {
+      params.push(Number(options.before));
+      sql += ' AND updated_at < ?';
+    }
+    if (options.after != null) {
+      params.push(Number(options.after));
+      sql += ' AND updated_at > ?';
+    }
+    sql += ' ORDER BY updated_at DESC';
+
+    let rows = this.sqlite.prepare(sql).all(...params).map((row) => ({
+      path: row.path,
+      updated_at: Number(row.updated_at) || 0,
+    }));
+
+    if (typeof options.glob === 'string' && options.glob !== '') {
+      const glob = options.glob;
+      rows = rows.filter((row) => matchGlob(relativePath(base, row.path), glob));
+    }
+
+    let hasMore = Number.isFinite(options.limit) && rows.length > options.limit;
+    if (hasMore)
+      rows = rows.slice(0, options.limit);
+
+    return { items: rows, hasMore };
   }
 
   async list(prefix, options = {}) {

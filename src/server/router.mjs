@@ -8,6 +8,7 @@ import { handleInfraRoutes } from './routes/infra-routes.mjs';
 import { handleAccountRoutes } from './routes/account-routes.mjs';
 import { handleSessionRoutes } from './routes/session-routes.mjs';
 import { handleQuestionRoutes } from './routes/question-routes.mjs';
+import { handleFrameFeedRoutes } from './routes/frame-feed-routes.mjs';
 import { handleAgentRoutes } from './routes/agent-routes.mjs';
 import { handleTagRoutes } from './routes/tag-routes.mjs';
 import { handleImageProxyRoute } from './routes/image-proxy-route.mjs';
@@ -33,6 +34,7 @@ export async function routeRequest({ request, response, context, staticRoots }) 
     handleAccountRoutes,
     handleSessionRoutes,
     handleQuestionRoutes,
+    handleFrameFeedRoutes,
     handleAgentRoutes,
     handleTagRoutes,
     handleImageProxyRoute,

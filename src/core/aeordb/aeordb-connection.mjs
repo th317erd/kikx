@@ -135,6 +135,15 @@ export class AeorDBConnection extends DatabaseConnectionBase {
     }
   }
 
+  // Feed keyset page: same contract on every client (filter-system §10.1).
+  async listByUpdated(path, options = {}) {
+    try {
+      return await this.client.listByUpdated(path || '/', options);
+    } catch (error) {
+      throw toDatabaseError(error, path);
+    }
+  }
+
   async list(path, options = {}) {
     let { recursive = false, glob, limit, offset } = options;
     let depth = recursive ? -1 : 1;

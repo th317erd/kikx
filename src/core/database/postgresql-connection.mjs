@@ -148,6 +148,11 @@ export class PostgreSQLConnection extends DatabaseConnectionBase {
       this.pool = new Pool(this.pgConfig);
       await this.pool.query(CREATE_DOCUMENTS_TABLE);
       this.trigram = await ensureSearchIndexes(this.pool);
+      // Feed keyset index (filter-system plan §10.1, measured 0.4ms vs 39ms
+      // for newest-first candidate pages): rides ORDER BY updated_at DESC
+      // with before/after cursors directly. Ensure-at-connect IS the
+      // migration for core schema (house pattern).
+      await this.pool.query('CREATE INDEX IF NOT EXISTS documents_updated_at_idx ON documents (updated_at DESC)');
       this._connected = true;
       return this;
     } catch (error) {
@@ -212,6 +217,52 @@ export class PostgreSQLConnection extends DatabaseConnectionBase {
     let result = await this.pool.query('DELETE FROM documents WHERE path = $1', [ key ]);
     if (result.rowCount === 0)
       throw notFound(key);
+  }
+
+  // Keyset page over descendants ordered by updated_at DESC — the feed's
+  // cursor vocabulary on the global route (§10.1). Range + glob + cursors
+  // push fully into SQL (C collation bounds, LIKE from globToSQLLike — the
+  // same safe shapes DESCENDANT_QUERY_GLOB already uses); LIMIT fetches one
+  // past the ask so hasMore is honest.
+  async listByUpdated(prefix, options = {}) {
+    const base = normalizePath(prefix);
+    const params = [ ...pathBounds(base) ];
+    const clauses = [ 'path COLLATE "C" >= $1', 'path COLLATE "C" < $2' ];
+
+    const globLike = globToSQLLike(options.glob);
+    if (globLike) {
+      params.push(globLike);
+      clauses.push(`path COLLATE "C" LIKE $${params.length} ESCAPE '\\'`);
+    }
+    if (options.before != null) {
+      params.push(Number(options.before));
+      clauses.push(`updated_at < $${params.length}`);
+    }
+    if (options.after != null) {
+      params.push(Number(options.after));
+      clauses.push(`updated_at > $${params.length}`);
+    }
+
+    const wantsLimit = Number.isFinite(options.limit);
+    if (wantsLimit) {
+      params.push(Math.floor(options.limit) + 1);
+    }
+
+    const sql = `SELECT path, updated_at FROM documents WHERE ${clauses.join(' AND ')} `
+      + `ORDER BY updated_at DESC${wantsLimit ? ` LIMIT $${params.length}` : ''}`;
+    const result = await this.pool.query(sql, params);
+
+    let rows = result.rows.map((row) => ({
+      path: row.path,
+      // int8 columns arrive as strings from pg — the feed's cursors are numbers.
+      updated_at: Number(row.updated_at) || 0,
+    }));
+
+    const hasMore = wantsLimit && rows.length > options.limit;
+    if (hasMore)
+      rows = rows.slice(0, options.limit);
+
+    return { items: rows, hasMore };
   }
 
   async list(prefix, options = {}) {

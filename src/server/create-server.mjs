@@ -59,7 +59,8 @@ import { SessionMergeService, SessionMergeStore } from '../core/merge/index.mjs'
 import { registerBuiltInTagDefinitions, TagsStore } from '../core/tags/index.mjs';
 import { OcrService } from '../core/ocr/index.mjs';
 import { QuestionAnswerService, QuestionsStore } from '../core/questions/index.mjs';
-import { repairQuestionIndex } from '../core/questions/question-index-repair.mjs';
+import { registerFrameFeedServices } from '../core/aeordb/frame-feed-store.mjs';
+import { scheduleQuestionIndexRepair } from './boot-repair.mjs';
 import { registerQuestionScheduleRouting } from '../core/questions/question-schedule-plugin.mjs';
 import { registerRecurringTimerRouting } from '../core/scheduling/recurring-timer-frame-plugin.mjs';
 import { CommandRegistry, registerInternalCommands } from '../core/commands/index.mjs';
@@ -496,6 +497,10 @@ export async function createServer(options = {}) {
     }));
   }
 
+  // Global frame-feed services (filter-system §10.1): registration lives
+  // with the module that owns them; listSessionTree rides questionsStore.
+  registerFrameFeedServices(context);
+
   if (!context.has('questionsStore')) {
     context.set('questionsStore', new QuestionsStore({
       db: context.require('db'),
@@ -701,30 +706,10 @@ export async function createServer(options = {}) {
     }));
   }
 
-  // The open index and per-agent mirrors are derived caches, and nothing else
-  // in production rebuilt them: a lost entry was invisible forever because
-  // `listOpen()` reads the index only. Repair at startup, before the readiness
-  // gate below is allowed to flip, so a probe never observes a half-repaired
-  // index. Best-effort: a repair failure must not stop the server booting.
-  if (!context.has('questionIndexRepairPromise')) {
-    let questionsStore = context.require('questionsStore');
-    let logger = options.logger || console;
-    context.set('questionIndexRepairPromise', Promise.resolve(
-      typeof questionsStore?.readOpenIndex === 'function' && typeof questionsStore?.writeIndexes === 'function'
-        ? repairQuestionIndex(questionsStore, { logger })
-        : { skipped: true },
-    ).then((result) => {
-      if (result?.skippedReason === 'scan-returned-nothing')
-        logger.warn?.('Kikx skipped ask-user index repair: the scan found no question docs', result);
-      else if (result?.repaired > 0)
-        logger.warn?.('Kikx repaired the ask-user question index', result);
-
-      return result;
-    }).catch((error) => {
-      logger.error?.('Kikx ask-user index repair failed', error);
-      return { repaired: 0, error };
-    }));
-  }
+  // Boot-time question-index repair scheduling lives in boot-repair.mjs
+  // (800-line hard cap); the readiness gate below still awaits the same
+  // questionIndexRepairPromise context key.
+  scheduleQuestionIndexRepair(context, options.logger || console);
 
   // Plugin services are constructed only after every core service they may depend
   // on exists. A required service failure stops boot rather than producing a

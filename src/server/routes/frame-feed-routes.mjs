@@ -30,7 +30,8 @@ export async function handleFrameFeedRoutes({ request, response, url, context })
   const rootSessionID = url.searchParams.get('rootSessionID')?.trim() || '';
   let allowedSessionIDs = new Set();
   if (rootSessionID !== '') {
-    const tree = await context.require('listSessionTree')();
+    const questionsStore = context.require('questionsStore');
+    const tree = await questionsStore.listSessionTree();
     allowedSessionIDs = new Set(resolveVisibleSessionIDs(rootSessionID, tree?.sessions || []));
   }
 

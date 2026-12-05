@@ -1,0 +1,146 @@
+'use strict';
+
+// Frame-feed services backing GET /api/v1/frames + /counts (filter-system
+// plan §10.1 / S2b). One walker, two questions:
+//
+//   page   — candidates stream from the driver ALREADY ordered by
+//            updated_at (keyset `before`/`after`), admission (session /
+//            scope / type) rejects from the PATH before any body is
+//            hydrated, and the walk stops the moment it holds limit+1
+//            matches — matches-counted, never drains the table (the same
+//            discipline as the session window, different sort key).
+//   counts — path-only classification over the same universe admission; a
+//            badge describes the universe, never the checkbox selection.
+//
+// The core semantics (ordering, cursors, facets, q, slicing AFTER
+// filtering) live in shared/frame-feed-core; these services only fetch.
+
+import { readJSONFiles } from './aeordb-file-utils.mjs';
+import {
+  countFrameFeed,
+  frameTypeFromPath,
+  selectFrameFeedPage,
+  sessionIDFromPath,
+} from '../../shared/frame-feed-core.mjs';
+
+const CANDIDATE_PAGE = 500;
+const COUNT_PAGE = 1000;
+const MAX_COUNT_PATHS = 200000;
+const FRAMES_GLOB = '**/interactions/*/frames/*.json';
+
+function admitsPath(path, options) {
+  const sessionID = sessionIDFromPath(path);
+  if (options.allowedSessionIDs instanceof Set && !options.allowedSessionIDs.has(sessionID))
+    return false;
+  if (typeof options.scope === 'string' && options.scope !== 'all' && sessionID !== options.scope)
+    return false;
+  if (Array.isArray(options.types)) {
+    const type = frameTypeFromPath(path);
+    if (!options.types.includes(type))
+      return false;
+  }
+  return true;
+}
+
+export function createFrameFeedServices({ aeordb }) {
+  if (!aeordb)
+    throw new TypeError('createFrameFeedServices requires an aeordb store');
+
+  async function frameFeedPage(options = {}) {
+    const limit = Number.isFinite(options.limit) && options.limit > 0 ? options.limit : 100;
+    const rows = [];
+    const updatedAtByPath = new Map();
+    let cursor = typeof options.before === 'number' ? options.before : null;
+    let drained = false;
+
+    while (rows.length <= limit && !drained) {
+      const { items, hasMore } = await aeordb.listByUpdated('/kikx/sessions', {
+        glob: FRAMES_GLOB,
+        ...(cursor != null ? { before: cursor } : {}),
+        ...(typeof options.after === 'number' ? { after: options.after } : {}),
+        ...(typeof options.startAt === 'number' ? {} : {}),
+        limit: CANDIDATE_PAGE,
+      });
+
+      if (!Array.isArray(items) || items.length === 0)
+        break;
+
+      for (const item of items)
+        updatedAtByPath.set(item.path, Number(item.updated_at) || 0);
+
+      const admitted = items
+        .map((item) => item.path)
+        .filter((path) => admitsPath(path, options));
+
+      const reads = await readJSONFiles(aeordb, admitted, {
+        fallbackOnBatchError: true,
+        continueOnError: true,
+      });
+      for (const read of reads) {
+        if (!read?.value)
+          continue;
+        rows.push({
+          path: read.path,
+          updated_at: updatedAtByPath.get(read.path) || 0,
+          body: read.value,
+        });
+      }
+
+      // Keyset continue strictly below the oldest candidate of this page.
+      const oldest = Math.min(...items.map((item) => Number(item.updated_at) || 0));
+      if (Number.isFinite(oldest))
+        cursor = oldest;
+
+      // hasMore is the driver's truth (both drivers return it honestly);
+      // items.length is NOT — a short page can still be mid-stream for a
+      // client whose cap differs from CANDIDATE_PAGE (the fake in specs
+      // returns 4-item pages with hasMore:true).
+      if (hasMore !== true)
+        drained = true;
+    }
+
+    return selectFrameFeedPage(rows, options);
+  }
+
+  async function frameFeedCounts(options = {}) {
+    const paths = [];
+    let offset = 0;
+    let hasMore = true;
+
+    while (hasMore && paths.length < MAX_COUNT_PATHS) {
+      const page = await aeordb.list('/kikx/sessions', {
+        recursive: true,
+        glob: FRAMES_GLOB,
+        limit: COUNT_PAGE,
+        offset,
+      });
+      const items = Array.isArray(page?.items) ? page.items : [];
+      if (items.length === 0)
+        break;
+      for (const item of items) {
+        if (item?.path)
+          paths.push(item.path);
+      }
+      offset += items.length;
+      hasMore = page?.hasMore === true && items.length >= COUNT_PAGE;
+      if (items.length < COUNT_PAGE)
+        break;
+    }
+
+    return countFrameFeed(paths, options);
+  }
+
+  return { frameFeedPage, frameFeedCounts };
+}
+
+// Context registration seam (create-server stays under the 800-line cap):
+// flat services exactly as handleFrameFeedRoutes reads them; listSessionTree
+// rides the questions store the route already requires.
+export function registerFrameFeedServices(context) {
+  if (context.has('frameFeedPage'))
+    return;
+
+  const services = createFrameFeedServices({ aeordb: context.require('aeordb') });
+  context.set('frameFeedPage', services.frameFeedPage);
+  context.set('frameFeedCounts', services.frameFeedCounts);
+}

@@ -24,6 +24,11 @@ const SESSIONS = [
 function routeContext(page = { frames: [], hasMore: false }, counts = {}) {
   const calls = [];
   const services = {
+    questionsStore: {
+      async listSessionTree() {
+        return { sessions: SESSIONS };
+      },
+    },
     async frameFeedPage(options) {
       calls.push({ kind: 'page', options });
       return page;
@@ -31,9 +36,6 @@ function routeContext(page = { frames: [], hasMore: false }, counts = {}) {
     async frameFeedCounts(options) {
       calls.push({ kind: 'counts', options });
       return counts;
-    },
-    async listSessionTree() {
-      return { sessions: SESSIONS };
     },
   };
   const context = fakeContext(services);
