@@ -218,11 +218,21 @@ let baseURL = 'http://' + address.address + ':' + address.port;
 let response = await fetch(baseURL + '/api/v1/sessions/${SESSION_ID}/frames?limit=50');
 let body = await response.json();
 
-// includeHidden is the archive view: it proves the frame is really there and
-// not merely invisible, so "absent from the window" can never be mistaken for
-// "recovery dropped it".
-let hiddenResponse = await fetch(baseURL + '/api/v1/sessions/${SESSION_ID}/frames?limit=50&includeHidden=1');
-let hiddenBody = await hiddenResponse.json();
+// The durable record, for everything a person's window cannot show.
+//
+// This used to request '?includeHidden=1' and call the result an archive view.
+// That was a false verdict: the frames route has NO such parameter (grep
+// includeHidden -> client-side predicates only), so the request returned the
+// SAME visible window a second time and any assertion written against it was
+// measuring one list twice. It survived because the only frame it was compared
+// against happened to be visible anyway.
+//
+// Recovery's wake frames are hidden by design and sit on NEVER_SURFACED_AUTHORS
+// (src/shared/coordination-visibility.mjs), so they will never appear in a
+// person's window and the route can only ever answer "no" about them. The raw
+// window is the right reader for "what did recovery actually write".
+let rawWindow = await store.listFrameWindow('${SESSION_ID}', { raw: true, limit: 200 });
+let rawFrames = rawWindow.frames || [];
 
 process.stdout.write(JSON.stringify({
   startupReady: context?.get?.('startupReady') === true,
@@ -230,7 +240,8 @@ process.stdout.write(JSON.stringify({
   status: response.status,
   bodyKeys: Object.keys(body || {}),
   frames: (body && body.data && body.data.frames) || [],
-  includeHiddenFrames: (hiddenBody && hiddenBody.data && hiddenBody.data.frames) || [],
+  rawFrames,
+  recoveryWakeFrames: rawFrames.filter((frame) => frame.authorID === 'internal:runtime-recovery').map((frame) => frame.id),
   loggerLines,
 }) + '\\n');
 
@@ -267,6 +278,41 @@ function runReader(dbPath) {
       }
     });
   });
+}
+
+// A command that was still running when the server died. Matches
+// isStaleToolCallFrame(): phase 'call', running, started but never finished, and
+// no result frame carrying the same toolCallID.
+function staleToolCall(id, parentID) {
+  return {
+    id,
+    type: 'ExecToolFrame',
+    sessionID: SESSION_ID,
+    interactionID: 'int_tool',
+    parentID,
+    authorType: 'agent',
+    authorID: 'agent_worker',
+    authorDisplayName: 'Kikx-Node-Eng',
+    hidden: false,
+    deleted: false,
+    createdAt: 3,
+    updatedAt: 3,
+    startedProcessingAt: 3,
+    finishedProcessingAt: null,
+    content: {
+      toolCallID: 'call_1',
+      phase: 'call',
+      status: 'running',
+      input: { command: 'touch /tmp/kikx-side-effect-marker' },
+    },
+  };
+}
+
+async function writeInterruptedToolCall(dbPath) {
+  await withStore(dbPath, (store) => writeFrames(store, [
+    ownerTrigger('frame_trigger'),
+    staleToolCall('frame_tool', 'frame_trigger'),
+  ]));
 }
 
 async function withScratchDatabase(run) {
@@ -322,14 +368,14 @@ test('a turn interrupted mid-stream survives a real process boundary: a new proc
     // Recovery rewrote the frame rather than appending a second one: the
     // original id survives exactly once, so an interrupted turn is one message
     // in the thread, not a message plus a corpse.
-    let withHidden = result.includeHiddenFrames.filter((frame) => frame.id === 'frame_answer');
+    let withHidden = result.rawFrames.filter((frame) => frame.id === 'frame_answer');
     assert.equal(withHidden.length, 1,
       'the recovered answer must exist exactly once under its original id, not duplicated');
 
     // The work was not merely stopped, it was handed back to the queue. The
     // trigger is re-armed for re-dispatch; the queue may already have fired it
     // by the time we read, so pending/firing/fired all mean it was picked up.
-    let trigger = result.includeHiddenFrames.find((frame) => frame.id === 'frame_trigger')
+    let trigger = result.rawFrames.find((frame) => frame.id === 'frame_trigger')
       || result.frames.find((frame) => frame.id === 'frame_trigger');
     assert.ok(trigger, 'the triggering user turn must still be served');
     assert.ok([ 'pending', 'firing', 'fired' ].includes(trigger.scheduledStatus),
@@ -352,5 +398,54 @@ test('a completed turn is left alone: recovery only touches streams that were st
     assert.equal(answer.content?.error?.recovered, undefined, 'a finished answer must carry no recovery marker');
     assert.equal(result.recovery?.recoveredAgentResponses, 0,
       'boot recovery must not claim work on a turn that had already finished');
+  });
+});
+
+test('recovery is idempotent across repeated boots: a second boot recovers nothing and appends no second wake', async () => {
+  await withScratchDatabase(async (dbPath) => {
+    await writeInterruptedToolCall(dbPath);
+
+    // ---- boot 1: the restart that finds the orphaned command.
+    let first = await runReader(dbPath);
+    assert.equal(first.recovery?.recoveredToolCalls, 1,
+      'the first boot must recover the command that was still running');
+    assert.equal(first.recovery?.recoveredTurns, 1,
+      'the first boot must hand exactly one wake back to the agent');
+    assert.equal(first.recoveryWakeFrames.length, 1,
+      `the first boot must append exactly one recovery wake (got ${JSON.stringify(first.recoveryWakeFrames)})`);
+
+    let recoveredTool = first.rawFrames.find((frame) => frame.id === 'frame_tool');
+    assert.ok(recoveredTool, 'the failed command must still be in the record');
+    assert.equal(recoveredTool.content?.status, 'failed',
+      'the orphaned command must be marked failed, so the agent does not believe it succeeded');
+    assert.equal(recoveredTool.content?.recovered, true,
+      'the failed command must say it was recovered, not merely failed');
+
+    // ---- boot 2: a crash loop, or an operator restarting twice, reopens the
+    // same database. This is the assertion that makes "recovery re-drives the
+    // turn" safe: the wake is a durable append, so if it re-appended on every
+    // boot the agent would be woken again about a command already reconciled,
+    // and a non-idempotent command would run a second time.
+    let second = await runReader(dbPath);
+
+    // A boot that skips recovery (no listDirectory, or a crashed promise) also
+    // reports recovered:0. Without this assertion the zeros below are vacuous:
+    // they would pass against a recovery that never ran.
+    assert.equal(second.recovery?.sessionsScanned, 1,
+      `the second boot must actually scan the session, or its zeros mean nothing (got ${JSON.stringify(second.recovery)})`);
+
+    assert.equal(second.recovery?.recoveredToolCalls, 0,
+      'a second boot must not re-recover a command that is already marked failed');
+    assert.equal(second.recovery?.recoveredAgentResponses, 0,
+      'a second boot must not claim agent work it already did');
+    assert.equal(second.recovery?.recoveredTurns, 0,
+      'a second boot must not re-arm or re-wake anything');
+    assert.equal(second.recovery?.recovered, 0,
+      'a second boot must report nothing recovered at all');
+
+    assert.equal(second.recoveryWakeFrames.length, 1,
+      `a second boot must not append a second wake: the agent would be woken about the same command again (got ${JSON.stringify(second.recoveryWakeFrames)})`);
+    assert.equal(second.rawFrames.filter((frame) => frame.id === 'frame_tool').length, 1,
+      'the recovered command must exist exactly once, not once per boot');
   });
 });
