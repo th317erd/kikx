@@ -57,6 +57,7 @@ its own filter; kinds work **independently** of each other.
 | --- | --- | --- | --- |
 | **`type`** (plural inclusion) | WHICH messages are served — absent types are not served ("hide all others" is implicit) | a set of concrete types; **absent param = default = ALL types** (current behavior); per-surface default set on the descriptor | rows toggle category groups of the set; **a jump CLEARS `type` → destination default** (owner) |
 | **`read`** (Inbox widen) | Include acknowledged items in the Inbox feed — independent of `type` | **`acknowledged_at` timestamp** (null = not acknowledged); derived `read ⇔ acknowledged_at` is set; set **only by Acknowledge or Respond** (rendering never) — answers *that* AND *when* (owner) | user only; presets never touch |
+| **`subsessions`** (widen) | Expand `scope` to the session's descendants — label **"Include sub-sessions"** (owner naming) | boolean; **default OFF = current session only** (owner); wire rides the `f_*` gate convention (`f_subsessions`) so both doorways parse it with zero new code; modifies WHICH SESSIONS serve, never item state | user only; presets never touch |
 | **`hidden`** (widen) | Include `hidden:true` (soft-deleted) items — session/grid instance `deleted`, label "Hidden" | boolean | user only; presets never touch |
 | **`scope`** | Which session: `all` or a UUID | value | navigation transitions only |
 | **`query`** | `q`, one global text key | text | Search UI; jumps clear it **with the toast contract (§9)** |
@@ -95,6 +96,7 @@ Owner chose **Option A**: `Inbox` is a sibling facet beside `Question`
 | `compaction` | facet | Compaction | on | `f_compaction` | existing |
 | `deleted` | hidden (instance) | Hidden | off | `f_deleted` | existing (widen-only; soft-delete — `hidden:true`) |
 | **`read`** | **read (inbox)** | **Hidden/Read** | **off** | **`f_read`** | **NEW** — its OWN property/filter (owner reversal): backed by **`acknowledged_at`** (a date — answers *that* it was acknowledged and *when*), set **only by Acknowledge/Respond** (both actions qualify); messages **ALWAYS SHOW in the session** — acknowledgment gates Inbox-feed inclusion only; deliberately NOT the `hidden` property. ("/Read" suffix = historical user-benefit copy.) |
+| **`subsessions`** | **widen (instance)** | **Include sub-sessions** | **off** | **`f_subsessions`** | **NEW (pivot, owner 2026-12-05)** — widens `scope` to the session's descendants via the canonical downward walk ∩ the viewer's allowed set; scope-shaping, not item state; default OFF (current session only). Distinct from the existing `session` facet ("Child Sessions" = spawn/reference frames — different meaning, left alone). |
 | **`scope`** | **scope** | Session scope | `all` | **`s=<uuid>`** (confirmed §15) | **NEW** — value key; master/solo/gates never touch it; part of the refetch signature |
 | **`q`** | **query** | Search | `''` | `q` | existing state (`sessionSearch`), promoted to a first-class kind |
 
@@ -173,7 +175,7 @@ on screen … the popup keeps only the one control that still applies"*).
   defaultTypes: [ 'Question', 'end-turn', 'progress' ],  // what a jump clears `type` back to
   universeStatus: 'open',                                // status open; unread-by-default feed
   rows: [ 'question', 'inbox' ],                        // category rows over the type set
-  widen: [ 'read' ],                                    // kind `read` — includes read:true items
+  widen: [ 'read', 'subsessions' ],                      // Hidden/Read + Include sub-sessions (default OFF)
   source: 'global',                                     // route family (§10)
 }
 ```
@@ -203,7 +205,7 @@ wire-shape decision.
 | Surface | Universe | Facet rows | Gate | Notes |
 | --- | --- | --- | --- | --- |
 | Session | one session's frames (`scope=<uuid>`) | all 8 | Hidden | scope fixed by navigation; no scope chip needed |
-| Inbox | all sessions, default types `{Question, end-turn, progress}`, **status open** | `question`, `inbox` | **Hidden/Read** (`read` kind) | default feed = open ∧ unread; the widen row adds `read:true` items; session transcript unaffected (always shows both); unchecking both rows = "No frames" + existing escape rules |
+| Inbox | **current session — PIVOT (owner): the Inbox is a filter on the open session**, default types `{Question, end-turn, progress}`, **status open** | `question`, `inbox` | **Hidden/Read** (`read`) + **Include sub-sessions** (`subsessions`, default OFF) | default feed = open ∧ unread of THIS session; widen rows add `read:true` items and (toggle) descendant sessions; session transcript unaffected; unchecking both rows = "No frames" + escape rules |
 | Projects grid | sessions, not frames | none | Hidden | the existing behavior, now stated as a descriptor |
 | Plugin views | declared by the plugin | declared | declared | same mechanism, no core edit |
 
@@ -226,7 +228,7 @@ bottom (most recent).
 | Trigger | Delta (only these keys) | Side effects |
 | --- | --- | --- |
 | Open session `S` | `{ scope: S, type: cleared → default (all) }` (+`q: ''` if q non-empty) | toast per §9; pin bottom |
-| Open **Inbox** | `{ scope: 'all', type: cleared → [Question, end-turn, progress], q: '' }` (+toast if q was set) | pin bottom; default set includes Question (§5.2 cascade still guards later row toggles) |
+| Open **Inbox** | `{ scope: <open session>, type: cleared → [Question, end-turn, progress], q: '' }` (+toast if q was set) | pin bottom; PIVOT: Inbox = filter on the open session (owner); gates carry over untouched (subsessions stays OFF = current session only); `scope=all` feed retained as the route default (owner: "okay with retaining it for now") |
 | Open Projects grid | `{ scope: 'all', type: cleared → default, q: '' }` (+toast if q was set) | grid behavior otherwise untouched |
 | Settings | *touches nothing* (P7 holds: the shell must not branch on view name) | — |
 
@@ -328,6 +330,7 @@ Wire table for the global doorway `GET /api/v1/frames`:
 | `before` / `after` | keyset cursor on `updated_at` (µs) — NOTE: the session route's `before`/`after` ride frame *filename order*; same names, route-scoped value space (documented, not unified) | absent = newest page |
 | `start` | anchor = frame ID → resolved to its `updated_at` → forward walk (§11 rules 2 and 5 relative loads) | absent = none |
 | `limit` | page size | 100 (session-route caps apply) |
+| `f_subsessions` | widen: expand `scope` to its descendants — route resolves `descendantSessionIDs(scope, tree)` ∩ viewer-allowed, passes the exact serve-set to the core (with `scope` normalized to `all` so the set is the single source of admission) | absent = current session only (owner default) |
 
 - Counts twin: `/api/v1/frames/counts` (same params; path-only
   classification; `null`-unknown stays legal). The session doorway keeps its
@@ -492,6 +495,11 @@ system beside it.
     byte-identical (deep-compare).
 23. Wire: absent `type` parameter = default = all types; present = inclusion
     list (absent types are not served).
+24. `f_subsessions=1` + `s=<uuid>` → the serve set = descendants of `s`
+    ∩ the viewer's allowed set (route-level; core receives the exact set);
+    absent `subsessions` → current session only (default off, owner).
+25. Sub-sessions composes with kind-independence: `f_subsessions` never
+    alters `type`/`read` state, and presets never touch it.
 
 ## 14. Slices (implementation order)
 
@@ -641,3 +649,4 @@ Carried from the feature discussion; blocking only at S8:
   universe; questions store stays dedupe/wake/counts authority). Ops note:
   the `:3002` instance had ballooned to 47 GB (MEM 97%) — restarted, 1.07 GB,
   memory back to 32% used; balloon needs a root-cause look.
+- **2026-12-05 (PIVOT — Inbox = filter on the current session; "Include sub-sessions")** — owner: ① Inbox becomes a **filter on the open session** (not the all-sessions feed); ② the descendant inclusion is a **togglable row named "Include sub-sessions"**, **default OFF (current session only)**; ③ the `scope=all` feed is **retained for now** (route default + future surface). Mechanics accepted: two-step = `listSessionTree()` (session records only) + in-memory `descendantSessionIDs` walk, then ONE frame query with the resolved serve-set; sequence = measure first, promote to a `session_id` expression index only if numbers argue; tree read stays per-request (questions-store precedent). Wire rides `f_subsessions` (zero new parsers); route normalizes to exact-set + `scope=all` for the core. §3/§4/§6/§7/§10.1/§13 updated (seeds 24–25). **OPEN (parked):** what the sidebar Inbox badge/row CLICKS TO under the pivot (session-scoped filter entry vs the retained scope=all feed)?
