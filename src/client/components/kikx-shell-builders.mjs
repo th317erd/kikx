@@ -586,41 +586,38 @@ export function buildThreadSection(app, sessionID) {
           .onClick(() => app._toggleComposerHistory?.())(historyChevron),
         textarea
           .name('message')
+          // Not an attribute the DSL knows by name -- the builder turns any
+          // unknown accessor into a plain attribute, and this one is the native
+          // HTML hint that asks a soft keyboard to label its return key "send".
+          // Without it a phone's Enter is still a real Enter keydown and still
+          // submits; with it, the person can see that before pressing.
+          .enterkeyhint('send')
           .placeholder(hasSelectedSession ? '(Enter sends)' : 'Create or select a session first')
           .disabled(!hasSelectedSession)
           .onKeydown(app._onComposerKeydown)
           .onValuechange(app._onComposerValueChange)
-          .onInput(app._syncDraft)(app._activeComposerDraftSessionID === sessionID ? app._state.draft : ''),
-        div.class('kikx-composer__actions')(
-          button
-            .type('submit')
-            // Vision property 6 (the quiet surface): on a desktop surface this
-            // button is HIDDEN by CSS, leaving the placeholder as the only
-            // affordance note. On a touch viewport it is the send control,
-            // because a phone has no Enter key to submit with.
-            //
-            // It keeps `.kikx-send-button` (shared button box, also used by
-            // modal Save/Done/Create) and adds the modifier the composer CSS
-            // keys off. Hidden rather than unrendered so the form still has a
-            // submit control on every device, and so `.type('submit')` remains
-            // a truthful description of what the element is.
-            //
-            // Owner answer 2026-12-04 was (b) -- quiet on desktop, touch-sized
-            // send on phones only. That answer arrived as an auto-applied
-            // DEFAULT after a timeout, not as a confirmed reply, so it is
-            // treated here as the implementer's stated assumption.
-            .class('kikx-send-button kikx-send-button--touch')
-            .title('Send message (Enter). Shift+Enter inserts a new line.')
-            .ariaLabel('Send message')
-            .disabled(!hasSelectedSession)(
-              // Two lines (owner change, 2026-11-05): "Send" over "(Enter)".
-              // Two spans, not a <br>: the hint gets its own class so it can
-              // read as a footnote, and aria-label keeps the button announced
-              // as one "Send message" control.
-              span.class('kikx-send-button__label')('Send'),
-              span.class('kikx-send-button__hint')('(Enter)'),
-            ),
-        ),
+          .onInput(app._syncDraft)(app._activeComposerDraftSessionID === sessionID ? app._state.draft : '')
+        // Vision property 6 (the quiet surface): there is no send control
+        // here, and there is no actions row to hold one. The message surface is
+        // the textarea and nothing else; the placeholder `(Enter sends)` is the
+        // only affordance note.
+        //
+        // The earlier compromise -- a `.kikx-send-button--touch` hidden above
+        // the mobile breakpoint so phones could still submit -- rested on an
+        // assumption that has since been measured as false. A phone has no
+        // physical Enter key, but its soft keyboard still emits a real
+        // `keydown` with `key: 'Enter'` when the user taps the return key, and
+        // that is the exact event `onComposerKeydown` already handles. So the
+        // button was never load-bearing on touch: `enterkeyhint('send')` below
+        // relabels the soft keyboard's return key, which is what makes the
+        // mechanism discoverable on a phone without any button at all. Both
+        // halves are pinned in composer-quiet-surface-spec and
+        // spec/ui/playwright/composer-quiet-surface-playwright.mjs.
+        //
+        // Removing the <button type="submit"> does NOT remove the ability to
+        // submit: pressing Enter calls `event.target.form.requestSubmit()`,
+        // which fires the form's submit event whether or not an element of type
+        // submit exists.
       ),
     ),
   );

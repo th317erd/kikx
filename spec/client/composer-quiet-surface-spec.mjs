@@ -116,33 +116,66 @@ test('with no session selected the placeholder explains the blocker instead', ()
   );
 });
 
-test('the send control is hidden on a desktop surface and reachable on touch', () => {
+test('the message surface carries no send control and no actions row', () => {
+  // Vision property 6 / condition 2, first half: "The message surface carries
+  // no Send".
+  //
+  // This test previously asserted a SPLIT -- hidden above the mobile
+  // breakpoint, painted under `(hover: none)`. That split was the implementer's
+  // assumption after an auto-applied default answer, and its premise turned out
+  // to be false: a phone's soft keyboard still emits a real `keydown` with
+  // `key: 'Enter'`, which is the event `onComposerKeydown` handles. The button
+  // was never load-bearing on touch, so the map can be satisfied literally.
+  //
+  // Asserting the ABSENCE, not the CSS, is the point: the earlier version could
+  // pass while a button still existed in the DOM. A `display: none` control is
+  // still a control the next change can un-hide.
   let root = buildThread(makeApp(), 'session-1');
-  let send = root.querySelector('.kikx-send-button--touch');
 
+  assert.equal(
+    root.querySelector('.kikx-send-button'),
+    null,
+    'the composer must render no send control at all -- not hidden, absent',
+  );
+  assert.equal(
+    root.querySelector('.kikx-send-button--touch'),
+    null,
+    'the touch-only send control is gone; touch submits through Enter',
+  );
+  assert.equal(
+    root.querySelector('.kikx-composer__actions'),
+    null,
+    'there is no actions row left to hold a control beside the words',
+  );
+
+  // Strip comments before asserting. A prose mention of a removed selector is
+  // not a rule, and testing raw text would either fail on an honest explanatory
+  // comment (as the first draft of this test did) or force the comment to lie.
+  let css = readFileSync(COMPOSER_CSS, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  // The stylesheet must not describe a composer send control either: a rule for
+  // a node that cannot exist is how a removed control creeps back.
   assert.ok(
-    send,
-    'the composer must still carry a submit control; a phone has no Enter key, so deleting it outright would strand touch users',
+    !css.includes('.kikx-send-button--touch'),
+    'no composer send-button modifier may survive in the composer stylesheet',
   );
   assert.ok(
-    send.className.includes('kikx-send-button'),
-    'the touch control must keep the shared button box the modal Save/Done buttons use',
+    !/\.kikx-composer__actions\b/.test(css),
+    'the composer actions row must have no styling left either',
   );
+});
 
-  let css = readFileSync(COMPOSER_CSS, 'utf8');
+test('the textarea asks a soft keyboard to label its return key', () => {
+  // The mechanism that replaces the button on touch. `enterkeyhint` is the
+  // native HTML hint; without it a phone can still send, but the person has no
+  // way to know that before pressing. It is the touch counterpart of the
+  // `(Enter sends)` placeholder, which a soft keyboard does not need to show.
+  let root = buildThread(makeApp(), 'session-1');
+  let textarea = findMessageTextarea(root);
 
-  // Assert the RULE, not the word: the default state must be `display: none`
-  // for the touch modifier, and a touch query must restore it. A bare
-  // `css.includes('--touch')` would pass on a comment alone.
-  assert.match(
-    css,
-    /\.kikx-composer__actions \.kikx-send-button--touch\s*\{\s*display:\s*none;/,
-    'the quiet surface requires the send control to be absent by default on a keyboard surface',
-  );
-  assert.match(
-    css,
-    /@media \(hover: none\)[^{]*\{[\s\S]{0,400}\.kikx-composer__actions \.kikx-send-button--touch\s*\{[\s\S]{0,200}display:\s*inline-flex;/,
-    'a touch viewport must get the send control back, or the composer cannot be submitted on a phone',
+  assert.equal(
+    textarea.getAttribute('enterkeyhint'),
+    'send',
+    'the soft keyboard return key must be labelled "send", or the quiet surface hides the mechanism',
   );
 });
 

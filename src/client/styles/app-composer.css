@@ -37,14 +37,6 @@
   transform: rotate(90deg);
 }
 
-.kikx-composer__actions {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  justify-content: flex-start;
-  gap: 8px;
-}
-
 .kikx-icon-button,
 .kikx-send-button,
 .kikx-inline-action {
@@ -84,66 +76,6 @@
 .kikx-composer textarea:disabled {
   opacity: 0.55;
   cursor: not-allowed;
-}
-
-.kikx-composer__actions .kikx-send-button {
-  min-width: 88px;
-}
-
-.kikx-composer__actions .kikx-send-button {
-  border-color: var(--kikx-accent);
-  background: var(--kikx-accent);
-  color: #ffffff;
-  font-weight: 600;
-}
-
-/* Two-line Send (owner change, 2026-11-05): "Send" over "(Enter)", stacked
-   and centered. Scoped to the composer's actions so the modal Save/Done/Create
-   buttons that share .kikx-send-button stay single-line. The line box math
-   keeps the button at the same ~34px height it had as one line. */
-.kikx-composer__actions .kikx-send-button {
-  display: inline-flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 1px;
-  line-height: 1.1;
-}
-
-.kikx-send-button__label {
-  display: block;
-}
-
-.kikx-send-button__hint {
-  display: block;
-  font-size: calc(10px * 1.25);
-  font-weight: 500;
-  letter-spacing: 0.04em;
-  opacity: 0.85;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .kikx-composer__actions .kikx-send-button {
-    transition: background 160ms ease, border-color 160ms ease;
-  }
-}
-
-.kikx-composer__actions .kikx-send-button:hover,
-.kikx-composer__actions .kikx-send-button:focus-visible {
-  border-color: var(--kikx-accent);
-  background: color-mix(in srgb, var(--kikx-accent) 76%, #ffffff);
-  outline: none;
-}
-
-.kikx-composer__actions .kikx-send-button:active {
-  border-color: color-mix(in srgb, var(--kikx-accent) 60%, #000000);
-  background: color-mix(in srgb, var(--kikx-accent) 65%, #000000);
-}
-
-.kikx-composer__actions .kikx-send-button:disabled {
-  border-color: color-mix(in srgb, var(--kikx-accent) 60%, #000000);
-  background: color-mix(in srgb, var(--kikx-accent) 65%, #000000);
-  color: #c9d4ff;
 }
 
 .kikx-thread__empty {
@@ -575,50 +507,24 @@
     transform 220ms ease;
 }
 
-/* --- Vision property 6: the quiet surface (added 2026-12-04) ----------------
-   The map says the message input carries no Send button at all, and that the
-   placeholder carries the only affordance note. On a keyboard surface that is
-   exactly right: Enter sends, Shift+Enter inserts a newline, and a button
-   beside the words is a control the person did not ask for.
+/* --- Vision property 6: the quiet surface ----------------------------------
+   The message input carries no Send button and no STOP button at all, and the
+   placeholder `(Enter sends)` is the only affordance note. There is no
+   `.kikx-composer__actions` row any more: the input row holds the history
+   button and the textarea, and nothing sits beside the words.
 
-   A phone has no Enter key, so a literally quiet surface everywhere would ship
-   a composer that can be typed into but never submitted. The composer
-   therefore shows its submit control ONLY where there is no keyboard to fall
-   back on.
+   Why touch needs no exception. This block used to keep a
+   `.kikx-send-button--touch` hidden above the mobile breakpoint and painted
+   under `(hover: none), (max-width: 640px)`, on the theory that a phone with no
+   Enter key could otherwise type into the composer and never submit. The
+   premise was wrong: a soft keyboard's return key emits the same `keydown`
+   with `key: 'Enter'` that a physical keyboard does, and `onComposerKeydown`
+   handles that event -- not the button. The textarea therefore carries
+   `enterkeyhint="send"`, the native HTML way to label a soft keyboard's return
+   key, and a phone submits through exactly the path a desktop does. Pinned by
+   spec/ui/playwright/composer-quiet-surface-playwright.mjs, which presses a
+   real Enter key in Chrome at a phone viewport and asserts a message is sent.
 
-   Implementation note: the button is hidden with `display: none`, not removed
-   from the DOM. The form keeps a real submit control on every device, which
-   matters because `.type('submit')` drives native form submission -- hiding
-   the node preserves that path while removing it from the surface.
-
-   Specificity note: the accent-colour rules above are `.kikx-composer__actions
-   .kikx-send-button` (two classes). These selectors are written to the same or
-   greater specificity and appear later in the file, so they win without
-   `!important`.
-
-   Owner answer 2026-12-04 arrived as (b) -- quiet on desktop, touch-sized send
-   on phones only -- but as an auto-applied DEFAULT after a timeout rather than
-   a confirmed reply. It is implemented as the stated assumption of the
-   implementer, and this comment is deliberately explicit about that. */
-
-/* Desktop and any hover-capable pointer: no Send control on the surface. */
-.kikx-composer__actions .kikx-send-button--touch {
-  display: none;
-}
-
-/* Touch devices get it back, sized for a thumb rather than a cursor. The
-   `(hover: none)` query is the signal for "no precise hover pointer", which is
-   what actually predicts "no Enter key" better than a width breakpoint: a
-   small laptop window still has a keyboard, and a large tablet does not. */
-@media (hover: none), (max-width: 640px) {
-  .kikx-composer__actions .kikx-send-button--touch {
-    display: inline-flex;
-    min-width: 56px;
-    min-height: 44px; /* thumb target, WCAG 2.5.5 */
-  }
-
-  /* The two-line "Send" over "(Enter)" stack is left EXACTLY as the owner
-     pinned it on 2026-11-05. Hiding the hint here would have been neater on a
-     phone with no Enter key, but it would also silently retire an explicit
-     owner layout decision, and that is not a CSS file's call to make. */
-}
+   The shared `.kikx-send-button` box deliberately survives earlier in this
+   file: the modal Save / Done / Create / Add buttons in kikx-modals.mjs still
+   use it for its uniform toolbar styling. Only the composer's use is gone. */

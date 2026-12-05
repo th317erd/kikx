@@ -170,48 +170,36 @@ function assertShared(bar) {
   assert.equal(bar.stop, null, 'the composer carries no STOP control');
   assert.equal(bar.stopTag, null, 'no stop element of any kind remains in the composer');
 
-  // Send on a TOUCH surface (Vision property 6 + owner answer (b), 2026-12-04).
+  // NO SEND ON THE MESSAGE SURFACE (Vision property 6, condition 2, first half).
   //
-  // The map removes the Send button from the composer, but a phone has no Enter
-  // key, so the control survives on a touch viewport alone. That makes its
-  // visibility a per-viewport fact, and asserting it unconditionally would
-  // either fail on desktop (where it is correctly absent) or pass vacuously
-  // there (a `display: none` node measures 0,0,0,0, so `hint.y >= label.bottom`
-  // degenerates to `0 >= 0`).
-  if (bar.sendDisplay !== 'none') {
-    // Send reads as two stacked lines: "Send" over "(Enter)" -- the owner's
-    // 2026-11-05 layout, untouched by this change wherever Send still paints.
-    assert.ok(bar.sendLabel && bar.sendHint, 'the Send button renders both lines');
-    assert.ok(bar.sendLabel.height > 0,
-      `a painted Send button must have real height, got label.height=${bar.sendLabel?.height}`);
-    assert.ok(bar.sendHint.y >= bar.sendLabel.bottom,
-      `the (Enter) line must sit BELOW Send (label.bottom=${bar.sendLabel.bottom}, hint.y=${bar.sendHint.y})`);
-    assert.ok(Math.abs((bar.sendHint.x + bar.sendHint.width / 2) - (bar.sendLabel.x + bar.sendLabel.width / 2)) <= 2,
-      'both lines are centered on each other');
-  }
-}
-
-// Desktop and touch are asserted separately, because the quiet surface is a
-// difference BETWEEN them and a shared assertion cannot express it.
-function assertQuietDesktop(bar) {
+  // This block used to assert a two-line "Send"/"(Enter)" stack whenever the
+  // control was painted, i.e. on touch. The control is gone on every viewport
+  // now: the premise behind the touch exception (a phone cannot submit without a
+  // button) was measured false, and the textarea carries `enterkeyhint="send"`
+  // instead. INVERTED rather than deleted, so the surface stays un-regressible.
   assert.equal(bar.sendDisplay, 'none',
-    'Vision property 6: the desktop composer must paint no Send control; the placeholder is the only affordance note');
-  // The control stays in the DOM on desktop (it is the form's submit element),
-  // so the fact to pin is that it contributes NO layout: a `display: none` node
-  // measures an all-zero rect. Presence alone is therefore not a failure --
-  // but real width would be, because it would put a control back on the
-  // quiet surface.
-  assert.ok(!bar.send || bar.send.width === 0 || bar.sendDisplay === 'none',
-    'a hidden desktop Send must not occupy layout width');
+    'the composer must paint no send control on ANY viewport');
+  assert.ok(!bar.send || (bar.send.width === 0 && bar.send.height === 0),
+    `no send control may occupy layout, got ${JSON.stringify(bar.send)}`);
+  assert.equal(bar.sendLabel, null, 'the Send label is gone with the control');
+  assert.equal(bar.sendHint, null, 'the (Enter) hint line is gone with the control');
 }
 
-function assertTouchSend(bar) {
-  assert.notEqual(bar.sendDisplay, 'none',
-    'a touch viewport has no Enter key, so it must be given a send control');
-  assert.ok(bar.send && bar.send.width > 0 && bar.send.height > 0,
-    `the touch send control must be really painted, got ${JSON.stringify(bar.send)}`);
-  assert.ok(bar.send.height >= 44 - 0.5,
-    `the touch target must reach 44px for a thumb (WCAG 2.5.5), got ${bar.send.height}`);
+// Shared by both viewports: the quiet surface is now the SAME on both, so there
+// is no difference for a per-viewport assertion to express.
+function assertQuietSurface(bar) {
+  // One assertion for both viewports, because the property is now the same on
+  // both. The old split (quiet on desktop, a 44px control on touch) is gone:
+  // see spec/ui/playwright/composer-quiet-surface-playwright.mjs, which presses
+  // a real Enter key at a phone viewport and requires a message POST.
+  //
+  // The node is unrendered, not hidden, so BOTH facts are pinned: it must not
+  // paint (`display: none` as the computed default for a node that does not
+  // exist) and it must not occupy any layout box.
+  assert.equal(bar.sendDisplay, 'none',
+    'Vision property 6: the message surface must paint no Send control on any viewport');
+  assert.ok(!bar.send || (bar.send.width === 0 && bar.send.height === 0),
+    `no send control may occupy layout, got ${JSON.stringify(bar.send)}`);
 }
 
 test('Puppeteer status bar + toolbar overflow + floating STOP on mobile and desktop', async (t) => {
@@ -247,7 +235,7 @@ test('Puppeteer status bar + toolbar overflow + floating STOP on mobile and desk
 
     let m = await rectProbe(mobile);
     assertShared(m);
-    assertTouchSend(m);
+    assertQuietSurface(m);
     assert.equal(m.connectionDisplay, 'none', 'mobile drops the connection TEXT');
     assert.equal(m.eyeDisplay, 'none', 'the eye gives its slot to the ⋮ on mobile');
     assert.equal(m.actionsDisplay, 'none', 'the actions cluster moves into the ⋮ menu on mobile');
@@ -335,7 +323,7 @@ test('Puppeteer status bar + toolbar overflow + floating STOP on mobile and desk
 
     let d = await rectProbe(desktop);
     assertShared(d);
-    assertQuietDesktop(d);
+    assertQuietSurface(d);
     assert.notEqual(d.connectionDisplay, 'none', 'desktop keeps the connection text');
     assert.notEqual(d.eyeDisplay, 'none', 'desktop keeps the eye');
     assert.notEqual(d.actionsDisplay, 'none', 'desktop keeps the actions cluster');

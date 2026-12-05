@@ -207,8 +207,24 @@ test('the quiet-surface property stays honest about the composer it describes', 
   // same change: the document can neither drift into claiming unbuilt work it
   // shipped, nor claim shipped work it has not built.
   let doc = readFileSync(QUIET_DOC, 'utf8').replace(/\s+/g, ' ');
-  let composer = readFileSync(COMPOSER, 'utf8');
-  let hasSend = composer.includes('kikx-send-button');
+  // Strip comments before looking for the controls. This sentinel asks "does the
+  // composer still BUILD one of these", and a comment is not a build. Reading raw
+  // text made the check measure prose: an honest explanatory comment naming the
+  // removed class -- exactly the kind a removal should leave behind -- flipped it
+  // to "still present" and demanded the Vision claim unbuilt work it had shipped.
+  // What remains after stripping is code.
+  let composer = readFileSync(COMPOSER, 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/(^|[^:])\/\/[^\n]*/g, '$1');
+  // Send is identified by a class only the COMPOSER ever put on a control.
+  // A bare `kikx-send-button` would be the wrong probe here: the magic-link
+  // button in the same file is `class('kikx-send-button')('Send link')`, an
+  // unrelated submit control in the sign-in form. Probing the shared class made
+  // this sentinel report "the composer still carries Send" when the composer had
+  // none, which is a false positive that would have forced the Vision to keep a
+  // stale claim. These two tokens were composer-exclusive.
+  let hasSend = composer.includes('kikx-composer__actions')
+    || composer.includes('kikx-send-button--touch');
   let hasStop = composer.includes('buildStopControl');
   let saysUnbuilt = doc.includes(UNBUILT);
 

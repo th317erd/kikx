@@ -151,18 +151,24 @@ Team stop is a circuit breaker and belongs on the one agent that holds the plan.
 Neither belongs next to the message box, where every message would carry the
 suggestion that it might need stopping.
 
-**Part built, part not — and the open part is the loud one.** The composer's
-desktop surface is quiet now: its submit control carries
-`kikx-send-button--touch` and is painted only where there is no Enter key to
-press, so a phone or a window under 640px still has a 44px control and the
-desktop surface beside a person's words is bare. The placeholder reads
-`(Enter sends)`.
+**The surface is quiet, and the compromise that used to qualify that is gone.**
+The message input carries no Send button and no STOP button at all — the input
+row is a textarea, the history button, and nothing beside the words. The
+placeholder reads `(Enter sends)`, and that note is the whole affordance.
 
-That split rests on an unanswered question rather than a ruling. When asked what
-a phone should do with no Send button, the reply that arrived was an
-auto-applied default — quiet on desktop, touch send on phones — not a confirmed
-decision, so it is recorded here as the implementer's assumption, which the
-owner can overturn by saying so.
+This paragraph used to describe a split: a send control hidden above a mobile
+breakpoint and painted only on touch, because a phone has no Enter key. That
+split was an implementer's assumption standing in for a ruling, and its premise
+turned out to be false. A phone's soft keyboard return key emits the same
+`keydown` with `key: 'Enter'` that a physical keyboard does, and the composer
+handles that event rather than the button. The button was never load-bearing on
+touch, so the exception was removed rather than argued for. What replaces it is
+`enterkeyhint="send"` on the textarea — the native hint that labels a soft
+keyboard's return key — so a phone can both send and see that it can. Both halves
+are measured in a real browser at a phone viewport
+(`spec/ui/playwright/composer-quiet-surface-playwright.mjs`), not argued from the
+specification: the assertion is that pressing Enter on an emulated phone actually
+produces a message POST.
 
 The brain STOP exists now. Hovering a brain opens its window, and inside that
 window sits the hexagon (`kikx-thinking-panel.mjs`, `.kikx-thinking-tip__stop`):

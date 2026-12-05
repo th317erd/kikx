@@ -180,9 +180,9 @@ test('Stagehand updates account profile and uses the display name on user messag
     // key exercises the shipped path -- textarea keydown -> onComposerKeydown
     // -> form.requestSubmit() -- instead of a control the map removes.
     //
-    // This used to click `.kikx-send-button`. That control is now
-    // `display: none` above the touch breakpoint, and clicking a hidden node
-    // is what the old retry loop was hiding as a "detached-node race".
+    // This used to click `.kikx-send-button`. That control no longer exists on
+    // any viewport -- not hidden, unrendered -- and clicking an absent node is
+    // what the old retry loop was hiding as a "detached-node race".
     let sent = false;
     for (let attempt = 0; attempt < 6 && !sent; attempt++) {
       try {
