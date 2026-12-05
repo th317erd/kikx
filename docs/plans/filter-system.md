@@ -156,7 +156,9 @@ which is what makes the minimal-touch deltas of §7 actually minimal.
 
 ## 7. Navigation presets — exact deltas
 
-Every jump also pins bottom per the scroll doctrine (arrived-via-nav case).
+Every jump also pins bottom per the scroll doctrine (arrived-via-nav case);
+§11 states the full anchor policy for filter changes — default = jump to the
+bottom (most recent).
 
 | Trigger | Delta (only these keys) | Side effects |
 | --- | --- | --- |
@@ -214,20 +216,48 @@ gate rendering (lazy-load honesty).
   — a scope change refetches exactly like a checkbox does.
 - Wire deltas stay sparse (`f_*` only when different from default) so "no
   params" still means "the default view".
+- **Paging vocabulary (existing endpoint, unchanged):** no cursor = newest
+  page (the bottom); `before=<cursor>` = next older page; `after=<cursor>` =
+  load *forward* from a relative point; legacy `offset`/`limit` still served;
+  `limit` on every request. Filters + `q` ride **every** page request, and the
+  server slices **after** filtering — a page/chunk addresses the *filtered*
+  stream (the endpoint's own contract: paging must walk matches, never raw
+  rows). New work adds keys (`s`, `f_inbox`, universe types), never a second
+  paging path.
 
-## 11. Scrollview integration
+## 11. Scrollview integration — existing pagination, extended by filters
 
-The Inbox is the session view with a different source — the framework already
-provides the mechanics:
+Owner constraint: this **must** ride the existing pagination systems —
+filters apply **with each page loaded**, a specific chunk loads at the
+requested page/offset *with filters applied*, and the scroll system keeps
+working exactly as designed, extended by filter mechanics rather than
+replaced ("just extended in feature set by some new filter mechanics").
 
-- One **source adapter** per surface: `setSource()` + `pageToken(index)` +
-  row rendering; the component drives `scrollview-page-load/loaded/error`,
-  the follow contract (`scrollview-follow-change`, open-at-bottom), and
-  `scrollview-state`.
-- Consumer-owned writes use the doctrine seams only:
-  `programmaticScrollActive`, `pageAtOffset`, `markProgrammaticScroll`.
-- Filter change → pin bottom rides the same open-at-bottom contract the
-  search/filter work established (1s debounce search untouched).
+**Source adapter per surface:** `setSource()` + `pageToken(index)` + row
+rendering; the component drives `scrollview-page-load/loaded/error`, the
+follow contract (`scrollview-follow-change`, open-at-bottom), and
+`scrollview-state`. Consumer-owned writes use the doctrine seams only:
+`programmaticScrollActive`, `pageAtOffset`, `markProgrammaticScroll`.
+
+**Anchor policy on a filtered refetch** — the filter signature is part of the
+source; a signature change is a `setSource` reset, so pages fetched under an
+old signature can never interleave (the token carries the signature):
+
+1. **Pinned — the default, most circumstances:** request the newest filtered
+   page and *remain pinned to the bottom*. "Most recent" is what the user
+   should be paying attention to; the follow contract is held through the
+   reset (the vendor's setSource-reset tests cover exactly this).
+2. **Not pinned:** map the viewport's relative point into the filtered
+   stream, request that chunk, and load **forward** from it — "whatever we
+   can" — accepting that the view may bounce a bit, because a jump to the
+   bottom would have been acceptable anyhow. If the point maps to nothing
+   (no matches near it), fall back to rule 1.
+3. **Ordinary incremental paging (no filter change):** existing behavior
+   untouched — position preserved, no jump. The 1s-debounce search behavior
+   is likewise unchanged.
+
+One unified scroll system with new filter mechanics on top — not a second
+system beside it.
 
 ## 12. Components
 
@@ -257,17 +287,22 @@ provides the mechanics:
 7. Scope signature — changing `scope` refetches; signature stable across
    no-op re-renders.
 8. Transport — global route serves universe types with facet/gate/q deltas;
-   counts mirror scope.
+   counts mirror scope; chunks slice **after** filtering (page/offset/cursors
+   address the filtered stream, never raw rows).
 9. Surface descriptors — popup rows per surface (session 8+gate; inbox 2;
    grid gate-only — the existing precedent, now asserted).
 10. Toast round-trip — clear→toast→Restore re-applies exact term; no toast
     when q already empty.
 11. Single question element guard (component rule §12).
 12. Origin routing — Inbox reply/quote/ack acts on the frame's origin session.
-13. Pagination — window/offset against the scrollview page protocol; arrival
-    via nav pins bottom; no jump on filter change mid-scroll.
+13. Filtered refetch while pinned → newest filtered page, remains pinned
+    bottom (follow held through the source reset); arrival via nav same.
 14. Inbox badge — unread-open count unchanged; no other descriptor renders a
     badge.
+15. Filtered refetch while not pinned → chunk at the relative point + forward
+    load from there; bottom fallback when the point maps to nothing.
+16. Page tokens bind the filter signature — a page fetched under signature A
+    never renders into signature B's stream (stale-page guard).
 
 ## 14. Slices (implementation order)
 
@@ -277,7 +312,7 @@ provides the mechanics:
   shared query core (specs 7–8).
 - **S3** Surface descriptors driving the popup (spec 9).
 - **S4** Source adapters on the scrollview protocol + navigation presets +
-  pin-bottom (spec 13).
+  anchor policy + token/signature binding (specs 13, 15, 16).
 - **S5** Toast wiring: optional-URL load + preset trigger + restore (spec 10).
 - **S6** Single Question component extraction + guard spec (spec 11), Inbox
   card builders deleted.
@@ -320,3 +355,11 @@ Carried from the feature discussion; blocking only at S8:
   (toast exists; scrollview page protocol committed; no in-repo vendor copy —
   the server maps `/vendor/` to the live checkout, and deploy archives
   committed refs only).
+- **2026-12-05 (pagination ruling)** — owner: filters **must** go through the
+  existing pagination systems — filters applied with each page load; chunks
+  load at the requested page/offset with filters applied; pinned stays pinned
+  to the bottom; **default = jump to the bottom (most recent)**; not-pinned
+  loads forward from the relative point with bottom as fallback; one unified
+  scroll system, extended not replaced. §10/§11 updated; spec seeds 13/15/16
+  (seed 13 previously forbade filter-change jumps — corrected to match this
+  ruling).
