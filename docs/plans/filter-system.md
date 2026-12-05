@@ -57,7 +57,7 @@ its own filter; kinds work **independently** of each other.
 | --- | --- | --- | --- |
 | **`type`** (plural inclusion) | WHICH messages are served — absent types are not served ("hide all others" is implicit) | a set of concrete types; **absent param = default = ALL types** (current behavior); per-surface default set on the descriptor | rows toggle category groups of the set; **a jump CLEARS `type` → destination default** (owner) |
 | **`read`** (Inbox widen) | Include acknowledged items in the Inbox feed — independent of `type` | **`acknowledged_at` timestamp** (null = not acknowledged); derived `read ⇔ acknowledged_at` is set; set **only by Acknowledge or Respond** (rendering never) — answers *that* AND *when* (owner) | user only; presets never touch |
-| **`subsessions`** (widen) | Expand `scope` to the session's descendants — label **"Include sub-sessions"** (owner naming) | boolean; **default OFF = current session only** (owner); wire rides the `f_*` gate convention (`f_subsessions`) so both doorways parse it with zero new code; modifies WHICH SESSIONS serve, never item state | user only; presets never touch |
+| **`subsessions`** (widen) | Expand `scope` to the session's descendants — label **"Include sub-sessions"** (owner naming) | boolean; **resting default OFF** (plain session = current only, owner); **the Inbox PRESET sets it ON** (§7) — wire rides the `f_*` gate convention (`f_subsessions`) so both doorways parse it with zero new code; modifies WHICH SESSIONS serve, never item state | user only; presets declare it (§7.5) |
 | **`hidden`** (widen) | Include `hidden:true` (soft-deleted) items — session/grid instance `deleted`, label "Hidden" | boolean | user only; presets never touch |
 | **`scope`** | Which session: `all` or a UUID | value | navigation transitions only |
 | **`query`** | `q`, one global text key | text | Search UI; jumps clear it **with the toast contract (§9)** |
@@ -96,7 +96,7 @@ Owner chose **Option A**: `Inbox` is a sibling facet beside `Question`
 | `compaction` | facet | Compaction | on | `f_compaction` | existing |
 | `deleted` | hidden (instance) | Hidden | off | `f_deleted` | existing (widen-only; soft-delete — `hidden:true`) |
 | **`read`** | **read (inbox)** | **Hidden/Read** | **off** | **`f_read`** | **NEW** — its OWN property/filter (owner reversal): backed by **`acknowledged_at`** (a date — answers *that* it was acknowledged and *when*), set **only by Acknowledge/Respond** (both actions qualify); messages **ALWAYS SHOW in the session** — acknowledgment gates Inbox-feed inclusion only; deliberately NOT the `hidden` property. ("/Read" suffix = historical user-benefit copy.) |
-| **`subsessions`** | **widen (instance)** | **Include sub-sessions** | **off** | **`f_subsessions`** | **NEW (pivot, owner 2026-12-05)** — widens `scope` to the session's descendants via the canonical downward walk ∩ the viewer's allowed set; scope-shaping, not item state; default OFF (current session only). Distinct from the existing `session` facet ("Child Sessions" = spawn/reference frames — different meaning, left alone). |
+| **`subsessions`** | **widen (instance)** | **Include sub-sessions** | **off** (resting); **ON in the Inbox preset** | **`f_subsessions`** | **NEW (pivot, owner 2026-12-05)** — widens `scope` to the session's descendants via the canonical downward walk ∩ the viewer's allowed set; scope-shaping, not item state. Distinct from the existing `session` facet ("Child Sessions" = spawn/reference frames — different meaning, left alone). |
 | **`scope`** | **scope** | Session scope | `all` | **`s=<uuid>`** (confirmed §15) | **NEW** — value key; master/solo/gates never touch it; part of the refetch signature |
 | **`q`** | **query** | Search | `''` | `q` | existing state (`sessionSearch`), promoted to a first-class kind |
 
@@ -228,7 +228,7 @@ bottom (most recent).
 | Trigger | Delta (only these keys) | Side effects |
 | --- | --- | --- |
 | Open session `S` | `{ scope: S, type: cleared → default (all) }` (+`q: ''` if q non-empty) | toast per §9; pin bottom |
-| Open **Inbox** | `{ scope: <open session>, type: cleared → [Question, end-turn, progress], q: '' }` (+toast if q was set) | pin bottom; PIVOT: Inbox = filter on the open session (owner); gates carry over untouched (subsessions stays OFF = current session only); `scope=all` feed retained as the route default (owner: "okay with retaining it for now") |
+| Open **Inbox** (sidebar click) | THE INBOX PRESET (owner, exact): **`type = [end-turn, progress, question]`, `subsessions = true`, EVERY other filter reset/disabled**, `q` cleared — a §7.5 Transition with a DECLARED full-reset step list (this preset deliberately touches many keys; minimal-touch governs everything else) | pin bottom; **undoable via the preset-undo toast (§9)**; `scope` stays whatever session is open (Inbox = filter ON the open session); `scope=all` feed retained as the route default |
 | Open Projects grid | `{ scope: 'all', type: cleared → default, q: '' }` (+toast if q was set) | grid behavior otherwise untouched |
 | Settings | *touches nothing* (P7 holds: the shell must not branch on view name) | — |
 
@@ -236,7 +236,11 @@ A jump lists `type` explicitly **as a clear-to-default** (owner: type is
 cleared when we jump, falling back to the destination's defaults); the §5.2
 cascade still guards later row toggles independently. Minimality spec: after
 any preset, every key not listed (and not reachable by a declared
-on-cascade) is byte-identical.
+on-cascade) is byte-identical. **The Inbox preset is the declared exception:**
+its §7.5 step list resets every other filter on purpose (owner: "every other
+filter is reset (disabled)") and is undoable — the Transition snapshots the
+prior bag and raises the §9 preset-undo toast, so minimal-touch's guarantee
+becomes *restorable* instead of *untouched* for this one named move.
 
 ### 7.5 Transitions (the owner's model)
 
@@ -272,6 +276,11 @@ restore.
 
 - **Trigger:** a preset sets `q` from non-empty → `''` (i.e. any navigation
   jump taken while a search term is live). Filter tweaks never clear `q`.
+- **Preset-undo toast (owner, 2026-12-05):** applying a preset that resets
+  filters (the Inbox preset above all) raises a toast offering **Undo** —
+  one mechanism, two triggers: (i) the search-clear restore below and
+  (ii) full-bag snapshot restore for preset resets. Undo re-applies the
+  exact prior bag + `q` (byte-identical) and raises no further toast.
 - **UI (primary):** the framework toast helper —
   `showToast('We just cleared your search filter term.', { actionLabel: 'Restore', onAction })`
   where `onAction` re-applies the saved term via `applyFilterDelta({ q: saved })`.
@@ -499,7 +508,12 @@ system beside it.
     ∩ the viewer's allowed set (route-level; core receives the exact set);
     absent `subsessions` → current session only (default off, owner).
 25. Sub-sessions composes with kind-independence: `f_subsessions` never
-    alters `type`/`read` state, and presets never touch it.
+    alters `type`/`read` state, and presets other than the Inbox preset
+    never touch it.
+26. Inbox preset (sidebar click): exact end-state = `type=[end-turn,
+    progress, question]` + `subsessions=true` + every other filter off +
+    `q` cleared; Undo restores the prior bag byte-identical (no toast
+    loop); scope untouched (the preset filters the OPEN session).
 
 ## 14. Slices (implementation order)
 
@@ -649,4 +663,5 @@ Carried from the feature discussion; blocking only at S8:
   universe; questions store stays dedupe/wake/counts authority). Ops note:
   the `:3002` instance had ballooned to 47 GB (MEM 97%) — restarted, 1.07 GB,
   memory back to 32% used; balloon needs a root-cause look.
-- **2026-12-05 (PIVOT — Inbox = filter on the current session; "Include sub-sessions")** — owner: ① Inbox becomes a **filter on the open session** (not the all-sessions feed); ② the descendant inclusion is a **togglable row named "Include sub-sessions"**, **default OFF (current session only)**; ③ the `scope=all` feed is **retained for now** (route default + future surface). Mechanics accepted: two-step = `listSessionTree()` (session records only) + in-memory `descendantSessionIDs` walk, then ONE frame query with the resolved serve-set; sequence = measure first, promote to a `session_id` expression index only if numbers argue; tree read stays per-request (questions-store precedent). Wire rides `f_subsessions` (zero new parsers); route normalizes to exact-set + `scope=all` for the core. §3/§4/§6/§7/§10.1/§13 updated (seeds 24–25). **OPEN (parked):** what the sidebar Inbox badge/row CLICKS TO under the pivot (session-scoped filter entry vs the retained scope=all feed)?
+- **2026-12-05 (PIVOT — Inbox = filter on the current session; "Include sub-sessions")** — owner: ① Inbox becomes a **filter on the open session** (not the all-sessions feed); ② the descendant inclusion is a **togglable row named "Include sub-sessions"**, **default OFF (current session only)**; ③ the `scope=all` feed is **retained for now** (route default + future surface). Mechanics accepted: two-step = `listSessionTree()` (session records only) + in-memory `descendantSessionIDs` walk, then ONE frame query with the resolved serve-set; sequence = measure first, promote to a `session_id` expression index only if numbers argue; tree read stays per-request (questions-store precedent). Wire rides `f_subsessions` (zero new parsers); route normalizes to exact-set + `scope=all` for the core. §3/§4/§6/§7/§10.1/§13 updated (seeds 24–25). **OPEN (parked):** what the sidebar Inbox badge/row CLICKS TO under the pivot (session-scoped filter entry vs the retained scope=all feed)? **ANSWERED:** the sidebar Inbox sets the exact Inbox preset (`type=end-turn,progress,question`, `subsessions=true`, all other filters reset, `q` cleared), undoable via the preset-undo toast; `scope` = whatever session is open.
+- **2026-12-05 (preset rulings + Zav)** — owner: the sidebar Inbox = the exact preset above with EVERY other filter reset (a declared full-reset Transition, undoable by toast — §7/§9 updated, seed 26); resting toggle default stays OFF outside the preset; and **owner approved asking Zav** about his restart-rearming test processes (message delivered to his session).
