@@ -378,8 +378,17 @@ test('a turn interrupted mid-stream survives a real process boundary: a new proc
     let trigger = result.rawFrames.find((frame) => frame.id === 'frame_trigger')
       || result.frames.find((frame) => frame.id === 'frame_trigger');
     assert.ok(trigger, 'the triggering user turn must still be served');
-    assert.ok([ 'pending', 'firing', 'fired' ].includes(trigger.scheduledStatus),
-      `the trigger must be re-armed by recovery (got scheduledStatus=${JSON.stringify(trigger.scheduledStatus)})`);
+    // 'fired' is what frame-store-scheduled.mjs:37 and scheduled-frame-queue.mjs:113
+    // EXCLUDE from dispatch, so accepting it proves nothing: this assertion passed
+    // with the re-arm hard-coded to 'fired', i.e. the turn marked done and dropped.
+    // markFrameStatus stamps scheduledFiringAt/scheduledFiredAt and recovery's re-arm
+    // merge never does, so the stamp is what shows the queue actually picked it up.
+    assert.equal(trigger.scheduledStatus, 'fired',
+      `the re-armed trigger must actually have been dispatched (got ${JSON.stringify(trigger.scheduledStatus)})`);
+    assert.ok(trigger.scheduledFiredAt > 0,
+      `the queue must have dispatched the re-armed turn, not merely flagged it (got ${JSON.stringify(trigger.scheduledFiredAt)})`);
+    assert.ok(trigger.scheduledFiringAt > 0,
+      `the queue must have recorded when it picked the turn up (got ${JSON.stringify(trigger.scheduledFiringAt)})`);
   });
 });
 
