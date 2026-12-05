@@ -7,6 +7,7 @@
 import { captureFrameListAnchor, frameItemTopWithinList, restoreFrameListAnchor } from './frame-scroll-anchor.mjs';
 import { markFrameListProgrammaticWrite } from './frame-scroll-programmatic.mjs';
 import { KikxThreadPageSource } from './kikx-thread-page-source.mjs';
+import { createLocalFrameSource } from './kikx-chat-local-source.mjs';
 import { frameMatchesWindowFilters } from '../../shared/frame-window-filters.mjs';
 import { defaultFrameFilters, normalizeFrameFilters, windowFiltersAreDefault } from '../lib/frame-filters.mjs';
 import { promoteTailResponse } from './thread-display-order.mjs';
@@ -107,7 +108,9 @@ export class KikxChatScrollView {
     let target = Number.isInteger(startPage)
       ? Math.max(0, Math.min(last, startPage))
       : last;
-    this.element.setSource(this.source, { follow: target === last && !this._viewIsNarrowed() });
+    // preserveItems (filter-system rule 4): a filter-signature change keeps
+    // surviving frame nodes identical instead of rebuilding every node.
+    this.element.setSource(this.source, { follow: target === last && !this._viewIsNarrowed(), preserveItems: true });
     // Sparse filtered pages can be much shorter than their raw-page estimate.
     // Preserve the segment under the viewport when a page loads above it;
     // otherwise a filtered load clamps the viewport to the new bottom.
@@ -434,7 +437,7 @@ export class KikxChatScrollView {
   _setSource(frames, { anchor = null, page = null, align = 'end' } = {}) {
     this.frames = Array.isArray(frames) ? frames : [];
     this.source = this._createSource(this.frames);
-    this.element.setSource(this.source, { follow: false });
+    this.element.setSource(this.source, { follow: false, preserveItems: true });
     let targetPage = Number.isInteger(page)
       ? page
       : Math.max(0, pageCount(this.frames, this.pageSize) - 1);
@@ -447,24 +450,14 @@ export class KikxChatScrollView {
   }
 
   _createSource(frames) {
-    let pageSize = this.pageSize;
-    return {
-      pageSize,
-      totalItems: frames.length,
-      totalPages: pageCount(frames, pageSize),
-      pageToken: (index) => String(index),
-      loadPage: async ({ start, end }) => ({
-        start,
-        end,
-        items: frames.slice(start, end).map((frame, index) => ({
-          key: frame.id,
-          index: start + index,
-          frame,
-        })),
-      }),
-      renderItem: (item) => this.createFrameItem(item.frame),
-      estimatePageHeight: () => Math.max(2400, pageSize * 160),
-    };
+    // The local-array source lives in its own file (the twin of
+    // KikxThreadPageSource) — extracted at the 800-line hard cap.
+    return createLocalFrameSource({
+      frames,
+      pageSize: this.pageSize,
+      createFrameItem: this.createFrameItem,
+      getAppState: () => this.getAppState(),
+    });
   }
 
   _restoreAnchor(anchor) {

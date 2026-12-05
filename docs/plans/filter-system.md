@@ -430,6 +430,17 @@ old signature can never interleave (the token carries the signature):
 One unified scroll system with new filter mechanics on top — not a second
 system beside it.
 
+**S4-entry spike verdict (landed 2026-12-05):** rule 4 was impossible
+consumer-side — `setSource` wiped the whole window (`replaceChildren` +
+segment-map clear + fresh page loads), proven empirically by spec 18
+(`before=8 after=4`) after reading it from source. The vendor extension
+`setSource(source, { preserveItems })` + optional `source.matches(item)`
+aeor-web-components `2fd5afc`) preserves keyed nodes across resets (retained
+page elements survive the gap pass; excluded frames leave instantly via
+`matches`); Kikx wires both at its two setSource call sites (paged thread
+source + local source). Spec 18 is now GREEN — same node, connected
+survivors, leaving keys gone.
+
 ## 12. Components
 
 - **One Question component.** `<kikx-question-frame>` renders in the session

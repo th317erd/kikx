@@ -25,6 +25,14 @@ function frameOrder(frame) {
 }
 
 export class KikxThreadPageSource {
+  // Filter-system rule 4 (instant exclusion): setSource consults this
+  // synchronously so mounted items the CURRENT predicate rejects leave the
+  // DOM at reset — never a flash of filtered-out content while the refetch
+  // is in flight (view-scope first-paint invariant). Same predicate the
+  // server-side fetch uses (getFilters/getQuery), so client and wire agree.
+  matches(item) {
+    return frameMatchesWindowFilters(item?.frame, this.getFilters?.(), this.getQuery?.() ?? '');
+  }
   constructor({ pageSize, totalRawFrames, loadPage, getFilters, getQuery, updateItem = null }) {
     this.pageSize = Math.max(1, Number(pageSize) || 120);
     this.totalRawFrames = Math.max(0, Number(totalRawFrames) || 0);
