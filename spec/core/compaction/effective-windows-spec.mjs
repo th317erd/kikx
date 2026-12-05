@@ -158,3 +158,55 @@ test('resolveSessionWindows loads participants and reports per-agent meta and th
   assert.deepEqual(result.participants.map((participant) => participant.window), [ 50000, 24000 ]);
   assert.equal(result.smallestWindow, 24000);
 });
+
+// --- contextWindowFor must not guess ------------------------------------------
+//
+// `resolveContextWindow()` treats ANY finite positive result as authoritative and
+// never consults the catalog. So a wrong window here is not a fallback: it is the
+// number the compaction trigger is computed against. Measured consequence in
+// /tmp/zav-reach.mjs: on a 32k window with all tool schemas counted, the trigger
+// reads 62.6% of the hard limit with nothing left to compact.
+//
+// The old `models.find(...) || models[0]` silently substituted the FIRST model's
+// window for an id the manifest does not know. That answers a different question
+// than the one asked, and does it silently.
+
+class ManifestProvider extends AgentInterface {
+  static pluginID = 'manifest-provider';
+
+  static getModels() {
+    return [
+      { id: 'small-model', contextWindow: 32768 },
+      { id: 'large-model', contextWindow: 1048576 },
+    ];
+  }
+}
+
+test('contextWindowFor returns null for an unknown model id instead of borrowing another model window', () => {
+  let provider = new ManifestProvider({ config: { model: 'no-such-model' } });
+
+  // The id is not in the manifest, so the truthful answer is "unknown". Reporting
+  // `small-model`'s 32768 makes the trigger compact against a window this agent is
+  // not running, and nothing downstream can tell.
+  assert.equal(
+    provider.contextWindowFor('no-such-model'),
+    null,
+    'an unknown model id must report unknown, not the first manifest entry',
+  );
+  assert.equal(provider.resolveContextWindow({ config: { model: 'no-such-model' } }), null);
+});
+
+test('contextWindowFor still resolves an empty model id to the provider default', () => {
+  // Deliberately NOT tightened: when no model is chosen at all there is no id to
+  // contradict, and the provider's first entry is its declared default.
+  let provider = new ManifestProvider({ config: {} });
+
+  assert.equal(provider.contextWindowFor(undefined), 32768);
+  assert.equal(provider.contextWindowFor(''), 32768);
+});
+
+test('contextWindowFor still resolves a known model id exactly', () => {
+  let provider = new ManifestProvider({ config: { model: 'large-model' } });
+
+  assert.equal(provider.contextWindowFor('large-model'), 1048576);
+});

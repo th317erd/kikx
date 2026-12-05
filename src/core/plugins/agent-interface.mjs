@@ -484,9 +484,19 @@ export class AgentInterface extends PluginInterface {
   }
 
   // Context-window size for a model id, from the provider's manifest.
+  //
+  // An UNKNOWN id must report unknown. `resolveContextWindow()` treats any finite
+  // result as authoritative and never consults the catalog, so substituting
+  // `models[0]` here did not fall back -- it answered the compaction trigger with a
+  // different model's window and left no trace. A MISSING id (no model chosen yet)
+  // still resolves to the provider's declared default, which is what that means.
   contextWindowFor(modelID) {
     let models = this.constructor.getModels();
-    let match = models.find((model) => model.id === modelID) || models[0];
+    if (!Array.isArray(models) || models.length === 0)
+      return null;
+
+    let modelId = typeof modelID === 'string' ? modelID.trim() : '';
+    let match = modelId ? models.find((model) => model?.id === modelId) : models[0];
     return match?.contextWindow || null;
   }
 
