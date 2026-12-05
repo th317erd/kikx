@@ -42,7 +42,29 @@ try {
     await new Promise((resolve) => setTimeout(resolve, 120));
 
     let tip = document.querySelector('.kikx-thinking-tip');
+
+    // The tip starts `hidden` and is only shown by _positionTip(), which needs a
+    // brain element to anchor to. A bare origin has no authenticated rack, so the
+    // element exists but has no layout: every box below would be 0x0. Reveal it
+    // the same way the component does, then let a frame settle so the grid lays
+    // out before anything is measured. Without this the geometry assertions are
+    // vacuous (0 >= 0 * 2 is true) and the probe reports a false PASS.
+    if (tip && tip.hidden) {
+      tip.hidden = false;
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    }
+
     let stop = document.querySelector('.kikx-thinking-tip__stop');
+    let rail = document.querySelector('.kikx-thinking-tip__rail');
+    let windowEl = document.querySelector('.kikx-thinking-tip__window');
+
+    // A box in viewport coordinates. `null` when the element is absent, so the
+    // assertions below can tell "no rail at all" from "rail in the wrong place".
+    let box = (node) => {
+      if (!node) return null;
+      let r = node.getBoundingClientRect();
+      return { x: r.x, y: r.y, left: r.left, width: r.width, height: r.height, right: r.right, bottom: r.bottom };
+    };
 
     return {
       defined,
@@ -56,6 +78,15 @@ try {
       tipPointerEvents: tip ? getComputedStyle(tip).pointerEvents : null,
       backgroundColor: stop ? getComputedStyle(stop).backgroundColor : null,
       backgroundImage: stop ? getComputedStyle(stop).backgroundImage : null,
+      // Geometry: the ONLY thing that distinguishes "STOP in its own left rail"
+      // from "STOP stacked underneath the text". A hexagon looks identical either way.
+      stopBox: box(stop),
+      railBox: box(rail),
+      windowBox: box(windowEl),
+      tipBox: box(tip),
+      railDisplay: rail ? getComputedStyle(rail).display : null,
+      stopInsideRail: Boolean(stop && rail && stop.parentElement === rail),
+      stopInsideWindow: Boolean(stop && windowEl && windowEl.contains(stop)),
     };
   });
 
@@ -77,6 +108,42 @@ try {
   assert.equal(result.tipPointerEvents, 'none',
     'the tip container stays transparent so it cannot block the thread');
 
+  // ---- The layout the owner asked for -------------------------------------
+  //
+  // These are the assertions that FAIL on the old stacked panel. Without them the
+  // probe says "the module executes", which is true of both layouts.
+  assert.equal(result.stopPresent, true, 'a STOP exists to place');
+  assert.ok(result.railBox, 'the STOP has a container of its own (a rail)');
+  assert.equal(result.stopInsideRail, true,
+    'the STOP is a child of the rail, not of the text window');
+  assert.equal(result.stopInsideWindow, false,
+    'the STOP is NOT inside the thinking-text window');
+
+  let stop = result.stopBox;
+  let rail = result.railBox;
+  let windowBox = result.windowBox;
+  assert.ok(windowBox, 'the thinking text occupies a window element');
+
+  // A box that never laid out measures 0x0. Asserting relationships on such a box
+  // is meaningless -- and worse, `0 >= 0 * 2` PASSES. Name it explicitly so a
+  // measurement failure can never masquerade as the layout the owner asked for.
+  for (let [label, box] of [['STOP', stop], ['rail', rail], ['text window', windowBox], ['tip', result.tipBox]]) {
+    assert.ok(box && box.width > 1 && box.height > 1,
+      `the ${label} box has real layout before being measured (got ${box ? box.width + 'x' + box.height : 'null'})`);
+  }
+
+  // Left of the text, not below it: the STOP's right edge stops before the text
+  // column begins. Stacked layout puts them at the same left edge instead.
+  assert.ok(stop.right <= windowBox.left + 1,
+    `the STOP sits LEFT of the text (stop.right ${stop.right.toFixed(1)} <= window.left ${windowBox.left.toFixed(1)})`);
+  assert.ok(stop.right <= rail.right + 1, 'the STOP is inside the rail\'s own horizontal span');
+
+  // "Double the vertical space": the band must be at least twice the STOP height.
+  // Old stacked panel measured 34.5px of band against a 42.4px STOP, so this
+  // threshold is below 1x there and comfortably above 2x here.
+  assert.ok(windowBox.height >= stop.height * 2,
+    `the text band is at least double the STOP height (band ${windowBox.height.toFixed(1)} >= 2 x ${stop.height.toFixed(1)})`);
+
   assert.deepEqual(errors, [], 'the public origin raised no page errors');
 
   console.log('PUBLIC_MODULE_EXECUTES=YES');
@@ -93,6 +160,13 @@ try {
   assert.match(String(result.backgroundImage), /gradient/i, 'the STOP paints a red gradient');
   assert.match(String(result.backgroundImage), /210, 59, 59|#d23b3b/i, 'the gradient is the STOP red');
   console.log(`  pointer-events:      stop=${result.stopPointerEvents} tip=${result.tipPointerEvents}`);
+  let g = (b) => (b ? `x${b.x.toFixed(0)} y${b.y.toFixed(0)} w${b.width.toFixed(1)} h${b.height.toFixed(1)} right${b.right.toFixed(1)}` : 'null');
+  console.log(`  tip box:             ${g(result.tipBox)}`);
+  console.log(`  rail box:            ${g(result.railBox)}  display=${result.railDisplay}`);
+  console.log(`  stop box:            ${g(result.stopBox)}`);
+  console.log(`  text window box:     ${g(result.windowBox)}`);
+  console.log(`  stop inside rail:    ${result.stopInsideRail}  (inside window: ${result.stopInsideWindow})`);
+  console.log(`  band / stop height:  ${result.windowBox && result.stopBox ? (result.windowBox.height / result.stopBox.height).toFixed(2) : 'n/a'}x`);
 } finally {
   await browser.close();
 }
