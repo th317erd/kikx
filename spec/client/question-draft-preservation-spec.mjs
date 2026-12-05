@@ -23,7 +23,8 @@ register(new URL('./support/frame-item-loader.mjs', import.meta.url).href, impor
 installDom();
 
 const { buildInboxList, syncInboxList } = await import('../../src/client/components/kikx-inbox-list.mjs');
-const { renderQuestionCard, bindAnswerForm } = await import('../../src/client/components/kikx-question-card.mjs');
+const { bindAnswerForm } = await import('../../src/client/components/kikx-question-card.mjs');
+const { renderInboxQuestionRow } = await import('../../src/client/components/kikx-question-frame.mjs');
 const { applyLocalAnswer, applyLocalRead } = await import('../../src/client/state/questions-local-state.mjs');
 const { createQuestionsState, reconcileQuestions, applyQuestionsFetch, applyQuestionEvent } =
   await import('../../src/client/state/questions-state.mjs');
@@ -259,8 +260,8 @@ test('a card created by the repaint is wired, not inert', async () => {
   assert.deepEqual(submitted, [ [ 'q_9', 'a real answer' ] ], 'the late card submits');
 });
 
-test('renderQuestionCard still emits the ids the repaint addresses rows by', () => {
-  let card = renderQuestionCard({ ownerDocument: document }, question(), { now: 2000 });
+test('renderInboxQuestionRow still emits the ids the repaint addresses rows by', () => {
+  let card = renderInboxQuestionRow({ ownerDocument: document }, question(), { now: 2000 });
   assert.ok(card);
   assert.equal(card.getAttribute('data-question-id'), 'q_1');
   assert.equal(card.getAttribute('data-question-status'), 'open');

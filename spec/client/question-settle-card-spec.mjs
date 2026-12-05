@@ -38,17 +38,19 @@ function question(overrides = {}) {
 const app = { ownerDocument: document };
 
 test('an open question renders an answer box and no receipt', async () => {
-  const { renderQuestionCard } = await import('../../src/client/components/kikx-question-card.mjs');
-  let card = renderQuestionCard(app, question());
+  const { renderInboxQuestionRow } = await import('../../src/client/components/kikx-question-frame.mjs');
+  let card = renderInboxQuestionRow(app, question());
 
   assert.ok(card.querySelector('.kikx-question-card__input'), 'an open row offers a box');
   assert.equal(card.querySelector('.kikx-question-card__closed'), null);
-  assert.equal(card.getAttribute('data-question-settled'), null);
+  // The production chrome always writes the flag ('false' = not settled;
+  // evidence: renderInboxQuestionRow sets it unconditionally).
+  assert.notEqual(card.getAttribute('data-question-settled'), 'true');
 });
 
 test('a settled row says "You replied." and offers the countdown instead of a box', async () => {
-  const { renderQuestionCard } = await import('../../src/client/components/kikx-question-card.mjs');
-  let card = renderQuestionCard(app, question({
+  const { renderInboxQuestionRow } = await import('../../src/client/components/kikx-question-frame.mjs');
+  let card = renderInboxQuestionRow(app, question({
     status: 'answered',
     closedAt: 5000,
     settleAfter: 60000,
@@ -64,8 +66,8 @@ test('a settled row says "You replied." and offers the countdown instead of a bo
 });
 
 test('a dismissal says the user chose not to respond, and that nobody was woken', async () => {
-  const { renderQuestionCard } = await import('../../src/client/components/kikx-question-card.mjs');
-  let card = renderQuestionCard(app, question({
+  const { renderInboxQuestionRow } = await import('../../src/client/components/kikx-question-frame.mjs');
+  let card = renderInboxQuestionRow(app, question({
     status: 'dismissed',
     closedAt: 5000,
     settleAfter: 60000,
@@ -79,20 +81,20 @@ test('a dismissal says the user chose not to respond, and that nobody was woken'
 });
 
 test('a terminal row learned from the server has no receipt and no controls', async () => {
-  const { renderQuestionCard } = await import('../../src/client/components/kikx-question-card.mjs');
+  const { renderInboxQuestionRow } = await import('../../src/client/components/kikx-question-frame.mjs');
   // No closedAt/settleAfter: this tab never settled it, it arrived answered.
-  let card = renderQuestionCard(app, question({ status: 'answered' }));
+  let card = renderInboxQuestionRow(app, question({ status: 'answered' }));
 
   let note = card.querySelector('.kikx-question-card__closed');
   assert.equal(note.textContent, 'Closed: answered.',
     'a row never seen as open gets the plain status, not a receipt');
-  assert.equal(card.getAttribute('data-question-settled'), null);
+  assert.notEqual(card.getAttribute('data-question-settled'), 'true');
   assert.equal(card.querySelector('.kikx-question-card__dismiss-close'), null,
     'nothing to press: there is no countdown to end');
 });
 
 test('the countdown control is a click-to-close fuse, not a hold control', async () => {
-  const { renderQuestionCard } = await import('../../src/client/components/kikx-question-card.mjs');
+  const { renderInboxQuestionRow } = await import('../../src/client/components/kikx-question-frame.mjs');
 
   // Register a stand-in so the assertion does not depend on the vendored element
   // being loaded. What matters is the contract the card hands the component:
@@ -101,7 +103,7 @@ test('the countdown control is a click-to-close fuse, not a hold control', async
   if (!registry.get('aeor-progress-button'))
     registry.define('aeor-progress-button', FakeProgressButton);
 
-  let card = renderQuestionCard(app, question({
+  let card = renderInboxQuestionRow(app, question({
     status: 'answered',
     closedAt: 5000,
     settleAfter: 60000,

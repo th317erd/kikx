@@ -21,7 +21,8 @@ const {
   inboxEmptyState,
   inboxHeader,
 } = await import('../../src/client/components/kikx-inbox-list.mjs');
-const { renderQuestionCard, bindAnswerForm } = await import('../../src/client/components/kikx-question-card.mjs');
+const { bindAnswerForm } = await import('../../src/client/components/kikx-question-card.mjs');
+const { renderInboxQuestionRow } = await import('../../src/client/components/kikx-question-frame.mjs');
 
 function question(overrides = {}) {
   return {
@@ -120,7 +121,7 @@ test('a multi-question group renders one heading; a single question renders none
 });
 
 test('a card shows the question text, asking agent and an inline answer input', () => {
-  let node = renderQuestionCard({}, question({ text: 'Ship it?', agentID: 'zav' }));
+  let node = renderInboxQuestionRow({}, question({ text: 'Ship it?', agentID: 'zav' }));
   assert.ok(node, 'a card node is returned');
 
   assert.equal(textOf(node, 'kikx-question-card__text'), 'Ship it?');
@@ -147,7 +148,7 @@ test('a card resolves the agent name and session title instead of showing raw id
     'cb551b14-5d2e-405d-99eb-14e8e0c2cd01': { id: 'cb551b14-5d2e-405d-99eb-14e8e0c2cd01', title: 'Toolbar Shot' },
   };
 
-  let node = renderQuestionCard(app, question({
+  let node = renderInboxQuestionRow(app, question({
     agentID: '99129d53-e678-4b3c-9b27-25e6936cb4f5',
     sessionID: 'cb551b14-5d2e-405d-99eb-14e8e0c2cd01',
   }));
@@ -164,7 +165,7 @@ test('a card resolves the agent name and session title instead of showing raw id
 test('an unknown agent falls back to a short id and never to a fabricated name', () => {
   // A question outlives the session that asked it, and an agent can be disabled
   // or deleted. Neither is an error, and neither justifies inventing a name.
-  let node = renderQuestionCard(appWith([]), question({
+  let node = renderInboxQuestionRow(appWith([]), question({
     agentID: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
     sessionID: 'ffffffff-1111-2222-3333-444444444444',
   }));
@@ -184,7 +185,7 @@ test('two different unknown agents never collapse onto the same label', () => {
   // shortening strategy but not a return to prefix-collapsing.
   let labels = [ 'agent-1', 'agent-2', 'aaaaaaaa-0000-1111-2222-333333333333', 'aaaaaaab-0000-1111-2222-333333333333' ]
     .map((agentID) => textOf(
-      renderQuestionCard(appWith([]), question({ agentID, sessionID: null })),
+      renderInboxQuestionRow(appWith([]), question({ agentID, sessionID: null })),
       'kikx-question-card__agent',
     ));
 
@@ -195,7 +196,7 @@ test('two different unknown agents never collapse onto the same label', () => {
 test('the card offers no options, toggles or quick-picks ([D-4])', () => {
   // Free-form text only: in-app answer widgets underperformed and nuance is the
   // point, so reintroducing a picker would be a behaviour the owner rejected.
-  let node = renderQuestionCard({}, question());
+  let node = renderInboxQuestionRow({}, question());
 
   assert.equal(walk(node, (n) => String(n.tagName || '').toLowerCase() === 'select').length, 0,
     'no dropdown');
@@ -209,7 +210,7 @@ test('the card offers no options, toggles or quick-picks ([D-4])', () => {
 
 test('submitting a non-empty answer calls onSubmit with trimmed text', () => {
   let seen = [];
-  let node = renderQuestionCard({}, question({ id: 'q_submit' }));
+  let node = renderInboxQuestionRow({}, question({ id: 'q_submit' }));
   bindAnswerForm(node, { onSubmit: (questionID, text) => { seen.push([ questionID, text ]); } });
 
   let input = byClass(node, 'kikx-question-card__input')[0];
@@ -224,7 +225,7 @@ test('submitting a non-empty answer calls onSubmit with trimmed text', () => {
 
 test('an empty or whitespace-only answer never calls onSubmit', () => {
   let calls = 0;
-  let node = renderQuestionCard({}, question());
+  let node = renderInboxQuestionRow({}, question());
   bindAnswerForm(node, { onSubmit: () => { calls += 1; } });
 
   let input = byClass(node, 'kikx-question-card__input')[0];
@@ -239,7 +240,7 @@ test('an empty or whitespace-only answer never calls onSubmit', () => {
 });
 
 test('a terminal question does not offer an answer box', () => {
-  let node = renderQuestionCard({}, question({ status: 'answered' }));
+  let node = renderInboxQuestionRow({}, question({ status: 'answered' }));
   assert.ok(node, 'a closed question still renders');
 
   // The card hides the form for terminal rows; an offered box that would 409 is
@@ -251,12 +252,12 @@ test('a terminal question does not offer an answer box', () => {
 });
 
 test('an invalid question degrades to null instead of throwing', () => {
-  assert.equal(renderQuestionCard({}, { id: '', text: '' }), null);
-  assert.equal(renderQuestionCard({}, null), null);
+  assert.equal(renderInboxQuestionRow({}, { id: '', text: '' }), null);
+  assert.equal(renderInboxQuestionRow({}, null), null);
 });
 
 test('contextRefs render as labels carrying their identity', () => {
-  let node = renderQuestionCard({}, question({
+  let node = renderInboxQuestionRow({}, question({
     contextRefs: [
       { type: 'frame', id: 'f_1', label: 'the failing test' },
       { type: 'question', id: 'q_9' },

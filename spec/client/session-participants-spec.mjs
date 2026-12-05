@@ -13,7 +13,6 @@ document.addEventListener = () => {};
 document.removeEventListener = () => {};
 globalThis.document = document;
 
-const { buildGridIcon } = await import('../../src/client/components/kikx-shell-builders.mjs');
 const { KikxParticipantsPopup, participantsForSession } = await import('../../src/client/components/kikx-participants-popup.mjs');
 
 function state() {
@@ -34,12 +33,6 @@ function state() {
     framesBySessionID: { ses_1: [] },
   };
 }
-
-test('the sub-session glyph is a 3x3 dot grid', () => {
-  let icon = buildGridIcon();
-  assert.equal(icon.querySelectorAll('rect').length, 9);
-  assert.equal(icon.getAttribute('viewBox'), '0 0 10.2 10.2');
-});
 
 test('participants include the coordinator, agents, and current user exactly once', () => {
   let participants = participantsForSession(state(), 'ses_1');

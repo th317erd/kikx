@@ -26,9 +26,8 @@ register(new URL('./support/frame-item-loader.mjs', import.meta.url).href, impor
 const { document } = installDom();
 
 const {
-  renderQuestionCard,
-  bindAnswerForm,
-} = await import('../../src/client/components/kikx-question-card.mjs');
+  bindAnswerForm} = await import('../../src/client/components/kikx-question-card.mjs');
+const { renderInboxQuestionRow } = await import('../../src/client/components/kikx-question-frame.mjs');
 
 function question(overrides = {}) {
   return {
@@ -75,7 +74,7 @@ function submitEventWith(submitter) {
 }
 
 function build(handlers) {
-  let node = renderQuestionCard({ ownerDocument: document }, question());
+  let node = renderInboxQuestionRow({ ownerDocument: document }, question());
   assert.ok(node, 'the card renders');
   bindAnswerForm(node, handlers);
   return node;
@@ -103,7 +102,8 @@ test('a submit from a dismiss control does not run the answer handler', () => {
     let hint = byClass(node, 'kikx-question-card__hint')[0];
     assert.equal(hint.hasAttribute('hidden'), true,
       'the empty-answer validation must not fire for a dismiss press');
-    assert.equal(node.getAttribute('data-answer-state'), 'idle',
+    // Phase lives on the frame element, not the article wrapper.
+    assert.equal(node.querySelector('kikx-question-frame').getAttribute('data-answer-state'), 'idle',
       'the row is not pushed into an error state');
   });
 });

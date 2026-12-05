@@ -1,29 +1,25 @@
 'use strict';
 
-// One question row, shared by the Inbox list (plan §6.2) and the inline
-// `Question` frame (plan §6.3). Nothing here may assume Inbox-only context: the
-// frame renders this card on its own, so all layout state comes from `options`.
+// The shared answer-form CONTROLS and bindings for every Question surface
+// (plan §6.2, §6.3): hold-to-confirm dismiss controls, the answer-form binder
+// and the phase attribute they publish. The row BUILDER itself is the single
+// <kikx-question-frame> element — see kikx-question-frame.mjs and guard spec
+// question-single-builder-spec.mjs; nothing here may assume Inbox-only context.
 //
-// [D-4] Free-form text only. The card offers exactly one interaction — a text
-// box with its submit control. There is deliberately no toggle, quick-pick or
-// options list, and the answer text is the only thing the user can produce.
+// [D-4] Free-form text only: the surfaces offer exactly one interaction — a
+// text box with its submit control. There is deliberately no toggle, quick-pick
+// or options list, and the answer text is the only thing the user can produce.
 
 import { elements } from '../lib/aeor-ui.mjs';
 import {
   canSubmitAnswer,
-  isTerminalQuestion,
   normalizeAnswerText,
-  normalizeContextRefs,
-  normalizeQuestionSummary,
-  questionAge,
 } from '../state/questions-state.mjs';
 import {
   clearAnswerDraft,
   getAnswerDraft,
   setAnswerDraft,
 } from '../state/question-drafts.mjs';
-import { describeQuestionOrigin } from '../state/question-attribution.mjs';
-import { buildAnswerReceipt, RECEIPT_CLASSES } from './kikx-answer-receipt.mjs';
 import { bindComposerSubmitKeys } from './composer-keyboard.mjs';
 
 const { article, button, div, form, label, li, p, span, textarea, ul } = elements;
@@ -76,98 +72,6 @@ function customElementDefined(tagName) {
 // the stylesheet can colour the row and a spec can assert the phase without
 // matching on human-readable label text.
 const STATE_ATTRIBUTE = 'data-answer-state';
-
-// A closed row states what happened instead of offering a box that would 409.
-// The status is interpolated verbatim rather than prettified, so the row says
-// exactly what the server recorded.
-function closedNote(status) {
-  return `Closed: ${status}.`;
-}
-
-// The receipt shown for a row this tab just settled. Deliberately not
-// `closedNote`: that one reports a status the SERVER recorded, and this is the
-// user's own action being acknowledged. A dismissal also has to say plainly
-// that nobody was woken, or "I dismissed it" is indistinguishable from "my
-// click did nothing".
-function settledNote(question) {
-  if (question.status === 'dismissed')
-    return 'Dismissed \u2014 you chose not to respond. The agent was not woken.';
-
-  return 'You replied.';
-}
-
-// The close control on a settled row: a fuse that retires the row once its
-// receipt window runs out. A press cancels the fuse (the component's own rule);
-// the NEXT press fires it immediately, which is `duration="0"`.
-function buildSettleControl(ownerDocument, settleAfter) {
-  let node = ownerDocument.createElement(PROGRESS_BUTTON_TAG);
-  node.className = `${DISMISS_CLOSE_CLASS} ${DISMISS_CLOSE_CLASS}--settle`;
-  node.setAttribute('icon', 'close');
-  node.setAttribute('label', 'Close now');
-  node.setAttribute('title', 'Close now');
-  node.setAttribute('size', '1.75rem');
-  node.setAttribute('duration', '0');
-  node.setAttribute('auto-complete-after', String(settleAfter));
-
-  return node;
-}
-
-// The builder needs an owner document. `app` is a custom element in the running
-// app, but tests and the inline frame may pass a bare owner object, so fall back
-// to the ambient document and finally to null (callers skip a null render
-// instead of throwing inside a render pass).
-function resolveDocument(app) {
-  if (app && app.ownerDocument)
-    return app.ownerDocument;
-
-  return typeof document === 'undefined' ? null : document;
-}
-
-// "asking agent + session" (plan §6.2) in one meta node.
-//
-// This used to print both ids verbatim, on the principle that a card with no
-// lookup must never invent a prettified label. The principle was right and the
-// conclusion was wrong: the lookup exists in the app state, the renderer was
-// simply never given it, so the row was headed by two UUIDs that told the owner
-// nothing. `describeQuestionOrigin` resolves the real agent name and session
-// title, and degrades to a short id — never a fabricated name — when either is
-// unknown.
-function questionMetaText(app, question) {
-  return describeQuestionOrigin(app?._state, question).text;
-}
-
-function buildHeader(app, question, age, groupCount, closeControl = null) {
-  let isoAskedAt = question.askedAt > 0 ? new Date(question.askedAt).toISOString() : '';
-  let origin = describeQuestionOrigin(app?._state, question);
-  let children = [ span.class(AGENT_CLASS).title(origin.text)(origin.text) ];
-
-  // A batch shares one group heading; the position keeps a single row orientated
-  // when several questions arrive together (plan §6.3).
-  if (groupCount > 1)
-    children.push(span.class(POSITION_CLASS)(`${question.index} of ${groupCount}`));
-
-  if (age)
-    children.push(span.class(AGE_CLASS).title(isoAskedAt)(age));
-
-  // The round close sits at the far end of the header row. It is in the header
-  // rather than the actions row so the question can be dismissed without first
-  // scrolling to the answer box.
-  if (closeControl)
-    children.push(closeControl);
-
-  return div.class(HEADER_CLASS)(children);
-}
-
-// Frame-of-reference references as small labels. `normalizeContextRefs` has
-// already dropped anything without a type and id, so every row names something.
-function buildRefList(refs) {
-  if (refs.length === 0)
-    return null;
-
-  return ul.class(REFS_CLASS)(
-    refs.map((ref) => li.class(REF_CLASS)(ref.label || `${ref.type} ${ref.id}`)),
-  );
-}
 
 /**
  * Build one dismiss control.
@@ -240,124 +144,6 @@ export function bindDismissControl(control, handler) {
 
     handler();
   });
-}
-
-// One interaction: a text box and its submit control. The hint element is the
-// only other thing rendered, and it stays hidden until validation fails.
-function buildAnswerForm(inputID, ownerDocument) {
-  return form.class(FORM_CLASS)(
-    label.class(LABEL_CLASS).for(inputID)(ANSWER_LABEL),
-    textarea
-      .class(INPUT_CLASS)
-      .id(inputID)
-      .placeholder(ANSWER_PLACEHOLDER)
-      .ariaLabel(ANSWER_LABEL)(),
-    div.class(ACTIONS_CLASS)(
-      button.type('submit').class(SUBMIT_CLASS)('Answer'),
-      // Text Dismiss sits next to Answer: the explicit "I am not answering".
-      ownerDocument ? buildDismissControl(ownerDocument, 'text').node : null,
-      // The hint is LAST so revealing it grows into the free space to the right
-      // of the controls. It used to sit first, which meant unhiding it inserted
-      // its width ahead of the buttons and shoved them sideways exactly when the
-      // user was aiming at one.
-      span.class(HINT_CLASS).hidden(true).ariaLive('polite')(),
-    ),
-  );
-}
-
-/**
- * Render one question row (plan §6.2): question text, asking agent + session,
- * age, frame-of-reference references, and the inline free-form answer box.
- *
- * `options.now` pins the clock used for the age label (so a list can render
- * every row against one timestamp); `options.groupCount` is the size of the
- * batch this row belongs to, used only for the "2 of 3" position label.
- *
- * A terminal row (`answered`/`dismissed`/`undeliverable`) renders read-only: the
- * answer already exists or the asker withdrew it, so offering a box that would
- * 409 is worse than showing the status.
- *
- * Returns null for a question that cannot be normalized, or when no owner
- * document is available, so a caller can filter instead of crashing a render.
- */
-export function renderQuestionCard(app, question, options = {}) {
-  let model = normalizeQuestionSummary(question);
-  if (!model)
-    return null;
-
-  let ownerDocument = resolveDocument(app);
-  if (!ownerDocument)
-    return null;
-
-  let now = typeof options.now === 'number' && Number.isFinite(options.now) ? options.now : Date.now();
-  let groupCount = Number.isInteger(options.groupCount) && options.groupCount > 0 ? options.groupCount : 1;
-  let age = questionAge(model.askedAt, now);
-  let refs = normalizeContextRefs(model.contextRefs);
-  let inputID = `${CARD_CLASS}-answer-${model.id}`;
-  let closed = isTerminalQuestion(model);
-
-
-  // A settled row keeps its controls: the close button becomes the fuse that
-  // ends the receipt window, and a press on it closes the row straight away.
-  // Only a row with no receipt window is bare.
-  let settledFor = closed && model.closedAt > 0 && model.settleAfter > 0;
-  let closeControl = settledFor
-    ? { node: buildSettleControl(ownerDocument, model.settleAfter), holdToConfirm: false }
-    : (closed ? null : buildDismissControl(ownerDocument, 'close'));
-
-  // A closed row shows the ANSWER, not just the word "answered". It used to
-  // render `closedNote` and nothing else, so the Inbox — the one place you look
-  // across all your questions — was the one place that would not tell you what
-  // you had said.
-  //
-  // This is the same builder the session frame uses, so the two surfaces cannot
-  // drift on the three rules that took the longest to get right: a default is
-  // never labelled as the user's words, a revision shows BOTH answers, and
-  // provenance is claimed only when it is known.
-  //
-  // `canReplace: false` because a closed row renders no form — the shared notes
-  // otherwise promise "you can replace it below" at a box that is not there.
-  let receipt = closed
-    ? buildAnswerReceipt(ownerDocument, model, RECEIPT_CLASSES.card, { canReplace: false })
-    : null;
-
-  let node = article.class(CARD_CLASS)(
-    buildHeader(app, model, age, groupCount, closeControl ? closeControl.node : null),
-    p.class(TEXT_CLASS)(model.text),
-    buildRefList(refs),
-    closed
-      ? (receipt || p.class(CLOSED_CLASS)(settledFor ? settledNote(model) : closedNote(model.status)))
-      : buildAnswerForm(inputID, ownerDocument),
-  ).build(ownerDocument);
-
-  // `data-question-id` is how `bindAnswerForm` addresses the row it was given:
-  // the bind contract passes no question id, and this attribute survives the
-  // list re-render that replaces the node.
-  node.setAttribute('data-question-id', model.id);
-  node.setAttribute('data-question-status', model.status);
-  node.setAttribute(STATE_ATTRIBUTE, closed ? 'closed' : 'idle');
-  if (settledFor) {
-    node.setAttribute('data-question-settled', 'true');
-    node.setAttribute('data-settled-until',
-      String(model.closedAt + model.settleAfter));
-  }
-  if (model.groupID)
-    node.setAttribute('data-group-id', model.groupID);
-
-  // Stamp the reference identity directly on the rendered labels. A caller that
-  // wants click-through (plan §6.2) can read it without re-parsing the label
-  // text, and `setAttribute` keeps the names identical in every DOM.
-  let refNodes = [ ...node.querySelectorAll(`.${REF_CLASS}`) ];
-  for (let [ index, refNode ] of refNodes.entries()) {
-    let ref = refs[index];
-    if (!ref)
-      continue;
-
-    refNode.setAttribute('data-ref-type', ref.type);
-    refNode.setAttribute('data-ref-id', ref.id);
-  }
-
-  return node;
 }
 
 function setHidden(element, hidden) {

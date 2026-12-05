@@ -25,7 +25,6 @@ import {
   buildBreadcrumbCrumb,
   buildEditableTitle,
   buildFrameThread,
-  buildGridIcon,
   buildRunnerShell,
   buildSessionGrid,
   buildStatusBar,
@@ -263,7 +262,6 @@ export class KikxApp extends HTMLElement {
     this._buildRunnerShell = () => buildRunnerShell(this);
     this._buildWindow = (entry) => buildWindow(this, entry);
     this._scopeNoun = () => scopeNoun(this);
-    this._buildGridIcon = () => buildGridIcon();
     this._toggleDebugMode = () => {
       toggleDebugMode(this);
       this._render();

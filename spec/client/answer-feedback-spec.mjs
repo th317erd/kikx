@@ -24,7 +24,8 @@ register(new URL('./support/frame-item-loader.mjs', import.meta.url));
 const { installDom } = await import('./support/mini-dom.mjs');
 installDom();
 
-const { renderQuestionCard, bindAnswerForm } = await import('../../src/client/components/kikx-question-card.mjs');
+const { bindAnswerForm } = await import('../../src/client/components/kikx-question-card.mjs');
+const { renderInboxQuestionRow } = await import('../../src/client/components/kikx-question-frame.mjs');
 const { createDraftStore, getAnswerDraft } = await import('../../src/client/state/question-drafts.mjs');
 const { announceAnswerStatus, dismissAnswerStatus, ANSWER_NOTICE_CLASS } = await import('../../src/client/components/answer-notice.mjs');
 
@@ -72,7 +73,7 @@ function question(overrides = {}) {
 // Mount one card wired to `onSubmit`, and return everything a test needs to poke.
 function mount(onSubmit, handlers = {}) {
   let app = { ownerDocument: document };
-  let card = renderQuestionCard(app, question(), {});
+  let card = renderInboxQuestionRow(app, question(), {});
   assert.ok(card, 'card rendered');
 
   let drafts = createDraftStore();
@@ -107,7 +108,10 @@ async function settle() {
 
 test('a card starts idle, not busy', () => {
   let view = mount(async () => ({ ok: true }));
-  assert.equal(view.card.getAttribute(STATE), 'idle');
+  // The frame publishes the phase on ITSELF (production contract: _setPhase
+  // sets it there, and CSS styles both carriers); the article wrapper never
+  // carries it.
+  assert.equal(view.card.querySelector('kikx-question-frame').getAttribute(STATE), 'idle');
   assert.equal(view.submit.textContent, 'Answer');
   assert.equal(view.submit.getAttribute('disabled'), null, 'the control is usable before any send');
 });
@@ -216,10 +220,10 @@ test('a failure does not touch a sibling question\'s draft', async () => {
 
 test('a card rendered for a terminal question is marked closed, not idle', () => {
   let app = { ownerDocument: document };
-  let card = renderQuestionCard(app, question({ status: 'answered' }), {});
+  let card = renderInboxQuestionRow(app, question({ status: 'answered' }), {});
 
   assert.ok(card);
-  assert.equal(card.getAttribute(STATE), 'closed');
+  assert.equal(card.querySelector('kikx-question-frame').getAttribute(STATE), 'closed');
   assert.equal(byClass(card, SUBMIT).length, 0, 'a closed row offers no submit control');
 });
 

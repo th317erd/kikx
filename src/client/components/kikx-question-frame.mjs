@@ -161,13 +161,34 @@ export class KikxQuestionFrame extends HTMLElement {
   // words at all, which needs a status line instead of an empty box.
   _answeredBlock(question) {
     let vocab = this._vocab;
-    let receipt = buildAnswerReceipt(document, question, vocab.receipts);
+    // Settled + inbox = the signed settled wording (a dismissal says nobody
+    // was woken; otherwise "You replied."); everything else the plain status.
+    // The thread frame keeps its short 'Answered.' (pinned by question-frame-spec).
+    let settled = question.status !== 'open'
+      && question.closedAt > 0 && question.settleAfter > 0;
+    // 'replace it below' may only appear when a box is actually rendered —
+    // settled and non-revisable rows have none (receipt spec: a note never
+    // promises a box the row does not render).
+    let canReplace = this._inboxChrome
+      ? !settled && isRevisableDefaultAnswer(question)
+      : true;
+    let receipt = buildAnswerReceipt(document, question, vocab.receipts, { canReplace });
     if (receipt)
       return receipt;
 
-    let note = question.status === 'answered'
-      ? 'Answered.'
-      : `Closed: ${question.status}.`;
+    let note;
+    if (this._inboxChrome) {
+      if (settled)
+        note = question.status === 'dismissed'
+          ? 'Dismissed \u2014 you chose not to respond. The agent was not woken.'
+          : 'You replied.';
+      else
+        note = `Closed: ${question.status}.`;
+    } else {
+      note = question.status === 'answered'
+        ? 'Answered.'
+        : `Closed: ${question.status}.`;
+    }
 
     return p.class(vocab.answered)(note);
   }
@@ -196,6 +217,12 @@ export class KikxQuestionFrame extends HTMLElement {
 
     let closed = question.status !== 'open';
     let settledFor = closed && question.closedAt > 0 && question.settleAfter > 0;
+
+    // Publish the initial phase where the stylesheet and the specs read it.
+    // The row answers on the frame (see _setPhase); before this it only
+    // appeared after the first interaction, so an untouched row published
+    // nothing at all.
+    this.setAttribute('data-answer-state', closed ? 'closed' : 'idle');
 
     let age = questionAge(question.askedAt, this._now === null ? undefined : this._now);
 
@@ -269,7 +296,10 @@ export class KikxQuestionFrame extends HTMLElement {
     // what was answered.
     let answered = question.status !== 'open';
     let revisable = isRevisableDefaultAnswer(question);
-    let editable = !answered || revisable;
+    // A settled row keeps no box: its receipt window has run out, and the note
+    // plus countdown replace the form (inbox-receipt/settle specs). Revisable
+    // defaults keep their box only while the window is live.
+    let editable = (!answered || revisable) && !settledFor;
     let submitLabel = revisable ? DEFAULT_ANSWER_SUBMIT : 'Answer';
     this._submitLabel = submitLabel;
 
@@ -339,7 +369,14 @@ export class KikxQuestionFrame extends HTMLElement {
     let refList = refs.length === 0
       ? null
       : ul.class(vocab.refs)(
-        refs.map((ref) => li.class(vocab.ref)(ref.label || `${ref.type} ${ref.id}`)),
+        refs.map((ref) => {
+          // .build() FIRST: a chained builder's setAttribute is a silent
+          // no-op (chain proxy), so identity attrs must go on the real node.
+          let item = li.class(vocab.ref)(ref.label || `${ref.type} ${ref.id}`).build(document);
+          item.setAttribute('data-ref-type', ref.type);
+          item.setAttribute('data-ref-id', ref.id);
+          return item;
+        }),
       );
 
     let node = form.class(vocab.form)
@@ -366,6 +403,18 @@ export class KikxQuestionFrame extends HTMLElement {
         editable ? answerInput : null,
         editable ? div.class(vocab.actions)(submit, confirm, dismissControl, hint.hidden(true).ariaLive('polite')()) : null,
       ).build(document);
+
+    // A read-only INBOX row carries no <form> at all: a form with no controls
+    // still announces itself as a form, and an article's children must sit
+    // directly on the row the way the Inbox stylesheet was written for them.
+    // The thread frame keeps its own wrapper — question-frame-spec pins one
+    // card-shaped wrapper on every frame render, open or answered.
+    if (!editable && this._inboxChrome) {
+      let plain = (this.ownerDocument || document).createElement('div');
+      while (node.firstChild)
+        plain.appendChild(node.firstChild);
+      node = plain;
+    }
 
     this._submitNode = node.querySelector(`.${vocab.submit}`);
     this._inputNode = answerInput;

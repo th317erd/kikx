@@ -386,37 +386,6 @@ export function scopeNoun(app) {
   return getScopeNoun(app._state);
 }
 
-// 3x3 dot grid glyph, drawn as an inline SVG so no external asset or font is
-// required. No longer rendered: the header's frame-filter popup replaced the
-// grid-of-dots sub-session toggle. Kept (with buildGridIcon's spec) until the
-// renderQuestionCard cleanup lands, so this change stays reviewable on its own.
-export function buildGridIcon() {
-  let size = 3;
-  let step = 4;
-  let dot = 2.2;
-  let span = (size - 1) * step + dot;
-  let svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('viewBox', `0 0 ${span} ${span}`);
-  svg.setAttribute('width', '14');
-  svg.setAttribute('height', '14');
-  svg.setAttribute('aria-hidden', 'true');
-  svg.setAttribute('focusable', 'false');
-  svg.classList.add('kikx-grid-icon');
-
-  for (let row = 0; row < size; row++) {
-    for (let column = 0; column < size; column++) {
-      let rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-      rect.setAttribute('x', String(column * step));
-      rect.setAttribute('y', String(row * step));
-      rect.setAttribute('width', String(dot));
-      rect.setAttribute('height', String(dot));
-      svg.appendChild(rect);
-    }
-  }
-
-  return svg;
-}
-
 export function buildFrameFilterPopup(app, sessionID) {
   let popup = document.createElement('kikx-frame-filter-popup');
   popup.configure({

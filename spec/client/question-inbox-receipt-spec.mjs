@@ -53,8 +53,8 @@ function question(overrides = {}) {
 }
 
 test('an answered row shows the answer itself, labelled and marked as the user\'s', async () => {
-  const { renderQuestionCard } = await import('../../src/client/components/kikx-question-card.mjs');
-  let card = renderQuestionCard(app, question({
+  const { renderInboxQuestionRow } = await import('../../src/client/components/kikx-question-frame.mjs');
+  let card = renderInboxQuestionRow(app, question({
     answer: 'Postgres, not MySQL.',
     answerSource: 'user',
   }));
@@ -76,10 +76,10 @@ test('an answered row shows the answer itself, labelled and marked as the user\'
 });
 
 test('the answer text carries the green receipt, and a default does not', async () => {
-  const { renderQuestionCard } = await import('../../src/client/components/kikx-question-card.mjs');
+  const { renderInboxQuestionRow } = await import('../../src/client/components/kikx-question-frame.mjs');
 
-  let human = renderQuestionCard(app, question({ answer: 'Postgres.', answerSource: 'user' }));
-  let agent = renderQuestionCard(app, question({
+  let human = renderInboxQuestionRow(app, question({ answer: 'Postgres.', answerSource: 'user' }));
+  let agent = renderInboxQuestionRow(app, question({
     answer: 'declined to say',
     answerSource: 'default',
   }));
@@ -101,8 +101,8 @@ test('the answer text carries the green receipt, and a default does not', async 
 });
 
 test('a still-revisable default answer is never labelled as the user\'s words', async () => {
-  const { renderQuestionCard } = await import('../../src/client/components/kikx-question-card.mjs');
-  let card = renderQuestionCard(app, question({
+  const { renderInboxQuestionRow } = await import('../../src/client/components/kikx-question-frame.mjs');
+  let card = renderInboxQuestionRow(app, question({
     answer: 'declined to say',
     answerSource: 'default',
   }));
@@ -114,11 +114,11 @@ test('a still-revisable default answer is never labelled as the user\'s words', 
 });
 
 test('an acknowledged default is still labelled a default', async () => {
-  const { renderQuestionCard } = await import('../../src/client/components/kikx-question-card.mjs');
+  const { renderInboxQuestionRow } = await import('../../src/client/components/kikx-question-frame.mjs');
   // Confirming says the words were right; it does not say the person wrote them.
   // This is a separate branch from the revisable case, and it carries its own
   // label — so it gets its own assertion.
-  let card = renderQuestionCard(app, question({
+  let card = renderInboxQuestionRow(app, question({
     answer: 'declined to say',
     answerSource: 'default',
     acknowledgedAt: 8000,
@@ -140,8 +140,8 @@ test('an acknowledged default is still labelled a default', async () => {
 });
 
 test('a revised answer shows both the default and the correction, oldest first', async () => {
-  const { renderQuestionCard } = await import('../../src/client/components/kikx-question-card.mjs');
-  let card = renderQuestionCard(app, question({
+  const { renderInboxQuestionRow } = await import('../../src/client/components/kikx-question-frame.mjs');
+  let card = renderInboxQuestionRow(app, question({
     answer: 'Use Postgres.',
     answerSource: 'user',
     supersededDefaultAnswer: 'declined to say',
@@ -171,13 +171,13 @@ test('a revised answer shows both the default and the correction, oldest first',
 });
 
 test('a note never promises a box the row does not render', async () => {
-  const { renderQuestionCard } = await import('../../src/client/components/kikx-question-card.mjs');
+  const { renderInboxQuestionRow } = await import('../../src/client/components/kikx-question-frame.mjs');
 
   // A closed row has no answer form, so "you can replace it below" would point at
   // nothing. The frame keeps that promise because its default really is still
   // revisable; the Inbox row must not copy the sentence. Both notes that can make
   // the promise are covered.
-  let live = renderQuestionCard(app, question({
+  let live = renderInboxQuestionRow(app, question({
     answer: 'declined to say',
     answerSource: 'default',
     closedAt: 5000,
@@ -193,7 +193,7 @@ test('a note never promises a box the row does not render', async () => {
     'the note must not send the reader looking for a control that is not rendered');
   assert.match(liveNote.textContent, /applied/);
 
-  let acknowledged = renderQuestionCard(app, question({
+  let acknowledged = renderInboxQuestionRow(app, question({
     answer: 'declined to say',
     answerSource: 'default',
     acknowledgedAt: 8000,
@@ -209,10 +209,10 @@ test('a note never promises a box the row does not render', async () => {
 });
 
 test('an answer of unknown provenance claims nothing about who said it', async () => {
-  const { renderQuestionCard } = await import('../../src/client/components/kikx-question-card.mjs');
+  const { renderInboxQuestionRow } = await import('../../src/client/components/kikx-question-frame.mjs');
   // `answerSource` did not always exist. Guessing 'user' here would offer a
   // correction path on someone else's answer.
-  let card = renderQuestionCard(app, question({ answer: 'Postgres.' }));
+  let card = renderInboxQuestionRow(app, question({ answer: 'Postgres.' }));
 
   let receipt = card.querySelector('.kikx-question-card__receipt');
   assert.ok(receipt, 'the words still show');
@@ -221,23 +221,23 @@ test('an answer of unknown provenance claims nothing about who said it', async (
 });
 
 test('a terminal row with no answer at all still says what happened', async () => {
-  const { renderQuestionCard } = await import('../../src/client/components/kikx-question-card.mjs');
+  const { renderInboxQuestionRow } = await import('../../src/client/components/kikx-question-frame.mjs');
   // The receipt is null here — a question can close without an answer (dismissed,
   // or withdrawn by the asker). That is not a failure; it wants a status line.
-  let answered = renderQuestionCard(app, question({ status: 'answered' }));
+  let answered = renderInboxQuestionRow(app, question({ status: 'answered' }));
   assert.equal(answered.querySelector('.kikx-question-card__receipt'), null);
   assert.equal(answered.querySelector('.kikx-question-card__closed').textContent, 'Closed: answered.');
 
-  let dismissed = renderQuestionCard(app, question({ status: 'dismissed' }));
+  let dismissed = renderInboxQuestionRow(app, question({ status: 'dismissed' }));
   assert.equal(dismissed.querySelector('.kikx-question-card__receipt'), null);
   assert.equal(dismissed.querySelector('.kikx-question-card__closed').textContent, 'Closed: dismissed.');
 });
 
 test('a dismissed row keeps its own wording instead of borrowing the receipt', async () => {
-  const { renderQuestionCard } = await import('../../src/client/components/kikx-question-card.mjs');
+  const { renderInboxQuestionRow } = await import('../../src/client/components/kikx-question-frame.mjs');
   // A dismissal this tab just performed explains itself and says nobody was
   // woken. It carries no answer, so no receipt may steal the row.
-  let card = renderQuestionCard(app, question({
+  let card = renderInboxQuestionRow(app, question({
     status: 'dismissed',
     closedAt: 5000,
     settleAfter: 60000,
@@ -250,8 +250,8 @@ test('a dismissed row keeps its own wording instead of borrowing the receipt', a
 });
 
 test('an open row still renders the form, not a receipt', async () => {
-  const { renderQuestionCard } = await import('../../src/client/components/kikx-question-card.mjs');
-  let card = renderQuestionCard(app, question({ status: 'open' }));
+  const { renderInboxQuestionRow } = await import('../../src/client/components/kikx-question-frame.mjs');
+  let card = renderInboxQuestionRow(app, question({ status: 'open' }));
 
   assert.ok(card.querySelector('.kikx-question-card__input'), 'an open row offers a box');
   assert.equal(card.querySelector('.kikx-question-card__receipt'), null,
@@ -281,8 +281,8 @@ test('answering a row records WHO wrote the answer, not just the words', async (
   assert.equal(row.answerSource, 'user',
     'the row must know a person wrote this, or the receipt cannot say so');
 
-  const { renderQuestionCard } = await import('../../src/client/components/kikx-question-card.mjs');
-  let card = renderQuestionCard(app, row);
+  const { renderInboxQuestionRow } = await import('../../src/client/components/kikx-question-frame.mjs');
+  let card = renderInboxQuestionRow(app, row);
   assert.equal(
     card.querySelector('.kikx-question-card__receipt').getAttribute('data-answer-source'),
     'user',
@@ -311,8 +311,8 @@ test('settling a row does not overwrite an answer\u2019s provenance by omission'
 
 
 test('a coordinator-agent answer is labelled as agent-provided, not as the user\'s', async () => {
-  const { renderQuestionCard } = await import('../../src/client/components/kikx-question-card.mjs');
-  let card = renderQuestionCard(app, question({
+  const { renderInboxQuestionRow } = await import('../../src/client/components/kikx-question-frame.mjs');
+  let card = renderInboxQuestionRow(app, question({
     answer: 'Use the coordinator decision.',
     answerSource: 'agent',
     answeredByAgentID: 'agent_1',

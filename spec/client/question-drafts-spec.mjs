@@ -32,7 +32,8 @@ const {
   MAX_ANSWER_DRAFTS,
 } = await import('../../src/client/state/question-drafts.mjs');
 
-const { renderQuestionCard, bindAnswerForm } = await import('../../src/client/components/kikx-question-card.mjs');
+const { bindAnswerForm } = await import('../../src/client/components/kikx-question-card.mjs');
+const { renderInboxQuestionRow } = await import('../../src/client/components/kikx-question-frame.mjs');
 
 const INPUT = 'kikx-question-card__input';
 const CARD = 'kikx-question-card';
@@ -58,7 +59,7 @@ function inputOf(card) {
 // Renders a card the way the real list does, then binds it with a draft store —
 // i.e. exactly the path `buildInboxList`/`syncInboxList` take.
 function renderBound(app, q, drafts) {
-  let card = renderQuestionCard(app, q, { now: 5000 });
+  let card = renderInboxQuestionRow(app, q, { now: 5000 });
   bindAnswerForm(card, { drafts });
   return card;
 }

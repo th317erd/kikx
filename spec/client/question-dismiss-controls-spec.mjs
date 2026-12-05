@@ -22,9 +22,8 @@ register(new URL('./support/frame-item-loader.mjs', import.meta.url).href, impor
 const { document } = installDom();
 
 const {
-  renderQuestionCard,
-  bindAnswerForm,
-} = await import('../../src/client/components/kikx-question-card.mjs');
+  bindAnswerForm} = await import('../../src/client/components/kikx-question-card.mjs');
+const { renderInboxQuestionRow } = await import('../../src/client/components/kikx-question-frame.mjs');
 
 function question(overrides = {}) {
   return {
@@ -62,7 +61,7 @@ function byClass(root, className) {
 }
 
 function build(overrides, handlers = null) {
-  let node = renderQuestionCard({ ownerDocument: document }, question(overrides));
+  let node = renderInboxQuestionRow({ ownerDocument: document }, question(overrides));
   assert.ok(node, 'the card renders');
   if (handlers)
     bindAnswerForm(node, handlers);

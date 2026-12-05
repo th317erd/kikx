@@ -191,11 +191,12 @@ test('a second Enter while the send is in flight does not double-submit', () => 
 // The screenshot that reported this annoyance was the Inbox card, not the inline
 // frame. Both must obey one rule, so this half is asserted rather than assumed.
 
-const { renderQuestionCard, bindAnswerForm } = await import('../../src/client/components/kikx-question-card.mjs');
+const { bindAnswerForm } = await import('../../src/client/components/kikx-question-card.mjs');
+const { renderInboxQuestionRow } = await import('../../src/client/components/kikx-question-frame.mjs');
 
 function mountCard(handlers) {
   let app = { ownerDocument: document, isConnected: true };
-  let node = renderQuestionCard(app, {
+  let node = renderInboxQuestionRow(app, {
     id: 'q_card',
     status: 'open',
     mode: 'wait',
