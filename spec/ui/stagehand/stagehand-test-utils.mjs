@@ -391,6 +391,131 @@ class StagehandFrameRuntime extends EventEmitter {
       : [ normalizeSession({ id: 'session_1', title: 'Session 1' }) ];
     this.framesBySessionID = new Map();
     this.nextSessionNumber = this.sessions.length + 1;
+    // Live run state, mirroring production's session entries. Without these the
+    // cancel route throws "Agent cancellation requires a frame runtime" and a
+    // browser test that asserts "a POST was sent" passes while the server did
+    // nothing at all (measured 2026-12-05: every cancel shape answered 500).
+    this.entriesBySessionID = new Map();
+    for (let session of this.sessions)
+      this._entryFor(session.id);
+  }
+
+  // Tests need a way to say "this agent is mid-turn"; production fills
+  // activeAgentRuns when a turn starts. Exposed deliberately so a browser spec
+  // can distinguish "the STOP reached a running mind" from "it reached nobody".
+  startAgentRun(sessionID, agentID) {
+    let entry = this._entryFor(sessionID);
+    entry.activeAgentRuns.set(agentID, { agentID, startedAt: Date.now() });
+    return agentID;
+  }
+
+  _entryFor(sessionID) {
+    let entry = this.entriesBySessionID.get(sessionID);
+    if (entry)
+      return entry;
+    entry = {
+      activeAgentRuns: new Map(),
+      cancelledAgents: new Set(),
+      sessionSuspension: null,
+    };
+    this.entriesBySessionID.set(sessionID, entry);
+    return entry;
+  }
+
+  // Production contract (src/core/runtime/frame-runtime-sessions.mjs): returns
+  // the ids actually cancelled, or [] when nothing was running. A null target
+  // means "every running agent in this session".
+  cancelAgentRuns(sessionID, targetAgentID = null) {
+    let entry = this.entriesBySessionID.get(sessionID);
+    if (!entry?.activeAgentRuns)
+      return [];
+    let target = targetAgentID ? String(targetAgentID) : null;
+    let cancelled = [];
+    for (let agentID of [ ...entry.activeAgentRuns.keys() ]) {
+      if (target && agentID !== target)
+        continue;
+      entry.cancelledAgents.add(agentID);
+      cancelled.push(agentID);
+    }
+    return cancelled;
+  }
+
+  hasAgentCancellation(sessionID, agentID) {
+    return Boolean(this.entriesBySessionID.get(sessionID)?.cancelledAgents?.has(agentID));
+  }
+
+  listActiveAgentRuns(sessionID) {
+    return [ ...(this.entriesBySessionID.get(sessionID)?.activeAgentRuns?.keys() || []) ];
+  }
+
+  // Production contract (src/core/runtime/frame-runtime-session-suspension.mjs).
+  suspendSession(sessionID, options = {}) {
+    let entry = this.entriesBySessionID.get(sessionID);
+    if (!entry)
+      return false;
+    let agentIDs = Array.isArray(options.agentIDs) ? options.agentIDs : [];
+    let prior = entry.sessionSuspension?.active ? entry.sessionSuspension : null;
+    let suspended = new Set(prior?.suspendedAgentIDs || []);
+    for (let agentID of agentIDs)
+      suspended.add(agentID);
+    entry.sessionSuspension = {
+      active: true,
+      suspendedAt: options.suspendedAt || prior?.suspendedAt || Date.now(),
+      suspendedByUserID: options.userID || null,
+      coordinatorAgentID: options.coordinatorAgentID || entry.session?.coordinatorAgentID || null,
+      reason: options.reason || 'user-suspend',
+      suspendedAgentIDs: suspended,
+    };
+    for (let agentID of suspended)
+      entry.cancelledAgents.add(agentID);
+    return true;
+  }
+
+  getSessionSuspension(sessionID) {
+    let suspend = this.entriesBySessionID.get(sessionID)?.sessionSuspension;
+    if (!suspend?.active)
+      return null;
+    return {
+      active: true,
+      suspendedAt: suspend.suspendedAt,
+      suspendedByUserID: suspend.suspendedByUserID,
+      coordinatorAgentID: suspend.coordinatorAgentID,
+      reason: suspend.reason,
+      suspendedAgentIDs: [ ...suspend.suspendedAgentIDs ],
+    };
+  }
+
+  isSessionSuspended(sessionID) {
+    return Boolean(this.entriesBySessionID.get(sessionID)?.sessionSuspension?.active);
+  }
+
+  isAgentSuspended(sessionID, agentID) {
+    let suspend = this.entriesBySessionID.get(sessionID)?.sessionSuspension;
+    return Boolean(suspend?.active && agentID && suspend.suspendedAgentIDs?.has(agentID));
+  }
+
+  suspendAgent(sessionID, agentID) {
+    let entry = this.entriesBySessionID.get(sessionID);
+    if (!entry || !agentID)
+      return false;
+    entry.sessionSuspension ||= {
+      active: true,
+      suspendedAt: Date.now(),
+      suspendedByUserID: null,
+      coordinatorAgentID: entry.session?.coordinatorAgentID || null,
+      reason: 'agent-suspend',
+      suspendedAgentIDs: new Set(),
+    };
+    entry.sessionSuspension.active = true;
+    entry.sessionSuspension.suspendedAgentIDs.add(agentID);
+    entry.cancelledAgents.add(agentID);
+    return true;
+  }
+
+  // In-memory fixture: there is no store to flush to, so persisting is a no-op
+  // that exists so the production path can call it without a TypeError.
+  async persistSessionSuspension() {
+    return true;
   }
 
   async listSessions(options = {}) {
@@ -445,11 +570,38 @@ class StagehandFrameRuntime extends EventEmitter {
       throw error;
     }
 
-    let frames = this.framesBySessionID.get(sessionID) || [];
+    // MUST be the same array instance the store holds. `|| []` here created a
+    // detached array whenever the session had no frames yet, so a merged
+    // suspension notice was written into an orphan and the transcript stayed
+    // empty while every other assertion passed (measured 2026-12-05).
+    let frames = this.framesBySessionID.get(sessionID);
+    if (!frames) {
+      frames = [];
+      this.framesBySessionID.set(sessionID, frames);
+    }
+    let runtime = this;
     return {
       session,
       frameEngine: {
         get: (frameID) => frames.find((frame) => frame.id === frameID) || null,
+        idGenerator: () => `frame_${frames.length + 1}_${Math.random().toString(36).slice(2, 8)}`,
+        // Production merge appends committed frames and notifies listeners. The
+        // suspension notice travels this path, so a fixture without merge could
+        // never show that a stop had happened.
+        merge(committed) {
+          let added = [];
+          for (let frame of committed || []) {
+            frame.order = frames.length + 1;
+            frames.push(frame);
+            added.push(frame);
+            runtime.emitEvent('frame.added', { sessionID, frame });
+          }
+          if (added.length > 0) {
+            session.messageCount = frames.length;
+            runtime.emitEvent('session.saved', { sessionID, session });
+          }
+          return added;
+        },
       },
     };
   }
@@ -718,6 +870,7 @@ function normalizeSession(input = {}) {
     generation: Number.isInteger(input.generation) ? input.generation : (input.parentSessionID ? 1 : 0),
     messageCount: input.messageCount || 0,
     participantAgentIDs: Array.isArray(input.participantAgentIDs) ? input.participantAgentIDs : [],
+    coordinatorAgentID: input.coordinatorAgentID || null,
     teamIDs: Array.isArray(input.teamIDs) ? input.teamIDs : [],
     createdAt: input.createdAt || Date.now(),
     updatedAt: input.updatedAt || input.createdAt || Date.now(),
