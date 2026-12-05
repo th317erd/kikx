@@ -12,6 +12,7 @@ import {
   navigateBack,
   navigateThread,
   setNavigationStack,
+  setSessionSearch,
   upsertSession,
 } from '../state/kikx-state.mjs';
 import { isViewEntry, stackFromSearchParams, stackToURL } from '../state/navigation-stack.mjs';
@@ -23,6 +24,7 @@ import {
   normalizeFrameFilters,
   toggleFilter,
 } from '../lib/frame-filters.mjs';
+import { applyInboxPreset } from '../lib/filter-presets.mjs';
 import {
   applySessionViewScope,
   captureSessionViewScope,
@@ -98,6 +100,37 @@ export function toggleShowDeleted(app) {
 // The signature guard keeps an off/on round trip from doing nothing twice, and
 // stops a redundant refetch when a click cannot have changed anything (for
 // example Ctrl+Click on an already-isolated row).
+// --- Inbox preset (filter-system §7 / spec seeds 26 + 10) -----------------
+// The sidebar Inbox row's real action: apply the owner's exact Inbox preset
+// as ONE flat unit (facets + scope + q + filterSurface), let the existing
+// setFrameFilters flow do its signature-guard refetch + popup repaint, and
+// offer the Undo toast that restores the snapshot byte-identical. Ordering
+// matters: filterSurface first (popup rows read it on refresh), then the
+// cleared query, then setFrameFilters (its signature must see the new query
+// or the refetch is skipped as a no-op).
+export function applyInboxPresetToApp(app, deps = {}) {
+  const before = {
+    ...normalizeFrameFilters(app._state.frameFilters),
+    q: app._state.sessionSearch || '',
+    filterSurface: app._state.filterSurface || null,
+  };
+  const restore = (snapshot) => {
+    app._state.filterSurface = snapshot.filterSurface ?? null;
+    setSessionSearch(snapshot.q || '', app._state);
+    const { q: _q, filterSurface: _surface, ...frameFilters } = snapshot;
+    setFrameFilters(app, frameFilters);
+  };
+  const { next, snapshot } = applyInboxPreset(before, {
+    ...deps,
+    onUndo: () => restore(snapshot),
+  });
+  app._state.filterSurface = next.filterSurface ?? null;
+  setSessionSearch(next.q || '', app._state);
+  const { q: _q, filterSurface: _surface, ...frameFilters } = next;
+  setFrameFilters(app, frameFilters);
+  return { next, snapshot, restore };
+}
+
 export function setFrameFilters(app, filters, options = {}) {
   let next = normalizeFrameFilters(filters);
   // The signature must include the query, and must be compared against the

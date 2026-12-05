@@ -17,6 +17,7 @@
 
 import { elements } from '../lib/aeor-ui.mjs';
 import { guardClientOperation } from '../lib/error-boundary.mjs';
+import { applyInboxPresetToApp } from './kikx-navigation.mjs';
 import {
   getQuestionsState,
   getSessions,
@@ -79,6 +80,10 @@ export function buildInboxSidebarEntry(app) {
       .class(`kikx-sidebar__inbox${selected ? ' kikx-sidebar__inbox--active' : ''}`)
       .ariaLabel(unread > 0 ? `Inbox, ${unread} unread questions` : 'Inbox')
       .onClick(() => {
+        // Owner (pivot): the sidebar Inbox SETS the exact Inbox preset
+        // (filters + toast + Undo) — navigation to the retained feed comes
+        // after, so the destination shows exactly what the preset selected.
+        applyInboxPresetToApp(app);
         navigateInbox(app._state);
         app._requestRender();
       })(
