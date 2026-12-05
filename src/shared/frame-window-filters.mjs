@@ -31,6 +31,7 @@ export const FRAME_FILTER_ROWS = Object.freeze([
   Object.freeze({ key: 'user', label: 'User', kind: 'category' }),
   Object.freeze({ key: 'agent', label: 'Agent', kind: 'category' }),
   Object.freeze({ key: 'question', label: 'Question', kind: 'category' }),
+  Object.freeze({ key: 'inbox', label: 'Inbox', kind: 'category' }),
   Object.freeze({ key: 'session', label: 'Child Sessions', kind: 'category' }),
   Object.freeze({ key: 'tools', label: 'Tools', kind: 'category' }),
   Object.freeze({ key: 'commands', label: 'Commands', kind: 'category' }),
@@ -126,6 +127,13 @@ export function frameCategoriesFromType(type) {
     keys.add('agent');
   if (value === 'Question')
     keys.add('question');
+  // Inbox membership (filter-system §4): the big-update sources join the
+  // Inbox facet alongside their native category (multi-category by design).
+  // AgentProgress is the confirmed persisted type; EndTurnToolFrame follows
+  // the tool-frame naming convention and gets verified when S8 lands the
+  // update frame types.
+  if (value === 'AgentProgress' || value === 'EndTurnToolFrame')
+    keys.add('inbox');
   if (value === 'Session' || value === 'SessionSpawn')
     keys.add('session');
   if (value === 'CompactionFrame')

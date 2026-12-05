@@ -153,7 +153,8 @@ test('cloneFrameFilters is a copy, not a reference', () => {
 test('frames are classified into every category they belong to', () => {
   assert.deepEqual(classifyFrame({ type: 'UserMessage', authorType: 'user' }), [ 'user' ]);
   assert.deepEqual(classifyFrame({ type: 'AgentMessage', authorType: 'agent' }), [ 'agent' ]);
-  assert.deepEqual(classifyFrame({ type: 'AgentProgress', authorType: 'agent' }), [ 'agent' ]);
+  assert.deepEqual(classifyFrame({ type: 'AgentProgress', authorType: 'agent' }), [ 'agent', 'inbox' ],
+    'AgentProgress is BOTH agent output and Inbox content (filter-system §4 — multi-category by design)');
   assert.deepEqual(classifyFrame({ type: 'Question', authorType: 'agent' }), [ 'agent', 'question' ], 'display order, not insertion order');
   assert.deepEqual(classifyFrame({ type: 'ToolCall' }), [ 'tools' ]);
   assert.deepEqual(classifyFrame({ type: 'ToolResult' }), [ 'tools' ]);

@@ -1,10 +1,11 @@
 'use strict';
 
 import { createIcon } from '../lib/icons.mjs';
+import { activeSurfaceDescriptor } from '../lib/frame-surfaces.mjs';
 import {
-  CATEGORY_ROWS,
-  DELETED_ROW,
   FILTER_KEYS,
+  FILTER_ROWS,
+  defaultFrameFilters,
   filterSummary,
   frameMatchesFilters,
   normalizeFrameFilters,
@@ -178,14 +179,23 @@ export class KikxFrameFilterPopup extends HTMLElement {
     // `null` counts mean "not known yet" (or "not knowable from paths"), and
     // render as a row with no badge rather than a confident zero.
     let counts = this._serverCounts();
-    for (let entry of CATEGORY_ROWS) {
+    // ONE descriptor decides which facet rows and widen rows this surface
+    // offers (filter-system §6 / spec 9): session = its eight facet rows,
+    // inbox surface = its two + both widen rows, grid = Hidden only (the
+    // proven no-session precedent, now stated once).
+    const surface = activeSurfaceDescriptor({
+      sessionID: this._sessionID,
+      filterSurface: this._appState?.filterSurface || null,
+    });
+    for (let key of surface.rows) {
       if (!hasFrames)
         break;
 
+      const entry = FILTER_ROWS.find((row) => row.key === key) || { key, label: key };
       let control = rowControl({
         label: entry.label,
-        key: entry.key,
-        count: counts ? counts[entry.key] : null,
+        key,
+        count: counts ? (counts[key] ?? null) : null,
       });
       control.row.addEventListener('click', (event) => {
         event.preventDefault();
@@ -202,17 +212,20 @@ export class KikxFrameFilterPopup extends HTMLElement {
     // area's sibling group but is visually its own block.
     let gate = document.createElement('div');
     gate.className = 'kikx-frame-filter__gate';
-    let gateControl = rowControl({
-      label: DELETED_ROW.label,
-      key: DELETED_ROW.key,
-      count: hasFrames && counts ? counts[DELETED_ROW.key] : null,
-    });
-    gateControl.row.addEventListener('click', (event) => {
-      event.preventDefault();
-      this._handleRowClick(DELETED_ROW.key, event);
-    });
-    this._rows.set(DELETED_ROW.key, gateControl);
-    gate.appendChild(gateControl.row);
+    for (const gateKey of surface.widen) {
+      const gateRow = FILTER_ROWS.find((row) => row.key === gateKey) || { key: gateKey, label: gateKey };
+      let gateControl = rowControl({
+        label: gateRow.label,
+        key: gateKey,
+        count: hasFrames && counts ? (counts[gateKey] ?? null) : null,
+      });
+      gateControl.row.addEventListener('click', (event) => {
+        event.preventDefault();
+        this._handleRowClick(gateKey, event);
+      });
+      this._rows.set(gateKey, gateControl);
+      gate.appendChild(gateControl.row);
+    }
 
     // There is deliberately no child-session entry point here. This popup
     // narrows what the current window shows; child sessions are not another view
@@ -511,7 +524,10 @@ function rowControl({ label, key, count = null, kind = 'row' }) {
   let input = document.createElement('input');
   input.type = 'checkbox';
   input.className = 'kikx-frame-filter__checkbox';
-  input.checked = kind === 'master' || key !== DELETED_ROW.key;
+  // Rows render checked when their DEFAULT is on (facets), unchecked when it
+  // is off (every widen instance) — never a hardcoded key: a new gate row
+  // inherits its contract from the bag defaults.
+  input.checked = kind === 'master' || defaultFrameFilters()[key] === true;
   input.setAttribute('aria-label', label);
 
   let text = document.createElement('span');

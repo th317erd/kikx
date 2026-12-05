@@ -158,7 +158,8 @@ test('per-session view filters: a child session opens with its own filters, not 
       .map(([ key ]) => key)
       .sort();
 
-    assert.deepEqual(onCategories, [ 'agent', 'commands', 'compaction', 'question', 'session', 'tools', 'user' ],
+    assert.deepEqual(onCategories,
+      [ 'agent', 'commands', 'compaction', 'inbox', 'question', 'session', 'tools', 'user' ],
       'the child opens with EVERY category on, not the parent\'s Child Sessions isolation');
 
     // --- 4. The rendered thread is the proof the user actually cares about.

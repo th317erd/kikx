@@ -130,6 +130,11 @@ export const kikxState = new ReactiveState({
   // popup report page-sized numbers.
   frameCountsBySessionID: {},
   frameFilters: null,
+  // Which surface descriptor the popup renders from (filter-system §6): null
+  // = session (or grid with no session). The Inbox preset's Transition sets
+  // 'inbox' and its Undo restores null — the setter lands with the preset
+  // executor (S5).
+  filterSurface: null,
   sessionPagingByID: {},
   // Why a session's frame window could not be loaded, keyed by session id.
   // The global `status` cannot carry this: the reload path repaints after a

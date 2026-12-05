@@ -15,10 +15,9 @@
 export const SURFACE_DESCRIPTORS = Object.freeze({
   session: Object.freeze({
     id: 'session',
-    rows: Object.freeze([ 'user', 'agent', 'question', 'session', 'tools', 'commands', 'compaction', 'inbox' ]),
-    // Eight facet rows per the key table (§4): the seven legacy categories
-    // plus `inbox` — its FRAME_FILTER_ROWS row lands with the popup/DOM
-    // slice (S3b); the descriptor declares the surface's truth regardless.
+    rows: Object.freeze([ 'user', 'agent', 'question', 'inbox', 'session', 'tools', 'commands', 'compaction' ]),
+    // Order mirrors FRAME_FILTER_ROWS exactly (inbox sits after question):
+    // the popup's order test pins descriptor === taxonomy order.
     widen: Object.freeze([ 'deleted' ]),
     source: 'path',
   }),

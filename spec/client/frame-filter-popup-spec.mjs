@@ -79,6 +79,49 @@ test('the popup button carries an eyeball glyph, not the old dot grid', () => {
   assert.equal(button.getAttribute('aria-haspopup'), 'dialog');
 });
 
+test('S3b: rows and gates come from the active surface descriptor', () => {
+  // Session surface: descriptor rows (incl the Inbox facet) + Hidden gate.
+  const sessionApp = makeApp();
+  const sessionPopup = mount(sessionApp);
+  const sessionDescriptor = { rows: 8, widen: 1 };
+  assert.equal(
+    sessionPopup.querySelectorAll('.kikx-frame-filter__checkbox').length,
+    sessionDescriptor.rows + sessionDescriptor.widen + 1 + VIEW_ROW_KEYS.length,
+    'session renders its eight facet rows, the Hidden gate, master, toggles',
+  );
+  assert.ok(sessionPopup.querySelector('.kikx-frame-filter__list').textContent.includes('Inbox'),
+    'the Inbox facet row is rendered on the session surface');
+
+  // Inbox surface (filterSurface set by the Inbox preset's Transition):
+  // two facet rows + BOTH widen rows — Hidden/Read + Include sub-sessions.
+  const inboxApp = makeApp();
+  inboxApp._state.filterSurface = 'inbox';
+  const inboxPopup = mount(inboxApp);
+  assert.equal(
+    inboxPopup.querySelectorAll('.kikx-frame-filter__checkbox').length,
+    2 + 2 + 1 + VIEW_ROW_KEYS.length,
+    'inbox surface renders question+inbox rows, both widen rows, master, toggles',
+  );
+  const gateBlock = inboxPopup.querySelector('.kikx-frame-filter__gate');
+  assert.ok(gateBlock.textContent.includes('Hidden/Read'), 'Hidden/Read gate rendered');
+  assert.ok(gateBlock.textContent.includes('Include sub-sessions'), 'Include sub-sessions gate rendered');
+  const inboxList = inboxPopup.querySelector('.kikx-frame-filter__list');
+  assert.ok(inboxList.textContent.includes('Question') && inboxList.textContent.includes('Inbox'),
+    'the two facet rows render');
+  assert.ok(!inboxList.textContent.includes('Tools'), 'off-surface facets never render');
+
+  // Grid surface: no facet rows at all — the proven Hidden-only precedent.
+  const gridApp = makeApp();
+  const gridPopup = document.createElement('kikx-frame-filter-popup');
+  gridPopup.configure({ app: gridApp, appState: gridApp._state, sessionID: null });
+  document.body.appendChild(gridPopup);
+  assert.equal(
+    gridPopup.querySelectorAll('.kikx-frame-filter__checkbox').length,
+    0 + 1 + 1 + VIEW_ROW_KEYS.length,
+    'grid renders only the Hidden gate, master, toggles',
+  );
+});
+
 test('the panel starts closed, every category is checked, and the Hidden gate is not', () => {
   let popup = mount(makeApp());
   let panel = popup.querySelector('.kikx-frame-filter__panel');
