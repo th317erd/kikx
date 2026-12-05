@@ -370,15 +370,18 @@ system beside it.
   (spec 12), renderer, `Acknowled`/`Respond` state machine — lands on top of
   S1–S7 with no new surfaces.
 
-## 15. Open — proposed, awaiting owner confirm
+## 15. Confirmed — owner said yes to all four (2026-12-05)
 
 1. **Scope wire name `s=<uuid>`** and keeping the historical `session` facet
-   key (Child Sessions) for wire stability — proposed as stated in §4.
+   key (Child Sessions) for wire stability — **CONFIRMED**.
 2. **Two-doorway transport** (§10): add the global route sharing the query
-   core; do **not** migrate the session path route now — proposed.
+   core; do **not** migrate the session path route now — **CONFIRMED**.
 3. **Toast trigger breadth:** fire on *every* navigation jump that clears a
-   non-empty `q` (including session→session), not only surface-crossing jumps
-   — proposed.
+   non-empty `q` (including session→session) — **CONFIRMED** (rule (a)).
+4. **Vendor catalog stale-note fix** — **CONFIRMED and EXECUTED** same day:
+   vendor commit `75ad5db` (the same stale claim in `overview.md` and
+   `README.md` was rewritten too; vendor documentation-spec + node-runnable
+   suite green, docs-only diff).
 
 ## 16. Parked — Update-feature micro-decisions
 
@@ -396,9 +399,9 @@ Carried from the feature discussion; blocking only at S8:
   with the §7.5 Transition system and will eventually qualify the
   "scope changes land bottom" rule (restore-last-position instead). Park
   until requested.
-- Vendor docs: component catalog's "`aeor-scrollview` exists only in the
-  current uncommitted working tree" note is stale (three committed fix rounds
-  since) — tiny vendor docs fix, awaiting go.
+- Vendor docs: stale "uncommitted scrollview" claim **FIXED** (owner go) —
+  vendor commit `75ad5db`, catalog + overview + README all rewritten to the
+  committed/contract-tested truth. Item CLOSED.
 - **2026-12-05 (second recursion)** — owner rulings: Inbox = **open-only**
   plus a new `read` gate ("Hidden/Read") revealing Acknowledged/Finished/Read
   items; scope changes modeled as **Transitions** that always clear known
@@ -407,6 +410,14 @@ Carried from the feature discussion; blocking only at S8:
   flagged as future (§16). Ordering/provenance **delegated to engineering
   judgment** → recency interleave + origin-session chip (§6). Specs 17–19
   added; §11 rules 4–5 added.
+- **2026-12-05 (confirmations)** — owner: **yes ×4** — §15.1 scope wire `s=`
+  + keep historical `session` facet; §15.2 two-doorway transport; §15.3 toast
+  on every q-clearing jump (rule (a)); vendor stale-note fix EXECUTED
+  (`75ad5db` in aeor-web-components: catalog + overview + README, docs gate
+  green, docs-only diff). §15 is now a confirmed record; §16 vendor item
+  closed. Nothing in this document remains awaiting owner input except the
+  §16 parked Update micro-decisions (S8-time) and the §16 future
+  per-session-location item.
 
 ## 17. Changelog
 
