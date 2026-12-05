@@ -416,12 +416,33 @@ does not make the preserved set arbitrarily small.
 
 ### Full lane on the final tree
 
-`node scripts/run-test-lanes.mjs unit`, twice on `09f5781d` + this report edit:
-**4,029 registered, 3,997 executed, 0 fail, 32 skipped, exit 0** (`LANES_EXIT=0`);
-runs `proc-44553975ae55d5a1` and `proc-d4c91aedd9095c25`. The skipped 32 are the lanes'
-pre-existing skips, and the live-service lanes (`ui:playwright`, `ui:stagehand`,
-`ui:puppeteer`, `proof:live-boot`) were **not selected**, so nothing here proves UI
-behaviour.
+Two unit-lane greens exist, and the newer one is larger:
+
+| run | log | written | result |
+|---|---|---|---|
+| tree `09f5781d` | `/tmp/zav-unit-final7.log` | 14:50:36 MST, 83 s after that commit | **4,029 registered, 3,997 executed, 0 fail, 32 skipped**, `LANES_EXIT=0` |
+| tree `274f4db2` (current `origin/main`) | `/tmp/zav-unit-274f4db2.log` | 16:21:49 MST, 4 min after that commit | **4,046 registered, 4,014 executed, 0 fail, 32 skipped**, `LANES_EXIT=0` |
+
+The `09f5781d` content is delivered on `origin/main` as `5fc41f43` (identical patch-id
+`5e42a298f1bcfefd95bd87c7004f1e8c2d590801`); `09f5781d` itself is duplicate-lineage,
+reachable only from the recovery branch `zav-dup-b4628157`. `tool-exposure-budget.mjs` is
+byte-identical between `09f5781d` and `HEAD` (`git diff` empty), so the 4,046-test run
+exercises the same tool-budget code this section describes.
+
+**Correction, 2026-12-05 23:23Z.** An earlier version of this section cited runs
+`proc-44553975ae55d5a1` and `proc-d4c91aedd9095c25`. Both are now dropped as evidence.
+The later one started at 21:48:52.906Z while `09f5781d` landed at 21:49:13Z, so the tree
+moved underneath it — it cannot be a verdict about any committed tree. A sibling claim
+that a run printed `HEAD_START = HEAD_END = 274f4db2` and `PORCELAIN = 0` is also
+**false**: neither log contains those guard strings at all (`grep` exits 1). So **neither**
+green records its tree; the attribution in the table above is inferred from log mtime
+versus commit time, which is why it is stated as a tree *label* and not a proof. A
+guarded re-run (`HEAD_START`/`HEAD_END`/`PORCELAIN` captured around the lane) is the way
+to close it; until then treat both as "green on a tree consistent with its timestamp".
+
+The skipped 32 are the lanes' pre-existing skips, and the live-service lanes
+(`ui:playwright`, `ui:stagehand`, `ui:puppeteer`, `proof:live-boot`) were **not
+selected**, so nothing here proves UI behaviour.
 
 ## 13. MEASURED 2026-12-05 — the trigger now lands on 30%, and the mission note is stale
 
