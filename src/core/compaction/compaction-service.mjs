@@ -68,6 +68,14 @@ export class CompactionService {
       estimateTokens: options.estimateTokens,
     });
     this.pendingCompactions = new Map();
+    // MEASURED 2026-12-05 (109 live CompactionFrame records): 45 of 108
+    // consecutive same-session compactions OVERLAPPED -- the next STARTED before
+    // the previous finished -- with a median pass of 681 s (11.4 min), p90 4259 s.
+    // The boundary-keyed dedupe below cannot see them: `boundaryFrameID` is the
+    // last frame that fits the token budget, so it moves forward whenever frames
+    // arrive and the key changes on almost every turn of a busy session. One pass
+    // per session is the real invariant.
+    this.pendingSessionCompactions = new Map();
   }
 
   async prepareAgentContext(input = {}) {
@@ -189,6 +197,15 @@ export class CompactionService {
     if (!sessionID || !boundaryFrameID || !input.frameEngine)
       return null;
 
+    // One compaction per session (R5 hold condition). A second pass started 54 s
+    // into an 11-minute pass re-summarises overlapping history and races the
+    // first for the same memory frame; the boundary key cannot catch it because
+    // the boundary moved. Re-entering the SAME boundary stays a hit on `key`
+    // below, which is what retryCompaction relies on.
+    let inFlightForSession = this.pendingSessionCompactions.get(sessionID);
+    if (inFlightForSession)
+      return inFlightForSession.promise;
+
     let key = `${sessionID}:${boundaryFrameID}`;
     let existing = this.pendingCompactions.get(key);
     if (existing)
@@ -253,9 +270,15 @@ export class CompactionService {
       })
       .finally(() => {
         this.pendingCompactions.delete(key);
+        // Only clear the session slot if it is still THIS pass: a settled pass
+        // must never evict a newer one that already took the slot.
+        let sessionEntry = this.pendingSessionCompactions.get(sessionID);
+        if (!sessionEntry || sessionEntry.promise === promise)
+          this.pendingSessionCompactions.delete(sessionID);
       });
 
     this.pendingCompactions.set(key, { promise, sessionID, boundaryFrameID, compactionFrameID });
+    this.pendingSessionCompactions.set(sessionID, { promise, sessionID, boundaryFrameID, compactionFrameID });
     this.emitCompactionEvent('compaction.started', {
       sessionID,
       boundaryFrameID,
@@ -302,6 +325,13 @@ export class CompactionService {
     let frameEngine = input.frameEngine;
     if (!session?.id || !frameEngine)
       throw new Error('Manual compaction requires a session and frame engine');
+
+    // A manual compaction during an automatic one doubled up: this path never
+    // touched `pendingCompactions` at all, so it always issued a second
+    // summariser call over the same history. Hand back the pass already running.
+    let manualInFlight = this.pendingSessionCompactions.get(session.id);
+    if (manualInFlight)
+      return manualInFlight.promise;
 
     let frames = projectFrameMessages(typeof frameEngine.toArray === 'function' ? frameEngine.toArray() : input.frames || []);
     let context = this.contextBuilder.build(frames, {
