@@ -77,6 +77,7 @@ Owner chose **Option A**: `Inbox` is a sibling facet beside `Question`
 | `commands` | facet | Commands | on | `f_commands` | existing |
 | `compaction` | facet | Compaction | on | `f_compaction` | existing |
 | `deleted` | gate | Hidden | off | `f_deleted` | existing (widen-only) |
+| **`read`** | **gate** | **Hidden/Read** | **off** | **`f_read`** | **NEW** (owner) — Inbox surface only: widens the open-only universe to reveal Acknowledged/Finished/Read items |
 | **`scope`** | **scope** | Session scope | `all` | **`s=<uuid>`** (proposed, §15) | **NEW** — value key; master/solo/gates never touch it; part of the refetch signature |
 | **`q`** | **query** | Search | `''` | `q` | existing state (`sessionSearch`), promoted to a first-class kind |
 
@@ -137,8 +138,9 @@ on screen … the popup keeps only the one control that still applies"*).
 {
   id: 'inbox',
   universeTypes: ['Question', 'InboxUpdate'],  // source constraint — the real narrowing
+  universeStatus: 'open',                       // open-only; widened by the read gate
   rows: [ 'question', 'inbox' ],               // facets offered on this surface
-  gates: [],                                   // Hidden omitted: the source serves none
+  gates: [ 'read' ],                           // Hidden/Read reveals acknowledged/finished/read
   source: 'global',                            // route family (§10)
 }
 ```
@@ -146,9 +148,15 @@ on screen … the popup keeps only the one control that still applies"*).
 | Surface | Universe | Facet rows | Gate | Notes |
 | --- | --- | --- | --- | --- |
 | Session | one session's frames (`scope=<uuid>`) | all 8 | Hidden | scope fixed by navigation; no scope chip needed |
-| Inbox | all sessions, types `{Question, InboxUpdate}` | `question`, `inbox` | none | unchecking both rows = "No frames" + existing escape rules |
+| Inbox | all sessions, types `{Question, InboxUpdate}`, **status open** | `question`, `inbox` | **Hidden/Read** (`read`) | open-only by default; gate widens to Acknowledged/Finished/Read; unchecking both rows = "No frames" + existing escape rules |
 | Projects grid | sessions, not frames | none | Hidden | the existing behavior, now stated as a descriptor |
 | Plugin views | declared by the plugin | declared | declared | same mechanism, no core edit |
+
+**Feed ordering (decided under the owner's delegation — *"whatever makes the most engineering sense, for stability, reliability, performance"*):**
+pure recency interleave across sessions — one sort key keeps cursor math
+simple and stable — with a compact **origin-session chip** on every row for
+provenance. Grouping was rejected: it buries recency (the owner's stated
+priority) and complicates cursor paging.
 
 Because the **universe does the narrowing**, the Inbox preset never has to
 switch off `tools`/`compaction`/etc. — those types are not in its universe —
@@ -170,6 +178,19 @@ bottom (most recent).
 The Inbox preset sets both facet keys explicitly; the §5.2 cascade is
 idempotent with it. Minimality spec: after any preset, every key not listed
 (and not reachable by a declared on-cascade) is byte-identical.
+
+### 7.5 Transitions (the owner's model)
+
+Presets are instances of a general **Transition**: a named move from state A
+to state B that runs *all* steps necessary, in order — filter delta, clearing
+of **known sub-scopes**, the toast check, and the anchor/scroll target.
+Hard rule (owner): **changing `scope` always clears the sub-scopes** (items
+related to the previous session — anchors, cursors, session-local caches) so
+no session-scoped residue can leak into the next feed. Scope-change
+navigation therefore lands at the bottom (§11 rule 5), and the Transition is
+where future per-session location memory will slot in (§16). This section is
+the seed of the "think it through properly" pass the owner asked for; full
+step lists get specified during S4.
 
 ## 8. Per-surface popup behavior
 
@@ -263,6 +284,15 @@ old signature can never interleave (the token carries the signature):
 3. **Ordinary incremental paging (no filter change):** existing behavior
    untouched — position preserved, no jump. The 1s-debounce search behavior
    is likewise unchanged.
+4. **Scrollview identity across filter changes (owner's "Proper Scrollview
+   Identity"):** a frame that exists in BOTH the previous and the new filter
+   sets **remains present** — it never leaves the list, never remounts, and
+   never replays its entry animation; keyed reconciliation
+   (`createKeyedList`) adds/leaves only the entering/leaving ids. This
+   continuity is what makes rule 2's "stay where you are" mechanically true.
+5. **Scope changes are cross-feed:** the anchor lives in the old session's
+   stream and cannot map — scope transitions always land at the bottom (most
+   recent) and clear their sub-scopes per §7.5 (owner-confirmed).
 
 One unified scroll system with new filter mechanics on top — not a second
 system beside it.
@@ -297,8 +327,9 @@ system beside it.
 8. Transport — global route serves universe types with facet/gate/q deltas;
    counts mirror scope; chunks slice **after** filtering (page/offset/cursors
    address the filtered stream, never raw rows).
-9. Surface descriptors — popup rows per surface (session 8+gate; inbox 2;
-   grid gate-only — the existing precedent, now asserted).
+9. Surface descriptors — popup rows per surface (session 8+gate; inbox 2
+   rows + Hidden/Read gate; grid gate-only — the existing precedent, now
+   asserted).
 10. Toast round-trip — clear→toast→Restore re-applies exact term; no toast
     when q already empty.
 11. Single question element guard (component rule §12).
@@ -314,6 +345,12 @@ system beside it.
     must not be moved off it).
 16. Page tokens bind the filter signature — a page fetched under signature A
     never renders into signature B's stream (stale-page guard).
+17. Inbox universe is open-only; the `read` gate (widen-only) reveals
+    Acknowledged/Finished/Read items; session surface unaffected by it.
+18. Filter change keeps shared frames mounted — same keyed node, no remount,
+    no entry-animation replay for frames present in both sets.
+19. A scope Transition clears every declared sub-scope (no session-scoped
+    anchor/cursor/cache residue) and lands bottom.
 
 ## 14. Slices (implementation order)
 
@@ -322,8 +359,9 @@ system beside it.
 - **S2** `scope` key through state, signature, and the new global route +
   shared query core (specs 7–8).
 - **S3** Surface descriptors driving the popup (spec 9).
-- **S4** Source adapters on the scrollview protocol + navigation presets +
-  anchor policy + token/signature binding (specs 13, 15, 16).
+- **S4** Source adapters on the scrollview protocol + transitions (§7.5) +
+  anchor policy + identity + token/signature binding (specs 13, 15, 16, 18,
+  19).
 - **S5** Toast wiring: optional-URL load + preset trigger + restore (spec 10).
 - **S6** Single Question component extraction + guard spec (spec 11), Inbox
   card builders deleted.
@@ -353,9 +391,22 @@ Carried from the feature discussion; blocking only at S8:
 - Literal button caption `Acknowled` (owner's spelling) vs `Acknowledge`.
 - Does the Inbox badge start counting pending Updates, or stay
   questions-only?
+- **Future (owner-flagged):** in-memory per-session page/offset/location
+  memory so users retain navigation positions when jumping around — interacts
+  with the §7.5 Transition system and will eventually qualify the
+  "scope changes land bottom" rule (restore-last-position instead). Park
+  until requested.
 - Vendor docs: component catalog's "`aeor-scrollview` exists only in the
   current uncommitted working tree" note is stale (three committed fix rounds
   since) — tiny vendor docs fix, awaiting go.
+- **2026-12-05 (second recursion)** — owner rulings: Inbox = **open-only**
+  plus a new `read` gate ("Hidden/Read") revealing Acknowledged/Finished/Read
+  items; scope changes modeled as **Transitions** that always clear known
+  sub-scopes; "Proper Scrollview Identity" — frames present in both filter
+  sets remain present (keyed, no remount/replay); per-session location memory
+  flagged as future (§16). Ordering/provenance **delegated to engineering
+  judgment** → recency interleave + origin-session chip (§6). Specs 17–19
+  added; §11 rules 4–5 added.
 
 ## 17. Changelog
 
