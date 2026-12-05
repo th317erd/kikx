@@ -213,13 +213,15 @@ export function resolveContextWindowTokens(params = {}) {
 //
 // Deliberately pure: it runs BEFORE the provider is constructed
 // (agent-route-frame-plugin.mjs prepares context ahead of `createProvider`), so
-// it cannot ask a provider for its tool schema. That ordering is also why this
-// value was previously left at 0.
+// it cannot ask a provider for its tool schema. That ordering is why this value
+// was previously left at 0.
 //
-// KNOWN UNDER-COUNT, stated rather than hidden: tool schemas are not included.
-// They are only known once a provider exists, and a tool-heavy agent can carry
-// 10-30k schema tokens. Erring low keeps the trigger from firing on a phantom
-// cost; the effect is that tool-heavy agents still compact a little late.
+// Tool schemas are therefore supplied BY THE CALLER as `toolSchemaTokens`, from
+// the same selection that decides what the model is actually sent
+// (`selectLoopToolDefinitionsWithinBudget`). The schema for a CORE tool does not
+// need a provider: it comes from `AGENT_TOOL_DEFINITIONS`. Plugin-registered
+// tools are still excluded, because their inventory lives in the registry the
+// caller holds, not here.
 export function estimateRequestOverheadTokens(params = {}) {
   // Mirrors buildModelMessages() message for message. It does NOT re-derive the
   // composition, because two independent derivations drift: rebuilding Brief B
@@ -273,5 +275,24 @@ export function estimateRequestOverheadTokens(params = {}) {
     briefContent = String(resolvePromptContent(params) ?? '');
   totalChars += briefContent.length;
 
-  return Math.max(0, Math.ceil(totalChars / 4));
+  // Tool schemas ride in the same request, so they belong to the same count.
+  // Kept OUTSIDE the chars accumulation on purpose: schemas are serialized JSON
+  // measured in tokens by `estimateTokens`, not prompt text measured in chars,
+  // and folding them in as chars would re-price them by a different rule than
+  // the one exposure used to select them.
+  let schemaTokens = normalizeNonNegativeTokenCount(params.toolSchemaTokens);
+  return Math.max(0, Math.ceil(totalChars / 4)) + schemaTokens;
+}
+
+// A caller may pass anything; a bad value must not silently shrink or inflate
+// the trigger. Non-numeric and negative costs are ignored rather than coerced.
+function normalizeNonNegativeTokenCount(value) {
+  if (value == null || value === '')
+    return 0;
+
+  let number = Number(value);
+  if (!Number.isFinite(number) || number < 0)
+    return 0;
+
+  return Math.trunc(number);
 }

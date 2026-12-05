@@ -87,53 +87,110 @@ rather than smuggled in here.
 
 ## Design
 
-Three importance levels, matching the vocabulary the owner already approved for
-summaries, so "high/medium/low" means the same thing everywhere:
+> **Corrected 2026-12-05, after measuring the first draft.** Two choices in the
+> original design were wrong, and both were caught by running the arithmetic
+> rather than by reasoning about it. They are recorded here instead of being
+> quietly replaced, because the same mistake is easy to re-make.
 
-- **high** -- the protocol floor. Ending a turn, continuing a turn, reporting
-  progress, stopping. A bot without these cannot participate in the turn
-  contract at all; `end-turn` is how a turn legally ends, and `progress` is
-  mandatory at a balanced cadence. Never dropped, at any window.
-- **medium** -- the bot's own script machinery. `script-set`, `next-step`,
-  `script-get`, `set-character`. Needed by a scripted agent, meaningless to one
-  that is not. Dropped before anything in high.
-- **low** -- conveniences: `help`, and `route`, which is already
-  coordinator-gated. Dropped first.
+Three importance levels, matching the vocabulary already approved for summaries,
+so "high/medium/low" means the same thing everywhere:
 
-Selection is by definition GROUP, oldest-and-least-important first, and it is
-all-or-nothing per group so a bot never gets `next-step` without the ability to
-have a script. Budget formula:
+- **high** -- the turn-protocol floor: `end-turn`, `continue-turn`, `progress`,
+  `stop` (1,760 tokens). A bot without these cannot participate in the turn
+  contract at all. Never dropped, at any budget, including zero.
+- **medium** -- capability the agent may already have: the script machinery
+  (`script-set`, `next-step`, `script-get`, 885 tokens), the persona writer
+  (`set-character`, 225), and `route` for a coordinator (243). 1,353 tokens.
+- **low** -- `help` only (103 tokens). Dropped first.
 
-    toolSchemaBudgetTokens = max(TOOL_SCHEMA_FLOOR_TOKENS, floor(window / 4))
+### Correction 1: the budget cannot be a fixed floor
 
-with `TOOL_SCHEMA_FLOOR_TOKENS = 3,500`. The floor exists so the budget exceeds
-the full core inventory (3,216) on every healthy window: then no bot loses a
-tool, which is the owner's "no capability lost" default. The window/4 term lets
-a large window stop starving schemas. The floor is what makes this change safe
-to ship: measured, 10,000 of a 40,000 window is the same 25% the trigger
-reserves, and a big window keeps every tool.
+The first draft used `budget = max(3500, floor(window / 4))`, with a floor "just
+above the full inventory" so that a healthy window would keep every tool. That
+reasoning is circular: the full inventory is **2,973** tokens, so a floor of
+3,500 exceeds it on *every* window, and the measured effect is **nothing dropped
+anywhere, from 8k to 128k**. It would have shipped as decoration.
+
+The budget is now derived from the same quantity the rest of the system reasons
+in -- the window:
+
+    toolSchemaBudgetTokens = floor(window * TOOL_SCHEMA_BUDGET_RATIO)   // 0.05
+
+Why 5%: the trigger fires at `0.3 x hardLimit`. Spending 5% of the window on
+schemas keeps them near a sixth of the trigger, so fixed cost can never make the
+trigger permanently true. Measured, the ungraded inventory *can*: 2,973 tokens of
+schemas are 30% of the 9,830-token trigger on a 32k window, so a session that had
+never received a single message would be pushed into a compaction pass. That is
+the defect this ratio exists to prevent, and it is a defect the first draft
+would have left in place.
+
+What 5% buys, measured on the real inventory:
+
+| window | budget | kept | dropped |
+|---|---|---|---|
+| 8,192 | 409 | floor only (forced) | help, route, script-set, next-step, script-get, set-character |
+| 16,384 | 819 | floor only (forced) | same |
+| 32,768 | 1,638 | floor only (forced) | same |
+| 65,536 | 3,276 | everything (2,973) | none |
+| 131,072 | 6,553 | everything | none |
+
+So the change is inert from 64k up and binding below it -- exactly the band it
+was written for, and the opposite of what the floor produced.
+
+### Correction 2: a scripted agent must not lose its script machinery
+
+The first draft graded `next-step`/`script-set`/`script-get` as droppable
+"medium" and said a bot never receives `next-step` "while missing the rest of
+the script machinery". That is still a trap, for a reason found by reading the
+exit gate: `refuseScriptedEndTurn` permits `end-turn` only for `blocked` or
+`error`, and a scripted agent is not done, so it **must** hold `next-step` to
+advance and `stop` to halt. Take those away and it can neither legally end its
+turn nor continue it.
+
+Selection therefore takes a capability floor:
+
+    requiredToolNamesFor({ hasScript, isCoordinator })
+      -> hasScript    ? script-set, next-step, script-get, stop
+      -> isCoordinator ? route
+
+Those names are kept first, regardless of budget. Capability outranks cost:
+exceeding a schema budget costs tokens, trapping the agent costs the turn. The
+same reasoning promotes `route` from `low` to `medium` -- a coordinator without
+it has a team it cannot address, which is not convenience.
 
 An unknown or invalid window selects everything, matching
-`selectCompactionLevels` -- when unsure, never strip.
+`selectCompactionLevels`: when unsure, never strip.
 
 ## Phases
 
-- **P1 -- pure selection module.** New `src/core/plugins/tool-exposure-budget.mjs`
-  exporting `toolImportance`, `toolSchemaTokens`, `toolSchemaBudgetTokens`,
-  `selectToolsWithinBudget`. No behaviour change to anything existing; the
-  module is a leaf with no imports from `agent-loop-tools`, so no cycle. Red
-  first, and one test proves the selection is by-group and that high survives a
-  zero budget.
-- **P2 -- wire it into exposure.** `shouldExposeLoopTool` and
-  `createLoopToolDefinitions` accept a resolved window / explicit budget from
-  context and drop what does not fit. Proven at both ends: a 32,768 context
-  loses the low/medium groups, a 128,000 context loses nothing.
-- **P3 -- count the schemas in the trigger.** `estimateRequestOverheadTokens`
-  adds a caller-supplied `toolSchemaTokens` (keeping it pure and provider-free,
-  which is what the current comment is protecting) and the route frame plugin
-  supplies it from the same selection P2 uses, so the number the trigger sees is
-  the number the model is sent. The existing parity test that compares the
-  estimate against the real assembled request must still pass.
+- **P1 -- pure selection module. DONE.** `src/core/plugins/tool-exposure-budget.mjs`
+  exports `toolImportance`, `toolDefinitionTokens`, `toolDefinitionsTokens`,
+  `toolSchemaBudgetTokens`, `requiredToolNamesFor`, `selectToolsWithinBudget`.
+  Leaf module, no import from `agent-loop-tools`, so no cycle.
+  `spec/core/plugins/tool-exposure-budget-spec.mjs`, **9/9**. Negative control:
+  with `TOOL_SCHEMA_BUDGET_RATIO` raised to 0.25 (non-binding, the old draft's
+  effect) **3 of 9 fail**, including the scripted-agent protection; restored,
+  9/9.
+- **P2 -- wire it into exposure. DONE.** `createLoopToolDefinitions` applies one
+  shared `selectLoopToolDefinitionsWithinBudget(context)`, and `createLoopTools`
+  then deletes any handler whose name was not exposed, so the definition list and
+  the dispatcher cannot disagree. `AgentInterface.executeAskStep` resolves the
+  window through the provider's own `resolveContextWindow` and puts it on the
+  loop context. `spec/core/plugins/tool-exposure-wiring-spec.mjs`, **5/5**.
+  Negative control: with only the selection call removed, **1 of 5 fails**
+  ("a small window really does narrow the toolset"); restored, 5/5. Existing
+  `agent-tool-exposure-spec` still 7/7; plugins lane 217/217.
+- **P3 -- count the schemas in the trigger. DONE.** `estimateRequestOverheadTokens`
+  takes a caller-supplied `toolSchemaTokens` and adds it *outside* the chars
+  accumulation, because schemas are JSON priced in tokens by the same
+  `estimateTokens` exposure used to select them -- folding them into prompt chars
+  would price them by a different rule. The route frame plugin supplies the cost
+  of **the selected set** via `resolveEffectiveContextWindow` +
+  `selectLoopToolDefinitionsWithinBudget`, so the trigger is charged for the
+  request that actually goes out, not for tools a small model was never shown.
+  Pricing failure degrades to 0 (the previous behaviour) rather than failing a
+  turn. `spec/core/compaction/tool-schema-overhead-spec.mjs`, **3/3**; compaction
+  lane **147/147**.
 - **P4 -- prove reachability, not just unit green.** Name the production path
   (route frame plugin -> prepareAgentContext -> usageOverheadTokens ->
   FrameContextBuilder), run a 32k bot turn end to end and show the request now

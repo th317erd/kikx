@@ -262,8 +262,19 @@ export class AgentInterface extends PluginInterface {
   }
 
   async *executeAskStep(step, context, state) {
-    let tools = createLoopTools(state, context);
-    let toolDefinitions = createLoopToolDefinitions(context);
+    // The window THIS agent's model really has, resolved through the provider's
+    // own manifest. Tool exposure is budgeted from it, so a 32k local model is
+    // not sent the same schema set as a 1M-token one. Unresolved -> null, which
+    // the selection treats as "keep everything".
+    let contextWindowTokens = typeof this.resolveContextWindow === 'function'
+      ? this.resolveContextWindow(context)
+      : null;
+    let toolContext = contextWindowTokens == null
+      ? context
+      : { ...context, contextWindowTokens };
+
+    let tools = createLoopTools(state, toolContext);
+    let toolDefinitions = createLoopToolDefinitions(toolContext);
     let yieldedOutput = false;
     // Pass the raw message text (not a pre-built prompt); providers expose it as
     // `params.prompt` and `buildModelMessages` wraps it in the message brief. Keep

@@ -188,3 +188,82 @@ a 30,000-token request can never be met by trimming, so raising the overhead is 
 honest, not a weakening.
 
 **Not yet verified:** the full unit lane, and any real-model observation of the new trigger line.
+
+## 10. IMPLEMENTED 2026-12-05 — (2) the tools are graded and counted
+
+Owner ruling: *"1) Yes, 2) Yes"*. Section 3 named the gap: only the compaction summary was
+graded; tool schemas were neither graded nor counted, so `shouldExposeLoopTool` filtered on
+`isCoordinator` alone and a small window could not shed them.
+
+**Measured inventory** (from the real `createLoopToolDefinitions`, chars/4 — the estimator core
+already uses for messages):
+
+| definition | tokens | grade |
+|---|---|---|
+| `end-turn` | 867 | high |
+| `script-set` | 480 | medium |
+| `progress` | 423 | high |
+| `continue-turn` | 382 | high |
+| `next-step` | 257 | medium |
+| `route` (coordinator only) | 243 | medium |
+| `set-character` | 225 | medium |
+| `script-get` | 148 | medium |
+| `help` | 103 | low |
+| `stop` | 88 | high |
+| **ordinary bot, 9 tools** | **2,973** | 1,760 high / 1,110 medium / 103 low |
+| **coordinator, 10 tools** | **3,216** | 1,760 high / 1,353 medium / 103 low |
+
+**Two design errors, found by measuring rather than reasoning** — recorded because the same
+mistake is easy to re-make:
+
+1. A **fixed** schema reserve cannot work. The first draft used `max(3500, window/4)` with a
+   floor "just above the inventory". The inventory is 2,973, so the floor exceeded it on every
+   window from 8k to 128k: measured, it dropped **nothing, anywhere**. The budget is now
+   `floor(window x 0.05)`, tied to the same quantity the trigger reasons in. At 32k that is 1,638
+   tokens — less than the inventory, so selection actually binds; at 64k and above it keeps
+   everything, so no bot loses capability in the normal case.
+2. **Window-only grading traps a scripted agent.** `refuseScriptedEndTurn` permits `end-turn`
+   only for `blocked` or `error`, so a scripted agent mid-lap must hold `next-step` to advance
+   and `stop` to halt. Dropping those is not a smaller toolset, it is a bot that can neither
+   legally end its turn nor continue it. Selection therefore keeps a **capability floor** first
+   (`script-set`, `next-step`, `script-get`, `stop` for a scripted agent; `route` for a
+   coordinator), regardless of budget. `route` also moved from `low` to `medium`: a coordinator
+   without it has a team it cannot address.
+
+**What 5% buys, per window** (real inventory):
+
+| window | budget | result |
+|---|---|---|
+| 8,192 | 409 | protocol floor only (forced past budget) |
+| 16,384 | 819 | protocol floor only |
+| 32,768 | 1,638 | protocol floor only |
+| 65,536 | 3,276 | everything (2,973) |
+| 131,072 | 6,553 | everything |
+
+**Residual defect this also closes.** The ungraded inventory is 2,973 tokens = **30% of the
+9,830-token trigger on a 32k window**, so a fixed cost alone could hold the trigger true on a
+session that had received no messages. Capped at 5% of the window, schemas stay near a sixth of
+the trigger and cannot do that.
+
+**Counting is now at parity with exposure.** `estimateRequestOverheadTokens` takes a
+caller-supplied `toolSchemaTokens`, added outside the chars accumulation because schemas are JSON
+priced in tokens by the same estimator selection used. The route frame plugin supplies the cost
+of the **selected set**, not the full inventory, so a small model is not billed for tools it was
+never shown — the same class of error as the double-charge in section 5.
+
+**Proof**
+- `spec/core/plugins/tool-exposure-budget-spec.mjs` — **9/9**. Negative control: with
+  `TOOL_SCHEMA_BUDGET_RATIO` set to 0.25 (non-binding, the old draft's effect) **3 of 9 fail**,
+  including the scripted-agent protection; restored 9/9.
+- `spec/core/plugins/tool-exposure-wiring-spec.mjs` — **5/5**, calling the production entry
+  points (`createLoopToolDefinitions`, `createLoopTools`). It also pins that the handler map
+  equals the definition list exactly, at 32k / 128k / unresolved, coordinator and bot — the two
+  gates had already drifted once (`isCoordinator` checked in two places).
+  Negative control: with only the selection call removed, **1 of 5 fails**; restored 5/5.
+- `spec/core/compaction/tool-schema-overhead-spec.mjs` — **3/3**.
+- Lanes: compaction **147/147**, plugins **217/217**, agents **218/218**.
+
+**Not verified:** no real-model turn has been observed yet with the narrowed toolset; the
+reachability evidence is the production call path (`executeAskStep` resolves the window via the
+provider's `resolveContextWindow`, and the route frame plugin prices the same selection), not a
+live provider request.

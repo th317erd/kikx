@@ -9,6 +9,10 @@ import { nextStallGuardState, buildStallNotice } from '../scripts/stall-guard.mj
 import { logScriptExec } from '../scripts/script-logger.mjs';
 import { advanceAgentNextStep } from './script-step-tool.mjs';
 import {
+  requiredToolNamesFor,
+  selectToolsWithinBudget,
+} from './tool-exposure-budget.mjs';
+import {
   AGENT_TOOL_DEFINITIONS,
   AGENT_TOOL_NAME_PATTERN,
   DELEGATION_TOOL_NAMES,
@@ -49,6 +53,11 @@ export function createLoopToolDefinitions(context = {}) {
       ...toolDefinition,
       parameters: cloneJSON(toolDefinition.parameters),
     }));
+
+  // A small window cannot afford every schema. This is the same selection the
+  // handler map below applies, from the same inputs, so the model is never told
+  // about a tool the loop will not dispatch -- or denied one it can.
+  loopDefinitions = selectLoopToolDefinitionsWithinBudget(loopDefinitions, context);
 
   return mergeToolDefinitions(loopDefinitions, createRegisteredToolDefinitions(context));
 }
@@ -191,12 +200,43 @@ export function createLoopTools(state, context) {
   if (context.isCoordinator === true)
     tools['route'] = route;
 
+  // Keep the handlers in exact agreement with the definitions the provider was
+  // given. Two independent gates already drift here (`isCoordinator` is checked
+  // once in `shouldExposeLoopTool` and again three lines above), and a handler
+  // the model cannot see is dead code while a definition the loop cannot
+  // dispatch is a broken tool call. One selection, one answer.
+  let exposedNames = new Set(
+    createLoopToolDefinitions(context).map((definition) => definition.name));
+  for (let toolName of Object.keys(tools)) {
+    if (!exposedNames.has(toolName))
+      delete tools[toolName];
+  }
+
   for (let [toolName, handler] of Object.entries(createRegisteredToolHandlers(context))) {
     if (!tools[toolName])
       tools[toolName] = handler;
   }
 
   return tools;
+}
+
+// The tool-exposure decision, in one place, so the definition list handed to
+// the provider and the handler map handed to the loop can never disagree.
+//
+// `context.contextWindowTokens` is the window resolved for THIS agent (see
+// AgentInterface.executeAskStep). When it is absent the selection keeps
+// everything: an unresolved window must never cost a bot a tool.
+export function selectLoopToolDefinitionsWithinBudget(definitions, context = {}) {
+  return selectToolsWithinBudget(definitions, {
+    contextWindowTokens: context?.contextWindowTokens,
+    // Capability outranks budget: a scripted agent keeps its script machinery
+    // and a coordinator keeps `route`, whatever the window.
+    requiredNames: requiredToolNamesFor({
+      hasScript: typeof context?.agent?.behaviorScript === 'string'
+        && context.agent.behaviorScript.trim() !== '',
+      isCoordinator: context?.isCoordinator === true,
+    }),
+  }).definitions;
 }
 
 export function shouldExposeLoopTool(toolName, context = {}) {

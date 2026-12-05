@@ -14,7 +14,13 @@ import {
   resolveRouteTargets,
   shouldRouteToAgents,
 } from './agent-route/targeting.mjs';
+import { resolveEffectiveContextWindow } from '../compaction/effective-windows.mjs';
 import { estimateRequestOverheadTokens } from '../plugins/agent-model-context.mjs';
+import {
+  createLoopToolDefinitions,
+  selectLoopToolDefinitionsWithinBudget,
+} from '../plugins/agent-loop-tools.mjs';
+import { toolDefinitionsTokens } from '../plugins/tool-exposure-budget.mjs';
 import { totalTokensUsed } from './agent-route/usage.mjs';
 import { normalizeContinuation } from './agent-route/continuation.mjs';
 import { AgentRouteFramePluginBase } from './agent-route/agent-route-frame-plugin-base.mjs';
@@ -276,6 +282,25 @@ export class AgentRouteFramePlugin extends AgentRouteFramePluginBase {
         // the provider exists, so tool schemas are deliberately NOT included
         // (see the estimator's comment, which also records the ~8% over-count
         // in countFrameTokens and the remaining gap to a true 30%).
+        // The schemas this agent will ACTUALLY be sent, priced the same way
+        // exposure selects them, so the trigger is charged for the request that
+        // goes out and not for an inventory the model never sees.
+        let toolSchemaTokens = 0;
+        try {
+          let providerClass = pluginRegistry.getAgentProvider(agent.pluginID);
+          let toolContext = {
+            isCoordinator: agent.id === coordinatorAgentID,
+            agent,
+            contextWindowTokens: resolveEffectiveContextWindow({ agent, providerClass }),
+          };
+          toolSchemaTokens = toolDefinitionsTokens(
+            selectLoopToolDefinitionsWithinBudget(createLoopToolDefinitions(toolContext), toolContext));
+        } catch (_error) {
+          // Pricing is an accounting improvement, never a reason to fail a turn.
+          // Unpriced means the trigger under-counts exactly as it did before.
+          toolSchemaTokens = 0;
+        }
+
         let usageOverheadTokens = estimateRequestOverheadTokens({
           session: this.context.session,
           frame,
@@ -283,6 +308,7 @@ export class AgentRouteFramePlugin extends AgentRouteFramePluginBase {
           participantAgents,
           coordinatorAgentID,
           config: agent?.config || {},
+          toolSchemaTokens,
         });
         contextMemory = await compactionService.prepareAgentContext({
           session: this.context.session,
