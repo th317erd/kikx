@@ -83,7 +83,7 @@ export class FrameContextBuilder {
       // True when THIS bot's projected context exceeds its OWN window: the
       // condition under which a bot must wait for an in-flight compaction (R5).
       exceedsOwnWindow: contextTokens >= hardLimit,
-      shouldCompact: contextTokens >= Math.floor(hardLimit * triggerRatio) && compactionWindow.frames.length > 0,
+      shouldCompact: contextTokens >= Math.floor(hardLimit * triggerRatio) && compactionWindow.frames.length > 0 && compactionWindow.hasNewContent,
       shouldWaitForCompaction: contextTokens >= Math.floor(hardLimit * hardLimitRatio) && compactionWindow.frames.length > 0,
       compactionWindow,
     };
@@ -234,9 +234,16 @@ function selectCompactionWindow({ frames, latestCompaction, activeIndex, tokenBu
 
   let startFrame = selected[0] || null;
   let boundaryFrame = selected[selected.length - 1] || null;
+  // A window whose only member is the summary it would replace is not work. The
+  // summary STAYS a candidate (the summariser needs it for continuity - dropping
+  // it would lose prior memory), but re-summarising it re-sends identical input
+  // for a result that cannot shrink, so a session with nothing new after its
+  // boundary would re-trigger on every turn and never converge.
+  let hasNewContent = selected.some((frame) => frame.id !== latestCompaction?.id && !isCompactionFrame(frame));
   return {
     frames: selected,
     tokens,
+    hasNewContent,
     startFrameID: startFrame?.id || null,
     boundaryFrameID: boundaryFrame?.id || null,
     boundaryOrder: boundaryFrame?.order ?? null,
