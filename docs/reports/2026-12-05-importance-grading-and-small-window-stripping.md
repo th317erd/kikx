@@ -213,6 +213,26 @@ already uses for messages):
 | **ordinary bot, 9 tools** | **2,973** | 1,760 high / 1,110 medium / 103 low |
 | **coordinator, 10 tools** | **3,216** | 1,760 high / 1,353 medium / 103 low |
 
+**What selection actually does**, measured through the production `createLoopToolDefinitions`
+on 2026-12-05 — a selection table, not a restatement of the formula:
+
+| window | budget (5%) | kept | schema tokens | dropped |
+|---|---|---|---|---|
+| 4,096 | 204 | 4 / 9 | 1,760 | `help`, `set-character`, `script-get`, `next-step`, `script-set` |
+| 8,192 | 409 | 4 / 9 | 1,760 | same |
+| 16,384 | 819 | 4 / 9 | 1,760 | same |
+| 32,768 | 1,638 | 4 / 9 | 1,760 | same |
+| 65,536 | 3,276 | 9 / 9 | 2,973 | none |
+| 131,072 | 6,553 | 9 / 9 | 2,973 | none |
+
+The kept set **exceeds** its budget at every window below 64k, and that is the design, not a
+bug: `high` is kept whole and unconditionally, because a bot without `end-turn` cannot end a
+turn — worse than an oversized schema set. The budget can therefore only trim `medium` and
+`low`, which is exactly the 1,213 tokens (41% of the inventory) an agent under 64k gives up.
+The 5% figure is a target for the optional groups; the compaction trigger above this layer is
+what actually bounds the request.
+
+
 **Two design errors, found by measuring rather than reasoning** — recorded because the same
 mistake is easy to re-make:
 
@@ -319,3 +339,64 @@ removed from `agent-self-tools.mjs`, 2 of these fail in the plugins lane. Restor
 Two of my own test mistakes are worth recording because they are the same failure mode as the code
 bug: I asserted against an **unawaited** promise (the handlers are `async`), and I assumed
 argument shapes instead of reading them. Both produced assertions that could not fail.
+
+## 12. VERIFIED 2026-12-05 — history really is bounded, in three layers
+
+Owner's rule, stated verbatim: *"history always equals `last_compaction_frame + all
+following frames`, NOT all history for all time. In any case, in the situation where the
+history is longer than the context window size, then we TRIM the older part of the history
+until it fits."*
+
+That is implemented, and it is implemented more than once. Checked by reading the
+producers and their callers, not by trusting a name:
+
+| layer | where | what it bounds | reachable from |
+|---|---|---|---|
+| **frame selection** | `frame-context-builder.mjs` `buildContextFramesAfterCompaction` | projection is exactly `[latestCompaction, ...frames after its boundaryOrder]` — never all history | every agent turn via `context()` / `prepareAgentContext` |
+| **frame trim** | `frame-context-builder.mjs:128` `trimToFit`, called at `compaction-service.mjs:129` | drops the OLDEST non-preserved frames until `contextTokens <= hardLimit`; preserves the trigger frame and the latest summary | `prepareAgentContext`, the turn path |
+| **message trim** | `kikx-plugin-ollama/context-budget.mjs` via `AgentInterface.fitMessagesToBudget`, called at `kikx-plugin-ollama/index.mjs:198-200` and `:273`; same in `kikx-plugin-codex/context-budget.mjs:47-67` | drops the oldest non-protected messages until the request fits the model window; keeps `system`, the start brief, the newest user trigger and the last N turns | both provider plugins, per request |
+
+`fitMessagesToBudget`/`budgetForModel` have **no caller inside kikx2** — the first grep
+looked like dead code. That impression was wrong: the codex and ollama plugins are separate
+checkouts that reach them through `AgentInterface`. Recording it because "no caller in this
+repo" is not the same claim as "unreachable", and only reading the sibling repos separates
+the two.
+
+**Negative control on the frame trim** (the layer kikx2 owns). The spec fixture is
+discriminating by construction: `estimateTokens: () => 5`, `contextWindowTokens: 11`,
+`promptReserveTokens: 1`, `hardLimitRatio: 1`, three 5-token frames, and the assertion
+`deepEqual(frames.map(id), ['msg_2','msg_3'])` — the oldest frame is gone and the newest
+kept.
+
+- baseline: `compaction-service-spec.mjs` → 12 tests, 12 pass, 0 fail
+- gate disabled (`if (false && result.contextTokens >= result.hardLimit)` at `:124`) →
+  11 pass, **1 fail**, `contextTrimmed: actual false, expected true`
+- restored from a `/tmp` copy → 12 pass, 0 fail, and `git status` shows only this report
+  modified
+
+So the trim is load-bearing, not decoration: removing the call makes an existing test fail,
+and no other test covers for it.
+
+### The honest limit of the frame trim
+
+`trimToFit` fires on `contextTokens >= hardLimit`, where `hardLimit = window -
+baseReserveTokens`. It is the *escape hatch* for the hard limit, not the routine path: in
+normal operation compaction keeps the projection well below the limit and trim never runs.
+That is the intended design ("never wait at the hard limit"), but it means the trim is a
+last resort whose real-world firing rate is not measured. The provider message trim is the
+one that actually runs on every request.
+
+One consequence worth stating plainly: because the frame trim preserves the trigger and the
+latest summary unconditionally, a request whose *fixed* content alone exceeds `hardLimit`
+cannot be brought under it by trimming — the loop stops when only preserved frames remain.
+Tools are now graded and budgeted (section 10), which shrinks that fixed content, but it
+does not make the preserved set arbitrarily small.
+
+### Full lane on the final tree
+
+`node scripts/run-test-lanes.mjs unit`, twice on `09f5781d` + this report edit:
+**4,029 registered, 3,997 executed, 0 fail, 32 skipped, exit 0** (`LANES_EXIT=0`);
+runs `proc-44553975ae55d5a1` and `proc-d4c91aedd9095c25`. The skipped 32 are the lanes'
+pre-existing skips, and the live-service lanes (`ui:playwright`, `ui:stagehand`,
+`ui:puppeteer`, `proof:live-boot`) were **not selected**, so nothing here proves UI
+behaviour.
