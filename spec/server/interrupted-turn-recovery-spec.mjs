@@ -458,3 +458,108 @@ test('recovery is idempotent across repeated boots: a second boot recovers nothi
       'the recovered command must exist exactly once, not once per boot');
   });
 });
+
+// ---------------------------------------------------------------------------
+// DUPLICATE WORK. This is the one way "work survives interruption" can be worse
+// than the interruption it repairs, so it gets its own pin.
+//
+// The window is real, not hypothetical. recordToolResultFrame() writes the
+// result frame FIRST and only then calls markToolCallFinished()
+// (src/core/tools/tool-execution-service.mjs:436-458). A process that dies
+// between those two writes leaves BOTH:
+//   * a durable result frame carrying toolCallID 'call_1', status 'success'
+//   * a call frame still at phase 'call', status 'running', finishedProcessingAt:null
+// and that second shape is exactly what isStaleToolCallFrame() tests for.
+//
+// The only thing distinguishing "already ran" from "died mid-run" is
+// collectToolResultIDs(): isStaleToolCallFrame() requires
+// !toolResultIDs.has(toolCallID). If that guard were wrong or absent, recovery
+// would rewrite completed work as failed and wake the agent with "treat the
+// command as failed and continue" — and a non-idempotent command would run a
+// second time. So this test is the negative half of the wake assertion above:
+// same shape, plus a result, and recovery must do NOTHING.
+// ---------------------------------------------------------------------------
+function finishedToolResult(id, parentID) {
+  return {
+    id,
+    type: 'ExecToolFrame',
+    sessionID: SESSION_ID,
+    interactionID: 'int_tool',
+    parentID,
+    authorType: 'tool',
+    authorID: 'exec',
+    authorDisplayName: 'exec',
+    hidden: false,
+    deleted: false,
+    createdAt: 4,
+    updatedAt: 4,
+    startedProcessingAt: 4,
+    finishedProcessingAt: 4,
+    content: {
+      toolName: 'exec',
+      phase: 'result',
+      toolCallID: 'call_1',
+      toolCallFrameID: parentID,
+      status: 'success',
+      input: { command: 'touch /tmp/kikx-side-effect-marker' },
+      preview: 'marker written',
+      finishedAt: 4,
+    },
+    state: { status: 'success' },
+  };
+}
+
+async function writeToolCallWithResult(dbPath) {
+  await withStore(dbPath, (store) => writeFrames(store, [
+    ownerTrigger('frame_trigger'),
+    staleToolCall('frame_tool', 'frame_trigger'),
+    finishedToolResult('frame_tool_result', 'frame_tool'),
+  ]));
+}
+
+test('recovery does not redo completed work: a call frame left at running with a result is not stale', async () => {
+  await withScratchDatabase(async (dbPath) => {
+    await writeToolCallWithResult(dbPath);
+
+    let result = await runReader(dbPath);
+
+    // Guard against a vacuous zero: a boot that never scanned reports the same
+    // recoveredToolCalls:0 as one that scanned and correctly declined.
+    assert.equal(result.startupReady, true, 'the restarted server must finish its boot');
+    assert.equal(result.recovery?.sessionsScanned, 1,
+      `the boot must actually scan the session, or the zeros below prove nothing (got ${JSON.stringify(result.recovery)})`);
+
+    // The discriminating assertion. The command already has its result on disk,
+    // so recovery must not claim it: claiming it means flipping real output to
+    // "failed" and telling the agent to re-run a command that already ran.
+    assert.equal(result.recovery?.recoveredToolCalls, 0,
+      `a command with a durable result must not be recovered as lost (got ${JSON.stringify(result.recovery)})`);
+    assert.equal(result.recovery?.recoveredTurns, 0,
+      'no wake may be handed back for work that already finished');
+    assert.equal(result.recoveryWakeFrames.length, 0,
+      `recovery must not append a "treat the command as failed" wake for a completed command (got ${JSON.stringify(result.recoveryWakeFrames)})`);
+
+    // The record itself must be untouched, in both frames. Asserting only the
+    // counter would let a version that rewrote the frame pass while the agent
+    // still saw a failed command in its context.
+    let call = result.rawFrames.find((frame) => frame.id === 'frame_tool');
+    assert.ok(call, 'the call frame must still be in the record');
+    assert.notEqual(call.content?.status, 'failed',
+      'completed work must never be rewritten as a failed command');
+    assert.equal(call.content?.recovered, undefined,
+      'a completed command must carry no recovery marker');
+
+    let output = result.rawFrames.find((frame) => frame.id === 'frame_tool_result');
+    assert.ok(output, 'the result frame must survive the boot');
+    assert.equal(output.content?.status, 'success',
+      'the result of a command that really ran must survive a restart intact');
+
+    // And no duplicate turn was dispatched: the trigger must still be exactly as
+    // the crash left it. A re-armed trigger would mean the agent was asked to
+    // do the whole step again.
+    let trigger = result.rawFrames.find((frame) => frame.id === 'frame_trigger');
+    assert.ok(trigger, 'the triggering turn must still be in the record');
+    assert.equal(trigger.scheduledFiredAt, undefined,
+      `no duplicate turn may be dispatched for already-completed work (got scheduledFiredAt=${JSON.stringify(trigger.scheduledFiredAt)})`);
+  });
+});
