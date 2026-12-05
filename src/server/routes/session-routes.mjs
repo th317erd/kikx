@@ -23,6 +23,7 @@ import {
   matchSessionComposerHistoryItemRoute,
   matchSessionComposerRoute,
   matchSessionCompactionRetryRoute,
+  matchSessionFrameAcknowledgeRoute,
   matchSessionDeleteRoute,
   matchSessionFramePageRoute,
   matchSessionPreferencesRoute,
@@ -30,6 +31,7 @@ import {
   matchSessionRoute,
   matchSessionUpdateRoute,
 } from './route-matchers.mjs';
+import { acknowledgeFrame } from '../../core/frames/frame-acknowledge.mjs';
 
 // Frame-window filter parameters.
 //
@@ -205,6 +207,29 @@ export async function handleSessionRoutes({ request, response, url, context }) {
     writeJSON(response, 200, {
       data: {
         session: await withEffectivePreferences(frameRuntime, session),
+      },
+    });
+    return true;
+  }
+
+  // S8b-2: acknowledge an Update frame. The stamp is the ONLY thing this
+  // writes (silent merge — a record update, never a routed turn); an unknown
+  // frame is a 404. Rendering never reaches this route.
+  let acknowledgeRoute = matchSessionFrameAcknowledgeRoute(url.pathname);
+  if (request.method === 'POST' && acknowledgeRoute) {
+    let frameRuntime = context.require('frameRuntime');
+    let acknowledged = await acknowledgeFrame(
+      { frameRuntime },
+      acknowledgeRoute.sessionID,
+      acknowledgeRoute.frameID,
+    );
+    if (!acknowledged)
+      throw httpError(404, `Unknown frame: ${acknowledgeRoute.frameID}`);
+
+    writeJSON(response, 200, {
+      data: {
+        acknowledged: true,
+        frameID: acknowledgeRoute.frameID,
       },
     });
     return true;

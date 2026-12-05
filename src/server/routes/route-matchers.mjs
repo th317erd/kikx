@@ -84,6 +84,20 @@ export function matchSessionRoute(pathname) {
   };
 }
 
+// POST /api/v1/sessions/:id/frames/:frameID/acknowledge stamps
+// `acknowledged_at` (filter-system §1, spec 21's frame half). Absent until an
+// Acknowledge/Respond action; rendering never calls this route.
+export function matchSessionFrameAcknowledgeRoute(pathname) {
+  let match = /^\/api\/v1\/sessions\/([^/]+)\/frames\/([^/]+)\/acknowledge$/.exec(pathname);
+  if (!match)
+    return null;
+
+  return {
+    sessionID: decodeURIComponent(match[1]),
+    frameID: decodeURIComponent(match[2]),
+  };
+}
+
 // POST /api/v1/sessions/:id/compaction/:frameID/retry re-runs compaction for the
 // same boundary a prior compaction frame used, overwriting that frame in place.
 export function matchSessionCompactionRetryRoute(pathname) {

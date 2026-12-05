@@ -8,6 +8,10 @@ import {
   parseFeedParams,
   selectFrameFeedPage,
 } from '../../src/shared/frame-feed-core.mjs';
+import {
+  defaultFrameWindowFilters,
+  frameMatchesWindowFilters,
+} from '../../src/shared/frame-window-filters.mjs';
 
 // Specs 8 + 23 (filter-system.md §13), pinned against §10.1's wire table.
 // The core owns the SEMANTICS over plain rows ({path, body, updated_at});
@@ -35,6 +39,52 @@ const ROWS = [
   row(`${SESSION_A}0000000000000040-AgentMessage-m2.json`, 4000, { content: { text: 'deploy finished' } }),
   row(`${SESSION_B}0000000000000050-ShellToolFrame-t1.json`, 5000),
 ];
+
+// S8b-2 (filter-system §3, the `read` widen row): acknowledged items leave
+// the DEFAULT Inbox feed and return only when f_read=1. This gate lives in the
+// FEED's admission — never in frameMatchesWindowFilters, which also gates the
+// session transcript where messages always show.
+const ACK_ROWS = [
+  row(`${SESSION_A}0000000000000060-AgentProgress-p1.json`, 6000, {
+    type: 'AgentProgress', acknowledged_at: 99, content: { text: 'acknowledged update' },
+  }),
+  row(`${SESSION_A}0000000000000070-AgentProgress-p2.json`, 7000, {
+    type: 'AgentProgress', content: { text: 'still going' },
+  }),
+  row(`${SESSION_A}0000000000000080-Question-q3.json`, 8000, {
+    type: 'Question', content: { text: 'acknowledged?', question: { acknowledgedAt: 42 } },
+  }),
+];
+
+test('read gate: acknowledged items leave the default feed and return with f_read=1', () => {
+  const all = [ ...ROWS, ...ACK_ROWS ];
+
+  const dflt = selectFrameFeedPage(all, {
+    ...parseFeedParams(new URLSearchParams('')), limit: 100,
+  });
+  const defaultTexts = dflt.frames.map((frame) => frame.content?.text);
+  assert.ok(!defaultTexts.includes('acknowledged update'), 'top-level acknowledged_at excluded by default');
+  assert.ok(!defaultTexts.includes('acknowledged?'), 'question acknowledgedAt excluded by default');
+  assert.ok(defaultTexts.includes('still going'), 'an unacknowledged Update stays');
+  assert.ok(defaultTexts.includes('hello world'), 'unacknowledged frames untouched');
+
+  const widened = selectFrameFeedPage(all, {
+    ...parseFeedParams(new URLSearchParams('f_read=1')), limit: 100,
+  });
+  const wideTexts = widened.frames.map((frame) => frame.content?.text);
+  assert.ok(wideTexts.includes('acknowledged update'), 'f_read=1 widens to include acknowledged Updates');
+  assert.ok(wideTexts.includes('acknowledged?'), 'f_read=1 widens to include acknowledged Questions');
+  assert.ok(wideTexts.includes('still going'), 'the widen row adds, never swaps');
+});
+
+test('read gate never leaks into the transcript predicate', () => {
+  const update = ACK_ROWS[0].body;
+  assert.equal(
+    frameMatchesWindowFilters(update, defaultFrameWindowFilters(), ''),
+    true,
+    'an acknowledged Update still renders in the session transcript — "messages always show in the session"',
+  );
+});
 
 test('23. absent type = ALL types; present type = inclusion list', () => {
   const absent = parseFeedParams(new URLSearchParams(''));
