@@ -224,6 +224,55 @@ export class PostgreSQLConnection extends DatabaseConnectionBase {
   // push fully into SQL (C collation bounds, LIKE from globToSQLLike — the
   // same safe shapes DESCENDANT_QUERY_GLOB already uses); LIMIT fetches one
   // past the ask so hasMore is honest.
+  // COUNTS SQL PUSHDOWN (owner 2026-12-06: counts must aggregate in the
+  // database — millions of frames expected). The type lives in the filename's
+  // middle segment; split_part parses it natively. Range + glob + session
+  // prefixes + type inclusion all push into SQL; empty clauses admit nothing
+  // (admit-parity with the JS walker's Set membership checks).
+  async countFrameDocumentTypes(options = {}) {
+    const base = normalizePath(options.base || '/kikx/sessions');
+    const prefixes = options.sessionPrefixes == null ? null : options.sessionPrefixes;
+    const params = [];
+    let clauses = [];
+
+    if (Array.isArray(prefixes) && prefixes.length === 0) {
+      clauses.push('0 = 1');
+    } else {
+      const rangeBase = Array.isArray(prefixes) && prefixes.length === 1 ? prefixes[0] : base;
+      params.push(...pathBounds(rangeBase));
+      clauses.push('path COLLATE "C" >= $1', 'path COLLATE "C" < $2');
+      if (Array.isArray(prefixes) && prefixes.length > 1) {
+        const parts = prefixes.map((prefix) => {
+          params.push(`${prefix}%`);
+          return `path LIKE $${params.length} ESCAPE '\\'`;
+        });
+        clauses.push(`(${parts.join(' OR ')})`);
+      }
+      const globLike = globToSQLLike(options.glob);
+      if (globLike) {
+        params.push(globLike);
+        clauses.push(`path COLLATE "C" LIKE $${params.length} ESCAPE '\\'`);
+      }
+    }
+
+    const TYPE_EXPR = `split_part(split_part(path,'/',-1),'-',2)`;
+    if (Array.isArray(options.types)) {
+      if (options.types.length === 0) {
+        clauses.push('0 = 1');
+      } else {
+        const parts = options.types.map((value) => {
+          params.push(value);
+          return `$${params.length}`;
+        });
+        clauses.push(`${TYPE_EXPR} IN (${parts.join(', ')})`);
+      }
+    }
+
+    const sql = `SELECT ${TYPE_EXPR} AS type, count(*)::int AS n FROM documents WHERE ${clauses.join(' AND ')} GROUP BY 1`;
+    const result = await this.pool.query(sql, params);
+    return result.rows.map((row) => ({ type: row.type, n: Number(row.n) }));
+  }
+
   async listByUpdated(prefix, options = {}) {
     const base = normalizePath(prefix);
     const params = [ ...pathBounds(base) ];
@@ -445,21 +494,12 @@ export class PostgreSQLConnection extends DatabaseConnectionBase {
   }
 }
 
+import { globToSQLLike } from './glob-sql.mjs';
+// Re-export: the connection spec and older importers read it from here.
+export { globToSQLLike };
+
 function notFound(path) {
   return new DatabaseError(`Database document not found: ${path}`, { status: 404, code: 'not_found' });
-}
-
-export function globToSQLLike(glob) {
-  if (typeof glob !== 'string' || glob.trim() === '' || glob === '**')
-    return null;
-
-  let pattern = glob.trim()
-    .replace(/\\/g, '\\\\')
-    .replace(/%/g, '\\%')
-    .replace(/_/g, '\\_')
-    .replace(/\*+/g, '%')
-    .replace(/\?/g, '_');
-  return `%${pattern}`;
 }
 
 // Resolve a pg Pool config from explicit options, plain `config`/`secrets`

@@ -16,6 +16,7 @@
 // filtering) live in shared/frame-feed-core; these services only fetch.
 
 import { readJSONFiles } from './aeordb-file-utils.mjs';
+import { addTypeCounts, countFilterMatches } from '../../shared/frame-window-filters.mjs';
 import {
   countFrameFeed,
   frameTypeFromPath,
@@ -107,6 +108,44 @@ export function createFrameFeedServices({ aeordb }) {
   }
 
   async function frameFeedCounts(options = {}) {
+    // COUNTS SQL PUSHDOWN (owner ruling 2026-12-06: 3.9s@54k is unacceptable,
+    // millions expected): when the driver can aggregate, aggregate — the paged
+    // JS walker below is the feature-detect fallback only. Admission maps to
+    // SQL exactly: scope/allowed become path prefixes (Set membership = prefix
+    // membership; empty Set = admit nothing), types become a type IN list, and
+    // classification itself runs the SHARED addTypeCounts so both doorways
+    // can never disagree.
+    if (typeof aeordb.countFrameDocumentTypes === 'function') {
+      try {
+        const allowed = options.allowedSessionIDs instanceof Set
+          ? options.allowedSessionIDs
+          : null;
+        let sessionPrefixes;
+        if (typeof options.scope === 'string' && options.scope !== 'all') {
+          sessionPrefixes = allowed === null || allowed.has(options.scope)
+            ? [ `/kikx/sessions/${options.scope}` ]
+            : [];
+        } else {
+          sessionPrefixes = allowed === null
+            ? null
+            : [ ...allowed ].map((id) => `/kikx/sessions/${id}`);
+        }
+
+        const rows = await aeordb.countFrameDocumentTypes({
+          base: '/kikx/sessions',
+          glob: FRAMES_GLOB,
+          sessionPrefixes,
+          types: Array.isArray(options.types) ? options.types : null,
+        });
+        const counts = countFilterMatches([]);
+        for (const row of Array.isArray(rows) ? rows : [])
+          addTypeCounts(counts, row?.type, Number(row?.n) || 0);
+        return counts;
+      } catch (_error) {
+        // Any pushdown failure falls through to the proven walker.
+      }
+    }
+
     // `total` is the truth: the wrapper's `hasMore` is computed from client
     // fields the pg/sqlite clients never send (it is always false), so a
     // hasMore-keyed walk silently stops after page one — the S2c live defect

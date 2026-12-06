@@ -605,16 +605,22 @@ export function countFilterMatches(paths = []) {
   // would be a confident lie (the live session had references but no such type).
   counts.session = null;
 
-  for (let path of Array.isArray(paths) ? paths : []) {
-    let type = frameTypeFromPath(path);
-    if (type === '')
-      continue;
-    if (isNeverVisibleType(type))
-      continue;
+  for (let path of Array.isArray(paths) ? paths : [])
+    addTypeCounts(counts, frameTypeFromPath(path), 1);
 
-    for (let key of frameCategoriesFromType(type))
-      counts[key] += 1;
-  }
+  return counts;
+}
+
+// One type's contribution, by count — the SHARED classification step used by
+// the path walker AND the SQL counts pushdown (owner 2026-12-06: counts
+// aggregate in the database; both doorways must classify identically, so they
+// literally call this same function).
+export function addTypeCounts(counts, type, n = 1) {
+  if (typeof type !== 'string' || type === '' || isNeverVisibleType(type) || !(n > 0))
+    return counts;
+
+  for (let key of frameCategoriesFromType(type))
+    counts[key] = (counts[key] || 0) + n;
 
   return counts;
 }

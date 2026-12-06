@@ -13,6 +13,8 @@ import {
   selectDocumentPaths,
 } from './document-utils.mjs';
 import { fetchDocumentRanges } from './document-ranges.mjs';
+import { globToSQLLike } from './glob-sql.mjs';
+import { frameTypeFromPath } from '../../shared/frame-feed-core.mjs';
 import { scanQuery, scanSearch } from './scan-search.mjs';
 
 const CREATE_DOCUMENTS_TABLE = [
@@ -177,6 +179,68 @@ export class SQLiteConnection extends DatabaseConnectionBase {
 
   // Keyset page over descendants ordered by updated_at DESC — the feed's
   // cursor vocabulary (§10.1: before/after are updated_at values on the
+  // COUNTS SQL PUSHDOWN (owner 2026-12-06): aggregate per-frame-type counts
+  // inside sqlite. node:sqlite has no split_part, so a registered UDF parses
+  // the filename with the SAME shared classifier the walker uses — classification
+  // parity by construction. Range + glob-LIKE + session prefixes + type
+  // inclusion all push into SQL; empty clauses admit nothing (Set-parity).
+  async countFrameDocumentTypes(options = {}) {
+    const base = normalizePath(options.base || '/kikx/sessions');
+    const prefixes = options.sessionPrefixes == null ? null : options.sessionPrefixes;
+    this._ensureFrameTypeFunction();
+
+    const params = [];
+    let clauses = [];
+    if (Array.isArray(prefixes) && prefixes.length === 0) {
+      clauses.push('0 = 1');
+    } else {
+      const rangeBase = Array.isArray(prefixes) && prefixes.length === 1 ? prefixes[0] : base;
+      params.push(...pathBounds(rangeBase));
+      clauses.push('path >= ?', 'path < ?');
+      if (Array.isArray(prefixes) && prefixes.length > 1) {
+        const parts = prefixes.map((prefix) => {
+          params.push(`${prefix}%`);
+          return 'path LIKE ? ESCAPE \'\\\'';
+        });
+        clauses.push(`(${parts.join(' OR ')})`);
+      }
+      const globLike = globToSQLLike(options.glob);
+      if (globLike) {
+        params.push(globLike);
+        clauses.push(`path LIKE ? ESCAPE \'\\\'`);
+      }
+    }
+
+    if (Array.isArray(options.types)) {
+      if (options.types.length === 0) {
+        clauses.push('0 = 1');
+      } else {
+        for (const value of options.types)
+          params.push(value);
+        clauses.push(`kikx_frame_type(path) IN (${options.types.map(() => '?').join(', ')})`);
+      }
+    }
+
+    const rows = this.sqlite
+      .prepare(`SELECT kikx_frame_type(path) AS type, count(*) AS n FROM documents WHERE ${clauses.join(' AND ')} GROUP BY 1`)
+      .all(...params);
+    return rows.map((row) => ({ type: row.type, n: Number(row.n) }));
+  }
+
+  // node:sqlite has no built-in filename parser; register the shared path
+  // classifier once per connection (double-registration throws — swallow it).
+  _ensureFrameTypeFunction() {
+    if (this._frameTypeFn === true)
+      return;
+
+    try {
+      this.sqlite.function('kikx_frame_type', (path) => frameTypeFromPath(String(path ?? '')));
+    } catch {
+      // Already registered on this connection.
+    }
+    this._frameTypeFn = true;
+  }
+
   // global route). Glob is filtered in JS like entries() does; rows are
   // bounded by the range + cursors, so the working set is a candidate page,
   // not the table. hasMore = more rows existed past the post-glob slice.
