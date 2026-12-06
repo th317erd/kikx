@@ -1,10 +1,53 @@
 'use strict';
 
-import { readWholeFile } from './process-manager-reading.mjs';
+import fsp from 'node:fs/promises';
 
-async function buildCompletionResult(record) {
-  let stdout = record.durableStdout != null ? record.durableStdout : await readWholeFile(record.stdoutPath);
-  let stderr = record.durableStderr != null ? record.durableStderr : await readWholeFile(record.stderrPath);
+import { DEFAULT_MAX_CAPTURE_BYTES } from './process-manager-constants.mjs';
+import { readFileRange } from './process-manager-reading.mjs';
+
+// The completion echo is a memory hold: capture files are uncapped on disk,
+// so hold at most maxCaptureBytes (default DEFAULT_MAX_CAPTURE_BYTES) while
+// reporting the TRUE capture size — nothing is silently dropped: the notice
+// points at exec-read, which streams the rest by range.
+async function buildCompletionResult(record, options = {}) {
+  let cap = options.maxCaptureBytes ?? DEFAULT_MAX_CAPTURE_BYTES;
+  let capped = Number.isFinite(cap) && cap >= 0;
+
+  let stdout;
+  let stdoutBytes;
+  let stdoutTruncated = false;
+  if (record.durableStdout != null) {
+    stdoutBytes = Buffer.byteLength(record.durableStdout);
+    stdout = capped && stdoutBytes > cap
+      ? Buffer.from(record.durableStdout, 'utf8').subarray(0, cap).toString('utf8')
+      : record.durableStdout;
+    stdoutTruncated = stdout.length !== stdoutBytes && capped && stdoutBytes > cap;
+  } else {
+    stdoutBytes = await sizeOf(record.stdoutPath);
+    stdout = await readFileRange(record.stdoutPath, {
+      start: 0,
+      hasEnd: true,
+      end: capped ? Math.min(stdoutBytes, cap) : stdoutBytes,
+    });
+    stdoutTruncated = capped && stdoutBytes > cap;
+  }
+
+  let stderr;
+  let stderrBytes;
+  let stderrTruncated = false;
+  if (record.durableStderr != null) {
+    stderrBytes = Buffer.byteLength(record.durableStderr);
+    stderr = record.durableStderr;
+  } else {
+    stderrBytes = await sizeOf(record.stderrPath);
+    stderr = await readFileRange(record.stderrPath, {
+      start: 0,
+      hasEnd: true,
+      end: capped ? Math.min(stderrBytes, cap) : stderrBytes,
+    });
+    stderrTruncated = capped && stderrBytes > cap;
+  }
+
   return {
     processID: record.processID,
     agentID: record.agentID || null,
@@ -24,13 +67,35 @@ async function buildCompletionResult(record) {
     durationMs: record.durationMs,
     stdout,
     stderr,
-    stdoutBytes: Buffer.byteLength(stdout),
-    stderrBytes: Buffer.byteLength(stderr),
+    stdoutBytes,
+    stderrBytes,
+    stdoutTruncated: stdoutTruncated === true ? true : undefined,
+    stderrTruncated: stderrTruncated === true ? true : undefined,
+    truncationNotice: stdoutTruncated
+      ? `Held the first ${cap} bytes of a ${stdoutBytes}-byte capture in this result. `
+        + 'The full output is on disk — exec-read it by range '
+        + `(for example exec-read {"processID":"${record.processID}","stream":"stdout","start":${cap}}) or exec-grep it; nothing was dropped.`
+      : undefined,
     stdioClosedByManager: record.stdioClosedByManager,
     stdioCloseGraceMs: record.stdioCloseGraceMs,
     killRequested: record.killRequested,
     error: record.error || null,
   };
+}
+
+async function sizeOf(filePath) {
+  if (!filePath)
+    return 0;
+
+  try {
+    let { size } = await fsp.stat(filePath);
+    return size;
+  } catch (error) {
+    if (error.code === 'ENOENT')
+      return 0;
+
+    throw error;
+  }
 }
 
 function createStartedResult(record) {

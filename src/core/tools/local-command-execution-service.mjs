@@ -43,7 +43,12 @@ export class LocalCommandExecutionService {
     this.defaultTimeoutMs = normalizeTimeout(options.defaultTimeoutMs ?? DEFAULT_TIMEOUT_MS, 'defaultTimeoutMs');
     this.maxTimeoutMs = normalizeOptionalTimeout(options.maxTimeoutMs ?? MAX_TIMEOUT_MS, 'maxTimeoutMs');
     this.exitStdioGraceMs = normalizeNonNegativeTimeout(options.exitStdioGraceMs ?? DEFAULT_EXIT_STDIO_GRACE_MS, 'exitStdioGraceMs');
-    this.maxOutputBytes = normalizeOutputByteCap(options.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES, 'maxOutputBytes');
+    // `maxCaptureBytes` is the stash-era name the bound spec speaks; either
+    // spelling sets the same per-stream cap (Infinity = explicit unbounded).
+    // The validation error names the option the caller actually used.
+    let capOption = options.maxCaptureBytes !== undefined ? options.maxCaptureBytes : options.maxOutputBytes;
+    let capName = options.maxCaptureBytes !== undefined ? 'maxCaptureBytes' : 'maxOutputBytes';
+    this.maxOutputBytes = normalizeOutputByteCap(capOption ?? DEFAULT_MAX_OUTPUT_BYTES, capName);
   }
 
   async exec(params = {}, options = {}) {
