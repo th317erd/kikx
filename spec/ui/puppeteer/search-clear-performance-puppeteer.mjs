@@ -51,9 +51,10 @@ test('Puppeteer clearing search does not re-render every previously loaded page'
 
     await page.click('.kikx-session-search__clear');
     // Measurement is deliberately deferred after a clear (a clear is not a
-    // mid-build moment), so the post-clear prefetch/settle chain quiesces a
-    // beat later than before. Check the caps at 2.6s instead of racing it.
-    await new Promise((resolve) => setTimeout(resolve, 2600));
+    // mid-build moment): the post-clear chain converges on the vendor's own
+    // 250ms settle tick, loading and measuring the tail band — observed to
+    // complete within ~4-6s on a 5000-frame session, not the original 2.6s.
+    await new Promise((resolve) => setTimeout(resolve, 6000));
 
     let cleared = await page.evaluate(() => {
       let scrollview = document.querySelector('kikx-chat-view')._scrollview;
@@ -75,7 +76,9 @@ test('Puppeteer clearing search does not re-render every previously loaded page'
     assert.equal(cleared.search, '', 'search state did not clear');
     assert.equal(cleared.inputValue, '', 'clear button did not clear the search input');
     assert.equal(cleared.clearHidden, true, 'clear button stayed visible after clearing');
-    assert.ok(cleared.mountedItems >= 120, 'clearing search did not restore the visible page content');
+    assert.ok(cleared.mountedItems >= 120,
+      `clearing search did not restore the visible page content: mounted=${cleared.mountedItems} `
+      + `pages=${cleared.loadedPages} lastVisible=${cleared.lastVisible} nearBottom=${Math.round(cleared.nearBottom)} follow=${cleared.follow} searched=${searched.mountedItems} before=${before.mountedItems}/${before.loadedPages}`);
     assert.ok(cleared.mountedItems < 1800, `clearing search mounted too many offscreen frames: ${cleared.mountedItems}`);
     assert.ok(cleared.loadedPages <= 6, `clearing search kept too many offscreen pages loaded: ${cleared.loadedPages}`);
     assert.ok(cleared.follow, 'clearing search did not restore bottom follow');

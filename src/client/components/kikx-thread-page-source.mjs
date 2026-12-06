@@ -56,6 +56,18 @@ export class KikxThreadPageSource {
     return Math.max(0, Math.trunc(Number(token) || 0));
   }
 
+  // Fix (b): heights measured while a SEARCH was active describe filtered
+  // pages, not raw ones. Left in place they poison the average and every
+  // unloaded gap, so a clear-to-bottom pin computes the end of a shrunken
+  // layout, the settle timer is satisfied at that WRONG bottom, and the tail
+  // pages are never requested. Called on the pinned re-scope so layout
+  // rebuilds from honest defaults and the vendor's follow convergence lands
+  // on the true end.
+  resetEstimates() {
+    this.pageHeights.clear();
+    this.averagePageHeight = DEFAULT_PAGE_HEIGHT;
+  }
+
   estimatePageHeight(index) {
     // Owner jump #3 support (telemetry, 2026-11-07): per-page memory first —
     // measured() records EXACT heights, and first-visit pages fall back to the

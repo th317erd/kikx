@@ -5,6 +5,8 @@
 // element owns page/gap geometry, page loading and programmatic scrolling.
 
 import { captureFrameListAnchor, frameItemTopWithinList, restoreFrameListAnchor } from './frame-scroll-anchor.mjs';
+// Extracted when this file crossed the 800-line hard cap (fix (b) arc).
+import { captureFilterAnchor, captureVisibleFrameAnchor, restoreFilterAnchor } from './kikx-frame-list-anchors.mjs';
 import { markFrameListProgrammaticWrite } from './frame-scroll-programmatic.mjs';
 import { KikxThreadPageSource } from './kikx-thread-page-source.mjs';
 import { createLocalFrameSource } from './kikx-chat-local-source.mjs';
@@ -63,6 +65,7 @@ export class KikxChatScrollView {
     this.pageContext = pageContext || null;
     this.pageSource = null;
     this._pageSourceKey = '';
+    this._pinAfterGrow = false;
     this._pendingLiveFrames.clear();
     if (this.pageContext?.loadPage)
       this._mountPagedSource();
@@ -164,6 +167,23 @@ export class KikxChatScrollView {
     this.pageSource.getFilters = pageContext.getFilters;
     this.pageSource.getQuery = pageContext.getQuery;
     this.pageSource.loadRawPage = pageContext.loadPage;
+    // Fix (b): the reuse branch swaps filters but never refreshed the SOURCE
+    // totals — after clearing search they stayed search-scoped (~1 page), so
+    // pinToEnd pinned to the end of the estimated layout and the tail never
+    // loaded. Write the context's live total when it is already fresh; when
+    // the count refetch is still in flight, remember the pin and re-fire it
+    // from the grow-sync below, which is the first moment the layout has its
+    // real length.
+    let freshTotal = Number(pageContext.getTotalRawFrames?.());
+    if (Number.isFinite(freshTotal) && freshTotal > this.pageSource.totalRawFrames) {
+      this.pageSource.totalRawFrames = freshTotal;
+      this.pageSource.totalPages = Math.ceil(freshTotal / this.pageSource.pageSize);
+    }
+    this._pinAfterGrow = pinBottom === true;
+    // Fix (b): drop search-poisoned height estimates BEFORE the pin computes
+    // against them — see KikxThreadPageSource.resetEstimates().
+    if (pinBottom)
+      this.pageSource.resetEstimates?.();
     let epoch = (this._pageContextEpoch || 0) + 1;
     this._pageContextEpoch = epoch;
 
@@ -229,7 +249,12 @@ export class KikxChatScrollView {
       return;
     let excess = [];
     element.pages.forEach((page, index) => {
-      if (page?.loaded && Math.abs(index - center) > radius)
+      // Fix (b): a !loaded page can still HOLD live-appended items (the append
+      // path fills !loaded pages) — those ghosts stand in the DOM after the
+      // tail unless asked to invalidate too. Loaded OR holding items, and
+      // outside the band → evict (the vendor guard clears either shape).
+      const hasItems = Array.isArray(page?.items) && page.items.length > 0;
+      if ((page?.loaded || hasItems) && Math.abs(index - center) > radius)
         excess.push(index);
     });
     if (excess.length > 0)
@@ -238,7 +263,11 @@ export class KikxChatScrollView {
 
   pinToLatestAfterContext() {
     this._pinAfterContext = true;
-    this._pinHoldUntil = performance.now() + 2000;
+    // Fix (b): the hold must outlive the post-clear convergence — measured
+    // ~4-6s on a 5000-frame session (search-poisoned heights re-measure on the
+    // vendor's 250ms settle tick). The re-pin/re-enforce is gated on follow,
+    // so a user gesture still wins immediately.
+    this._pinHoldUntil = performance.now() + 8000;
   }
 
   pinToEnd() {
@@ -422,8 +451,13 @@ export class KikxChatScrollView {
       // Pages can finish loading after the clear-filter pin was applied and
       // change every segment height. Keep the pin alive briefly so those late
       // page loads cannot leave the user above the newest frame.
-      if (this._pinHoldUntil !== 0 && performance.now() <= this._pinHoldUntil && this.element.follow === true)
+      if (this._pinHoldUntil !== 0 && performance.now() <= this._pinHoldUntil && this.element.follow === true) {
         this.pinToEnd();
+        // Fix (b): re-enforce against the CONVERGED center too — the first
+        // enforce ran against the pre-settle center and left ghost pages
+        // (items on !loaded pages) inside its band forever.
+        this._enforceLoadedPageBudget();
+      }
     });
   }
 
@@ -539,6 +573,16 @@ export class KikxChatScrollView {
     if (Number.isFinite(total) && total > this.pageSource.totalRawFrames) {
       this.pageSource.totalRawFrames = total;
       this.pageSource.totalPages = Math.ceil(total / this.pageSource.pageSize);
+    }
+    // Fix (b): the deferred bottom pin fires on the FIRST frames sync after
+    // the clear's reload lands — growth or not. Keying it to growth never
+    // fired because the totals were often already correct (5000 throughout);
+    // the first pin had raced the reload and landed on a stale layout.
+    // Re-pinning a view already at the bottom is a no-op.
+    if (this._pinAfterGrow === true && this.pageSource) {
+      this._pinAfterGrow = false;
+      this.pinToEnd();
+      this._enforceLoadedPageBudget();
     }
     let insertedNew = false;
     // Detect NEW tail frames by identity, not by length. The bounded state
@@ -729,59 +773,3 @@ export class KikxChatScrollView {
 }
 
 
-function captureFilterAnchor(frameList) {
-  if (!frameList)
-    return null;
-  let listTop = frameList.getBoundingClientRect().top;
-  let items = [ ...frameList.querySelectorAll('kikx-frame-item[data-frame-id]') ];
-  let item = items.find((candidate) => candidate.getBoundingClientRect().bottom > listTop);
-  if (!item)
-    return null;
-
-  let order = Number(item._frame?.order);
-  return {
-    order: Number.isFinite(order) ? order : null,
-    offset: item.getBoundingClientRect().top - listTop,
-  };
-}
-
-function restoreFilterAnchor(frameList, anchor) {
-  if (!frameList || !anchor)
-    return false;
-
-  let items = [ ...frameList.querySelectorAll('kikx-frame-item[data-frame-id]') ];
-  if (items.length === 0 || !Number.isFinite(anchor.order))
-    return false;
-
-  let ordered = items
-    .map((item) => ({ item, order: Number(item._frame?.order) }))
-    .filter((entry) => Number.isFinite(entry.order))
-    .sort((left, right) => left.order - right.order);
-  if (ordered.length === 0)
-    return false;
-
-  let candidate = ordered.find((entry) => entry.order >= anchor.order) || ordered.at(-1);
-  let listTop = frameList.getBoundingClientRect().top;
-  let target = frameItemTopWithinList(frameList, candidate.item) - anchor.offset;
-  let max = Math.max(0, frameList.scrollHeight - frameList.clientHeight);
-  markFrameListProgrammaticWrite(frameList, 220);
-  frameList.scrollTop = Math.min(Math.max(0, target), max);
-  return true;
-}
-
-function captureVisibleFrameAnchor(frameList) {
-  if (!frameList)
-    return null;
-  let listRect = frameList.getBoundingClientRect();
-  let item = [ ...frameList.querySelectorAll('kikx-frame-item[data-frame-id]') ]
-    .find((candidate) => {
-      let rect = candidate.getBoundingClientRect();
-      return rect.bottom > listRect.top && rect.top < listRect.bottom;
-    });
-  if (!item)
-    return null;
-  return {
-    frameID: item.dataset.frameId,
-    offset: item.getBoundingClientRect().top - listRect.top,
-  };
-}
