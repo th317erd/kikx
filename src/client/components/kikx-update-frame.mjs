@@ -73,13 +73,17 @@ export class KikxUpdateFrame extends HTMLElement {
     this._details.append(this._body);
 
     this._input = document.createElement('textarea');
-    this._input.className = 'kikx-update__input';
+    // Shared control recipe (questions-answers.css): the SAME classes the
+    // Question card's input/button wear — owner 2026-12-06: the Update card's
+    // controls must not look strange next to the message above them, so they
+    // are built from the identical rules, not a parallel recipe.
+    this._input.className = 'kikx-update__input kikx-question-card__input';
     this._input.placeholder = 'Reply (optional)…';
     this._input.addEventListener('input', () => this._renderCaption());
 
     this._button = document.createElement('button');
     this._button.type = 'button';
-    this._button.className = 'kikx-update__button';
+    this._button.className = 'kikx-update__button kikx-question-card__submit';
     this._button.textContent = 'Acknowled';
     this._button.addEventListener('click', () => {
       let text = normalizeTyped(this._input.value);

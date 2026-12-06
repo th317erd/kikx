@@ -374,43 +374,14 @@
   white-space: pre-wrap;
   color: var(--kikx-text-dim, #c9cfda);
 }
-.kikx-update__input {
-  appearance: none;
-  width: 100%;
-  min-height: 3em;
-  border: 1px solid var(--kikx-btn-border);
-  border-radius: 8px;
-  background: var(--kikx-btn-bg);
-  color: #f5f7fa;
-  font: inherit;
-  font-size: calc(12px * 1.25);
-  padding: 6px 12px;
-  resize: vertical;
-}
-.kikx-update__input::placeholder {
-  color: var(--kikx-text-dim, #8b93a3);
-}
-.kikx-update__input:focus-visible {
-  outline: 2px solid var(--kikx-accent);
-  outline-offset: 1px;
+.kikx-update__input,
+.kikx-update__button {
+  /* Owner 2026-12-06: the Update card's controls wear the QUESTION card's
+     recipe — they carry kikx-question-card__input / __submit (same file,
+     same rules), so every color, size, border, focus and hover state is
+     literally shared. Only layout the shared rules do not express lives
+     here (the card is a flex column, the button aligns itself). */
 }
 .kikx-update__button {
-  appearance: none;
   align-self: flex-start;
-  border: 1px solid var(--kikx-btn-border);
-  border-radius: 8px;
-  background: var(--kikx-btn-bg);
-  color: #f5f7fa;
-  font: inherit;
-  font-size: calc(12px * 1.25);
-  padding: 6px 12px;
-  cursor: pointer;
-}
-.kikx-update__button:hover:not(:disabled) {
-  background: var(--kikx-btn-bg-hover);
-  border-color: var(--kikx-accent);
-}
-.kikx-update__button:focus-visible {
-  outline: 2px solid var(--kikx-accent);
-  outline-offset: 1px;
 }
