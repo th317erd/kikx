@@ -504,3 +504,29 @@ Recorded, not fixed, and deliberately so: it is the conservative direction, ever
 touches a shared serialisation function, and the measured 30.0% above is real because of it,
 not despite it. If it is ever fixed, the trigger will fire materially later on small windows
 and this section's numbers should be re-measured rather than assumed to improve linearly.
+
+### 14. Owner decision on the sub-22k window (2026-12-06): ACCEPT IT (option c)
+
+I put three options to the owner and the answer was option (c):
+
+> "Let's accept it for now. We might adjust how we want it to behave better later."
+
+What that settles, exactly:
+
+- **No operational floor is imposed.** Nothing in the code or in the deployment guidance
+  forbids running an agent on a window below ~22k. Option (a) is explicitly not taken.
+- **`high` keeps its meaning.** It is still material that must not be compressed or dropped,
+  so a bot always has its end-turn and its invariants. Option (b) is explicitly not taken,
+  and the 1,760-token schema floor stands.
+- **The ratio stays honest for every window that can satisfy it.** Above ~22k the trigger
+  fires at 30.0-30.2% (section 13). Below ~22k the trigger is permanently true on fixed
+  content alone, and that is now a *documented, accepted* property rather than an
+  undocumented violation.
+
+The consequence to state plainly, because it is the part that costs something: on a window
+smaller than ~22k, compaction will run but can never bring the request under 30%. Those bots
+sit in the context-rot band the 0.3 ratio exists to avoid, for their whole life. The owner
+knows this and chose to accept it while keeping the option to revisit.
+
+Revisit trigger, so this does not silently become permanent: if the fleet ever needs a model
+whose window is below ~22k, this decision is the thing to reopen — not the ratio constant.
