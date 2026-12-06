@@ -69,7 +69,7 @@ test('Acknowled acknowledges the ORIGIN session, never the selected one', async 
   const { app, textarea } = createApp();
 
   const handled = await applyUpdateAction(app, {
-    frameID: 'f_up', sessionID: 'ses_origin', intent: 'acknowledge', text: '',
+    frameID: 'f_up', sessionID: 'ses_origin', intent: 'read', text: '',
   });
 
   assert.equal(handled, true);
@@ -80,26 +80,27 @@ test('Acknowled acknowledges the ORIGIN session, never the selected one', async 
   assert.equal(textarea.value, '', 'acknowledge never touches the composer');
 });
 
-test('Respond acknowledges AND quotes through the origin override', async () => {
+test('the read intent acknowledges the ORIGIN session and never touches the composer', async () => {
+  // Owner redesign 2026-12-06: Dismiss = mark read only — there is no
+  // respond-from-card path anymore (the Reply Quick-Action owns replying).
   const { app, textarea } = createApp();
 
   const handled = await applyUpdateAction(app, {
-    frameID: 'f_up', sessionID: 'ses_origin', intent: 'respond', text: 'please continue',
+    frameID: 'f_up', sessionID: 'ses_origin', intent: 'read',
   });
 
   assert.equal(handled, true);
-  assert.equal(app._posts.length, 1, 'both actions acknowledge (spec 21)');
+  assert.equal(app._posts.length, 1, 'exactly one POST');
   assert.equal(app._posts[0].url,
-    '/api/v1/sessions/ses_origin/frames/f_up/acknowledge');
-  assert.ok(textarea.value.includes('frame id[f_up]'),
-    'the quote landed even with no selected session');
-  assert.ok(textarea.value.includes('please continue'), 'the typed text rides the quote');
+    '/api/v1/sessions/ses_origin/frames/f_up/acknowledge',
+    'the URL carries the frame origin (spec 12)');
+  assert.equal(textarea.value, '', 'a read never writes into the composer');
 });
 
 test('missing ids are refused without a POST', async () => {
   const { app } = createApp();
 
-  assert.equal(await applyUpdateAction(app, { sessionID: 'ses_origin', intent: 'acknowledge' }), false);
+  assert.equal(await applyUpdateAction(app, { sessionID: 'ses_origin', intent: 'read' }), false);
   assert.equal(await applyUpdateAction(app, { frameID: 'f_up', intent: 'acknowledge' }), false);
   assert.equal(app._posts.length, 0, 'nothing posted');
 });

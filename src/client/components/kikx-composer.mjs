@@ -182,10 +182,10 @@ export function quoteFrameIntoComposer(app, detail = {}) {
 
 // S8b-4: the app-layer mapping of the Update card's `kikx-update-action`
 // (filter-system §1 + spec 12). BOTH intents acknowledge the frame's ORIGIN
-// session (spec 21 — Respond qualifies too), and Respond additionally runs
-// the quoted-message feature with the same origin override, so a quote works
-// even at scope=all where no session is selected. An acknowledge failure never
-// blocks the quote — each half is best-effort on its own.
+// session as READ (owner redesign 2026-12-06: the Update card's single
+// instant Dismiss marks the frame read — rule 5, never removes the message).
+// The quote/respond path is gone with the buttons; the Reply Quick-Action
+// owns replying. A failed stamp is best-effort: there is nothing else to eat.
 export async function applyUpdateAction(app, detail = {}) {
   let frameID = typeof detail.frameID === 'string' ? detail.frameID.trim() : '';
   let originSessionID = typeof detail.sessionID === 'string' ? detail.sessionID.trim() : '';
@@ -199,15 +199,6 @@ export async function applyUpdateAction(app, detail = {}) {
   } catch (_error) {
     // Best-effort: a failed stamp must not eat the person's reply.
   }
-
-  if (detail.intent === 'respond')
-    await quoteFrameIntoComposer(app, {
-      frameID,
-      // ENTIRE original first (owner ruling), then the typed reply — the
-      // bot fetches the authoritative frame via the ids regardless.
-      text: [ detail.quoteBody || '', detail.text || '' ].filter((part) => part !== '').join('\n\n'),
-      sessionID,
-    });
 
   return true;
 }

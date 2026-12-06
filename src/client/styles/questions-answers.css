@@ -374,14 +374,15 @@
   white-space: pre-wrap;
   color: var(--kikx-text-dim, #c9cfda);
 }
-.kikx-update__input,
-.kikx-update__button {
-  /* Owner 2026-12-06: the Update card's controls wear the QUESTION card's
-     recipe — they carry kikx-question-card__input / __submit (same file,
-     same rules), so every color, size, border, focus and hover state is
-     literally shared. Only layout the shared rules do not express lives
-     here (the card is a flex column, the button aligns itself). */
+/* Owner redesign 2026-12-06: no Reply input, no Acknowledged/Respond — the
+   single control is the Question-style round Dismiss (its size/glyph ride the
+   aeor-progress-button attributes). The only extra state is the read mark:
+   the same slot becomes a GREEN CHECK once frame.read_at is set (rule 6). */
+.kikx-update__dismiss {
+  justify-self: start;
 }
-.kikx-update__button {
-  align-self: flex-start;
+.kikx-update__dismiss--read,
+.kikx-update__dismiss--read:hover {
+  color: #2ea043;
+  border-color: #2ea043;
 }
