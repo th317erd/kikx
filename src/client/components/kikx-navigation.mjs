@@ -14,6 +14,7 @@ import {
   setNavigationStack,
   setSessionSearch,
   upsertSession,
+  isInboxOpen,
 } from '../state/kikx-state.mjs';
 import { isViewEntry, stackFromSearchParams, stackToURL } from '../state/navigation-stack.mjs';
 import {
@@ -109,6 +110,16 @@ export function toggleShowDeleted(app) {
 // cleared query, then setFrameFilters (its signature must see the new query
 // or the refetch is skipped as a no-op).
 export function applyInboxPresetToApp(app, deps = {}) {
+  // P0 (owner 2026-12-06): snapshot the selected session's OWN blob BEFORE
+  // the preset mutates the live bag — otherwise the return-leg capture stores
+  // the preset AS that session's state and the Inbox filters come back when
+  // you return. Skipped when the live bag already belongs to the inbox
+  // surface (re-entry must not save the preset as a session).
+  if (typeof app._state.selectedSessionID === 'string'
+    && app._state.selectedSessionID !== ''
+    && app._state.filterSurface !== 'inbox')
+    captureSessionViewScope(app._state, app._state.selectedSessionID);
+
   const before = {
     // RAW, not normalized: Undo must be byte-identical to what the user had
     // (normalization adds default keys the pre-state never carried).
@@ -153,7 +164,14 @@ export function setFrameFilters(app, filters, options = {}) {
   // A view filter belongs to the session it was set on, so record it there
   // immediately. Clicks are deliberate and rare, so this does not need the
   // coalescing the query path uses.
-  persistAppViewScope(app);
+  // P0 (owner 2026-12-06): never persist the live bag as a SESSION's scope
+  // while it is the INBOX SURFACE's bag — the preset's own entry-capture
+  // already recorded the session's real settings; persisting here would
+  // overwrite them with the preset (the clobber that made the Inbox filters
+  // come back on return). In-session popup edits (surface unset) persist as
+  // always.
+  if (app._state.filterSurface !== 'inbox')
+    persistAppViewScope(app);
   paintSearchClear(app);
   // A filter change can originate outside the popup (the header clear button).
   // Repaint its checkboxes without rebuilding the shell or moving focus.
@@ -323,9 +341,17 @@ export function syncViewScopeForSelection(app, previousSessionID, deps = {}) {
     clearTimeout(app._viewScopePersistTimer);
     app._viewScopePersistTimer = 0;
   }
-  captureSessionViewScope(app._state, previous);
+  // P0 (owner 2026-12-06): while the live bag belongs to the INBOX surface,
+  // capturing it as the outgoing session's state is exactly the clobber that
+  // made the Inbox filters come back on return — skip it (the session's blob
+  // was already snapshotted before the preset applied).
+  if (app._state.filterSurface !== 'inbox')
+    captureSessionViewScope(app._state, previous);
 
   applySessionViewScope(app._state, app._state.selectedSessionID);
+  // The inbox surface marker belongs to the Inbox VIEW, never to a session.
+  if (app._state.filterSurface === 'inbox' && !isInboxOpen(app._state))
+    app._state.filterSurface = null;
 
   // The Deleted gate is per-session now, so the grid's soft-deleted bucket has
   // to follow it. `showDeletedSessions` used to be driven only by setFrameFilters,

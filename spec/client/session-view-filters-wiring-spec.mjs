@@ -47,7 +47,42 @@ function installStorage() {
 
 installStorage();
 
-const { syncViewScopeForSelection } = await import('../../src/client/components/kikx-navigation.mjs');
+const { applyInboxPresetToApp, syncViewScopeForSelection } =
+  await import('../../src/client/components/kikx-navigation.mjs');
+
+// P0 owner report (2026-12-06): sidebar Inbox → back to the session left the
+// INBOX filters selected — the return-leg capture saw the preset as the
+// session's "live" state and clobbered its blob. Owner ruling: EVERY session
+// keeps its OWN small filter-flag blob, captured BEFORE any preset mutation
+// and restored on navigation — never a previous-session heuristic.
+test('P0: the Inbox jump never clobbers the session blob; return restores it', () => {
+  const app = makeApp('ses_x');
+  app._render = () => {};
+  app._loadFrames = async () => {};
+  app._syncSessionShell = () => true;
+  app._requestRender = () => {};
+  app._putJSON = async () => ({ data: {} });
+
+  const seed = onlyFilter(defaultFrameFilters(), 'session');
+  app._state.frameFilters = { ...seed };
+
+  // Jump: the preset applies over the live bag (and marks the inbox surface).
+  applyInboxPresetToApp(app, { showToast: () => {} });
+  assert.equal(app._state.filterSurface, 'inbox', 'the preset marks its surface (precondition)');
+
+  // Return leg: capture(live) then apply — capture must SKIP while the live
+  // bag belongs to the inbox surface, or the session's blob is clobbered.
+  app._state.selectedSessionID = 'ses_x';
+  syncViewScopeForSelection(app, 'ses_x');
+
+  assert.deepEqual(
+    (({ scope, ...flags }) => flags)(app._state.frameFilters),
+    (({ scope, ...flags }) => flags)(seed),
+    'the session restores ITS OWN filter-flag blob — not the Inbox preset (scope rides navigation and defaults on restore)',
+  );
+  assert.equal(app._state.filterSurface ?? null, null,
+    'the inbox surface marker does not leak back into the session');
+});
 
 // Spec 22 wired live (§9 rule (a)): q is ONE global key — a jump clears it
 // with the toast contract, and Restore re-applies the exact term.
