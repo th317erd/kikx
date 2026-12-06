@@ -2,6 +2,9 @@
 
 import './kikx-user-message-frame.mjs';
 import './kikx-coordination-frame.mjs';
+// The Update card (filter-system §1): registers <kikx-update-frame> for
+// AgentProgress + end-turn frames — side-effect import, like its siblings.
+import './kikx-update-frame.mjs';
 import { isCoordinationWakeFrame } from '../../shared/coordination-visibility.mjs';
 import { buildFrameQuickActions, quickActionSpecForFrame, syncExpandCollapseButton } from './kikx-frame-quick-actions.mjs';
 import { elements, $, cleanupBindings } from '../lib/aeor-ui.mjs';

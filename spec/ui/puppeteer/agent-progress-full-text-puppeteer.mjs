@@ -79,6 +79,9 @@ async function readProgressCard(page, frameID) {
     let style = getComputedStyle(item);
     return {
       text: content?.textContent || '',
+      // Filter-system §1: the Update card's full body lives in its own node —
+      // '' while collapsed, the complete text once Expand has run.
+      updateBody: item.querySelector('.kikx-update__body')?.textContent ?? null,
       compact: item.classList.contains('kikx-frame--compact'),
       backgroundRaw: style.backgroundColor,
       borderRaw: style.borderColor,
@@ -91,7 +94,7 @@ async function readProgressCard(page, frameID) {
   }, frameID);
 }
 
-async function renderProgressCard(t, frameContent) {
+async function renderProgressCard(t, frameContent, { expand = false } = {}) {
   let chromePath = findChromeExecutable();
   if (!chromePath) {
     t.skip('Puppeteer local smoke requires Chrome');
@@ -131,6 +134,10 @@ async function renderProgressCard(t, frameContent) {
     });
     await page.goto(`${fixture.baseURL}/?view=thread`, { waitUntil: 'domcontentloaded', timeout: 15000 });
     await page.waitForSelector('kikx-frame-item[data-frame-id="progress_1"]', { timeout: 15000 });
+    if (expand) {
+      await page.click('kikx-frame-item[data-frame-id="progress_1"] .kikx-update__toggle');
+      await new Promise((resolve) => setTimeout(resolve, 150));
+    }
     return await readProgressCard(page, 'progress_1');
   } finally {
     await browser.close().catch(() => {});
@@ -139,12 +146,23 @@ async function renderProgressCard(t, frameContent) {
 }
 
 test('Puppeteer shows a complete AgentProgress message card', async (t) => {
-  let result = await renderProgressCard(t, { text: PROGRESS_TEXT, status: 'progress' });
-  if (!result) return;
+  // Filter-system §1 (Update messages): the card is COLLAPSED by default
+  // (summary + Expand affordance) and Expand reveals the complete body —
+  // the full text is still guaranteed present, one affordance away.
+  let collapsed = await renderProgressCard(t, { text: PROGRESS_TEXT, status: 'progress' });
+  if (!collapsed) return;
 
-  assert.equal(result.text, PROGRESS_TEXT, 'the complete update text is present');
-  assert.equal(result.compact, false, 'progress is a normal message card');
-  assert.ok(result.height > 24, 'the update occupies multiple lines');
+  assert.ok(collapsed.text.includes(PROGRESS_TEXT.slice(0, 60)),
+    'the collapsed summary line shows');
+  assert.ok(collapsed.text.includes('Expand'), 'collapsed by default with an Expand affordance');
+  assert.equal(collapsed.updateBody, '', 'no full body while collapsed');
+
+  let expanded = await renderProgressCard(t, { text: PROGRESS_TEXT, status: 'progress' }, { expand: true });
+  if (!expanded) return;
+
+  assert.equal(expanded.updateBody, PROGRESS_TEXT, 'the complete update text is present after Expand');
+  assert.equal(expanded.compact, false, 'progress is a normal message card');
+  assert.ok(expanded.height > 24, 'the update occupies multiple lines');
 });
 
 test('a progress update with no mood score is banded meh and paints neutral', async (t) => {

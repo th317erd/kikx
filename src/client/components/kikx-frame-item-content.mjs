@@ -152,7 +152,7 @@ export function buildFrameContent(item, frame) {
       return buildSubSessionCard(item, frame);
 
     if (descriptor.kind === 'custom')
-      return buildCustomFrameContent(item, frame);
+      return buildCustomFrameContent(item, frame, descriptor);
 
     if (descriptor.kind === 'stream')
       return div.class('kikx-frame__content kikx-frame__stream')(streamText(frame)).build(document);
@@ -178,8 +178,14 @@ function buildSubSessionCard(item, frame) {
     return div.class('kikx-frame__content kikx-frame__content--sub-session')(element).build(document);
   }
 
-function buildCustomFrameContent(item, frame) {
-    let descriptor = resolveFrameComponentDescriptor(frame, item._appState);
+function buildCustomFrameContent(item, frame, resolved = null) {
+    // Use the descriptor the dispatcher already chose (registry first, then
+    // the built-in branch — e.g. the Update card). Re-resolving through the
+    // plugin registry ALONE returned null for built-in custom tags and
+    // rendered an empty content node.
+    let descriptor = resolved
+      || resolveFrameComponentDescriptor(frame, item._appState)
+      || frameContentDescriptor(frame, item._appState);
     if (!descriptor?.tagName)
       return null;
 
