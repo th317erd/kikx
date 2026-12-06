@@ -197,6 +197,7 @@ architecture. Their own authority banners govern how they may be used.
 - [Sync and visibility leak, 2026-10-28](./reports/sync-and-visibility-leak-2026-10-28.md)
 - [Per-session view filters, 2026-11-05](./reports/2026-11-05-per-session-view-filters.md)
 - [Importance grading and small-window stripping, 2026-12-05](./reports/2026-12-05-importance-grading-and-small-window-stripping.md)
+- [Thinking-popup hover fix + what actually serves it, 2026-12-06](./reports/2026-12-06-thinking-popup-hover-and-what-actually-serves-it.md)
 
 ## Historical archive
 

@@ -1,3 +1,11 @@
+---
+title: The thinking popup closed under the pointer — root cause, fix, and what actually serves it
+status: current
+doc_type: report
+audience: [maintainers, developers]
+applies_to: development-v3
+---
+
 # The thinking popup closed under the pointer, and what actually serves the fix
 
 2026-12-06. Owner report, root cause, the mutation, the negative controls, and the
