@@ -133,20 +133,22 @@ export class KikxFrameItem extends HTMLElement {
   // line), except while selecting text or interacting with a control.
   _onCompactClick(event) {
     let details = this._compactView?.element;
-    if (!details)
+    if (!details) {
+      this._toggleHeaderDisclosure(event);
       return;
+    }
 
     // Only the frame header bar may expand/collapse the row. Clicks anywhere
     // else (content, controls, scrollbars) are selection/interaction, not a
-    // toggle request.
+    // toggle request. Owner ruling 2026-12-06: the compact summary LINE is
+    // message content, not a header — clicking it used to expand the row and
+    // that was the "message click expands for some frames" bug.
     let headerTarget = false;
     if (typeof event.target?.closest === 'function') {
-      headerTarget = !!event.target.closest('.kikx-frame__meta, .kikx-frame__compact-summary');
+      headerTarget = !!event.target.closest('.kikx-frame__meta');
     } else {
       headerTarget = event.target === this._metaElement
-        || !!this._metaElement?.contains?.(event.target)
-        || event.target === this._compactView?.summary
-        || !!this._compactView?.summary?.contains?.(event.target);
+        || !!this._metaElement?.contains?.(event.target);
     }
     if (!headerTarget)
       return;
@@ -167,6 +169,38 @@ export class KikxFrameItem extends HTMLElement {
     }
 
     details.open = !details.open;
+  }
+
+  // Owner ruling 2026-12-06: expansion happens ONLY on a header click or the
+  // Expand quick-action — never on a message-body click (the compact-summary
+  // branch above was exactly that bug). Frames without a compact disclosure
+  // (the Update card and friends) get the header as their toggle: same
+  // semantics as the Expand quick-action — every disclosure in the row, in
+  // lockstep. Controls, selections, and body clicks never toggle.
+  _toggleHeaderDisclosure(event) {
+    let headerTarget = false;
+    if (typeof event.target?.closest === 'function')
+      headerTarget = !!event.target.closest('.kikx-frame__meta');
+    else
+      headerTarget = event.target === this._metaElement
+        || !!this._metaElement?.contains?.(event.target);
+    if (!headerTarget)
+      return;
+
+    if (event.target?.closest?.('a, button, input, textarea, select, summary, pre, code'))
+      return;
+
+    let selection = globalThis.getSelection?.();
+    if (selection && selection.isCollapsed === false)
+      return;
+
+    let all = [ ...this.querySelectorAll('details') ];
+    if (all.length === 0)
+      return;
+
+    let open = all.some((node) => node.open === true);
+    for (let node of all)
+      node.open = !open;
   }
 
   _onCompactKeydown(event) {

@@ -80,8 +80,9 @@ async function readProgressCard(page, frameID) {
     return {
       text: content?.textContent || '',
       // Filter-system §1: the Update card's full body lives in its own node —
-      // '' while collapsed, the complete text once Expand has run.
+      // text always present; visibility rides the details disclosure.
       updateBody: item.querySelector('.kikx-update__body')?.textContent ?? null,
+      detailsOpen: item.querySelector('.kikx-update__details')?.open === true,
       compact: item.classList.contains('kikx-frame--compact'),
       backgroundRaw: style.backgroundColor,
       borderRaw: style.borderColor,
@@ -135,7 +136,9 @@ async function renderProgressCard(t, frameContent, { expand = false } = {}) {
     await page.goto(`${fixture.baseURL}/?view=thread`, { waitUntil: 'domcontentloaded', timeout: 15000 });
     await page.waitForSelector('kikx-frame-item[data-frame-id="progress_1"]', { timeout: 15000 });
     if (expand) {
-      await page.click('kikx-frame-item[data-frame-id="progress_1"] .kikx-update__toggle');
+      // Drive the REAL machinery: the frame header click (owner: expansion
+      // only via header or the Expand quick-action — never the message body).
+      await page.click('kikx-frame-item[data-frame-id="progress_1"] .kikx-frame__meta');
       await new Promise((resolve) => setTimeout(resolve, 150));
     }
     return await readProgressCard(page, 'progress_1');
@@ -146,21 +149,24 @@ async function renderProgressCard(t, frameContent, { expand = false } = {}) {
 }
 
 test('Puppeteer shows a complete AgentProgress message card', async (t) => {
-  // Filter-system §1 (Update messages): the card is COLLAPSED by default
-  // (summary + Expand affordance) and Expand reveals the complete body —
-  // the full text is still guaranteed present, one affordance away.
+  // Filter-system §1 + owner rulings 2026-12-06: the card shows the WHOLE
+  // text collapsed (no fabricated truncation — a summary line only appears
+  // when the agent supplies one), has NO inline Expand button, and its body
+  // rides a closed <details> that the header click / Expand quick-action open.
   let collapsed = await renderProgressCard(t, { text: PROGRESS_TEXT, status: 'progress' });
   if (!collapsed) return;
 
   assert.ok(collapsed.text.includes(PROGRESS_TEXT.slice(0, 60)),
-    'the collapsed summary line shows');
-  assert.ok(collapsed.text.includes('Expand'), 'collapsed by default with an Expand affordance');
-  assert.equal(collapsed.updateBody, '', 'no full body while collapsed');
+    'the collapsed line shows the whole text when the agent gave no summary');
+  assert.ok(!collapsed.text.includes('…'), 'no fabricated ellipsis ever');
+  assert.equal(collapsed.detailsOpen, false,
+    'the body details is closed — no inline Expand button exists');
 
   let expanded = await renderProgressCard(t, { text: PROGRESS_TEXT, status: 'progress' }, { expand: true });
   if (!expanded) return;
 
-  assert.equal(expanded.updateBody, PROGRESS_TEXT, 'the complete update text is present after Expand');
+  assert.equal(expanded.detailsOpen, true, 'header/quick-action machinery opens the disclosure');
+  assert.equal(expanded.updateBody, PROGRESS_TEXT, 'the complete update text is present when open');
   assert.equal(expanded.compact, false, 'progress is a normal message card');
   assert.ok(expanded.height > 24, 'the update occupies multiple lines');
 });

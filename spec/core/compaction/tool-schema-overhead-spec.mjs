@@ -23,8 +23,8 @@ const base = {
 
 test('a caller-supplied schema cost is added to the estimate', () => {
   let without = estimateRequestOverheadTokens(base);
-  let withSchemas = estimateRequestOverheadTokens({ ...base, toolSchemaTokens: 2973 });
-  assert.equal(withSchemas - without, 2973);
+  let withSchemas = estimateRequestOverheadTokens({ ...base, toolSchemaTokens: 3039 });
+  assert.equal(withSchemas - without, 3039);
   assert.ok(without > 0);
 });
 
@@ -46,7 +46,7 @@ test('the counted schemas are the ones a small window actually sends', () => {
     selectLoopToolDefinitionsWithinBudget(createLoopToolDefinitions(largeContext), largeContext));
   let smallTokens = toolDefinitionsTokens(
     selectLoopToolDefinitionsWithinBudget(createLoopToolDefinitions(smallContext), smallContext));
-  assert.equal(largeTokens, 2973);
+  assert.equal(largeTokens, 3039);
   assert.ok(smallTokens < largeTokens);
 
   let without = estimateRequestOverheadTokens(base);

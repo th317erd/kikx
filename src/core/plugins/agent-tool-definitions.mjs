@@ -114,6 +114,10 @@ export const AGENT_TOOL_DEFINITIONS = [
           type: 'string',
           description: 'Required single word describing the same feeling. This becomes the visible title of the progress update, for example Elated, Happy, Meh, Cranky, or Stressed.',
         },
+        summary: {
+          type: 'string',
+          description: 'Optional ONE-LINE compressed summary of this update, written by you — it becomes the collapsed line of the Update card (the full text stays behind the expand). A mid-sentence cut-off is not a summary; compress honestly.',
+        },
       },
       required: [ 'text', 'mood', 'moodWord' ],
       additionalProperties: false,

@@ -2,17 +2,26 @@
 
 // The Update message card (filter-system §1): what a big update — the
 // coordinator's progress and end-turn calls — looks like in the thread and
-// the Inbox feed. Collapsed summary, expandable full body, a Question-style
-// optional reply input, and ONE button: caption `Acknowled` (the owner's
-// spelling), flipping to `Respond` the moment text is typed.
+// the Inbox feed.
+//
+// Owner rulings (2026-12-06), all signed into this shape:
+//   * the collapsed line is the agent's OWN compressed `summary`, verbatim —
+//     a mid-sentence cut-off with an ellipsis is a defect, not a summary.
+//     Frames without one show their whole text;
+//   * NO inline expand button — expansion happens only through the frame
+//     header click or the Expand quick-action, both of which drive native
+//     <details> disclosures generically (this body is one of them, closed by
+//     default and with no <summary>, so a message click cannot open it);
+//   * one button: `Acknowled` (the owner's spelling), flipping to `Respond`
+//     the moment non-empty text is typed;
+//   * styling belongs to the stylesheet (questions-answers.css), following
+//     the same tokens as the other buttons.
 //
 // Either intent reaches the app through `handlers.onAction(detail)` when one
 // was injected, and always through the bubbling `kikx-update-action` event —
 // the app layer maps BOTH intents to the acknowledge route (spec 21: both
 // actions qualify) and Respond additionally runs the quoted-message feature.
 // Rendering itself never acknowledges anything.
-
-const SUMMARY_LIMIT = 240;
 
 export class KikxUpdateFrame extends HTMLElement {
   constructor() {
@@ -21,8 +30,8 @@ export class KikxUpdateFrame extends HTMLElement {
     this._appState = null;
     this._handlers = null;
     this._structureReady = false;
-    this._expanded = false;
     this._summary = null;
+    this._details = null;
     this._body = null;
     this._input = null;
     this._button = null;
@@ -49,24 +58,17 @@ export class KikxUpdateFrame extends HTMLElement {
 
     this._summary = document.createElement('span');
     this._summary.className = 'kikx-update__summary';
+    header.append(this._summary);
 
-    let toggle = document.createElement('button');
-    toggle.type = 'button';
-    toggle.className = 'kikx-update__toggle';
-    toggle.setAttribute('aria-expanded', 'false');
-    toggle.textContent = 'Expand';
-    toggle.addEventListener('click', () => {
-      this._expanded = !this._expanded;
-      this.setAttribute('data-expanded', this._expanded ? 'true' : 'false');
-      toggle.setAttribute('aria-expanded', this._expanded ? 'true' : 'false');
-      toggle.textContent = this._expanded ? 'Collapse' : 'Expand';
-      this._render();
-    });
-
-    header.append(this._summary, toggle);
+    // No <summary> inside: a native details would flip on its own click, and
+    // the owner forbids message-body clicks expanding the row. Only the frame
+    // header and the Expand quick-action open this.
+    this._details = document.createElement('details');
+    this._details.className = 'kikx-update__details';
 
     this._body = document.createElement('p');
     this._body.className = 'kikx-update__body';
+    this._details.append(this._body);
 
     this._input = document.createElement('textarea');
     this._input.className = 'kikx-update__input';
@@ -96,28 +98,30 @@ export class KikxUpdateFrame extends HTMLElement {
       }));
     });
 
-    root.append(header, this._body, this._input, this._button);
+    root.append(header, this._details, this._input, this._button);
     this.appendChild(root);
-    this.setAttribute('data-expanded', 'false');
   }
 
   _render() {
     let content = this._frame?.content && typeof this._frame.content === 'object'
       ? this._frame.content
       : {};
+    let text = String(content.text ?? '');
+
+    // Verbatim agent summary (trimmed of padding only) — never fabricated,
+    // never cut mid-sentence. No summary ⇒ the whole text, whole.
+    let agentSummary = typeof content.summary === 'string' && content.summary.trim() !== ''
+      ? content.summary.trim()
+      : text;
+    setText(this._summary, agentSummary);
+
+    // The full body: an explicit `full` wins when present (end-turn carries
+    // summary + details-in-text), otherwise the text itself.
     let full = typeof content.full === 'string' && content.full.trim() !== ''
       ? content.full
-      : String(content.text ?? '');
+      : text;
+    setText(this._body, full);
 
-    let summary = String(content.text ?? full);
-    if (summary.length > SUMMARY_LIMIT)
-      summary = `${summary.slice(0, SUMMARY_LIMIT)}…`;
-    setText(this._summary, summary);
-
-    // Collapsed shows the summary only; expanding reveals the full body in
-    // its own node (hidden until then).
-    setText(this._body, this._expanded ? full : '');
-    this._body.hidden = !this._expanded;
     this._renderCaption();
   }
 

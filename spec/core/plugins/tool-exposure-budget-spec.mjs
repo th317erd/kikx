@@ -23,8 +23,11 @@ const COORDINATOR = createLoopToolDefinitions({ isCoordinator: true });
 test('the core inventory is priced from the real definitions', () => {
   assert.equal(BOT.length, 9);
   assert.equal(COORDINATOR.length, 10);
-  assert.equal(toolDefinitionsTokens(BOT), 2973);
-  assert.equal(toolDefinitionsTokens(COORDINATOR), 3216);
+  // Priced 2026-12-06 after the owner-ruled `summary` property joined the
+  // progress schema (agent-supplied Update collapsed line): +66 tokens on
+  // both inventories (2973 -> 3039, 3216 -> 3282).
+  assert.equal(toolDefinitionsTokens(BOT), 3039);
+  assert.equal(toolDefinitionsTokens(COORDINATOR), 3282);
   // Same estimator core uses for messages, so trigger and exposure agree.
   assert.equal(toolDefinitionsTokens(BOT), BOT.reduce(
     (total, definition) => total + estimateTokens(JSON.stringify(definition)), 0));
@@ -54,7 +57,7 @@ test('an unknown window strips nothing at all', () => {
   assert.equal(result.budgetTokens, null);
   assert.deepEqual(result.droppedNames, []);
   assert.equal(result.definitions.length, BOT.length);
-  assert.equal(result.schemaTokens, 2973);
+  assert.equal(result.schemaTokens, 3039);
 });
 
 test('a big window keeps every tool, so no bot loses capability', () => {
@@ -78,7 +81,7 @@ test('small-window selection drops whole groups, and low goes first', () => {
   let kept = result.definitions.map((definition) => definition.name).sort();
   assert.deepEqual(kept, [ 'continue-turn', 'end-turn', 'progress', 'stop' ]);
   assert.deepEqual(result.droppedNames.sort(), [ 'help', 'next-step', 'script-get', 'script-set', 'set-character' ]);
-  assert.ok(result.schemaTokens <= 2973);
+  assert.ok(result.schemaTokens <= 3039);
 });
 
 test('a group is added whole, never in part', () => {

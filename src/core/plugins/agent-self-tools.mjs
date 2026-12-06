@@ -230,6 +230,11 @@ export async function recordAgentProgress(input, context = {}) {
   let text = normalizeRequiredToolString(readToolString(input, [ 'text', 'message', 'progress' ]), 'text');
   let mood = normalizeMood(input?.mood);
   let moodWord = normalizeMoodWord(input?.moodWord);
+  // Owner ruling 2026-12-06: the Update card's collapsed line is the agent's
+  // OWN one-line summary — carried verbatim when provided.
+  let summary = typeof input?.summary === 'string' && input.summary.trim() !== ''
+    ? input.summary.trim()
+    : null;
   let frameEngine = resolveFrameEngine(context);
   let sessionID = normalizeOptionalPromptString(context.session?.id || context.frame?.sessionID);
   let agentID = normalizeOptionalPromptString(context.agent?.id);
@@ -266,6 +271,7 @@ export async function recordAgentProgress(input, context = {}) {
       text,
       mood,
       moodWord,
+      ...(summary ? { summary } : {}),
       status: 'progress',
       responseFrameID: context.responseFrameID || null,
     },

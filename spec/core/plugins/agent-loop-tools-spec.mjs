@@ -368,10 +368,19 @@ test('progress actually writes an AgentProgress frame through the frame engine',
   let { merged, context } = progressTestContext();
   let tools = createLoopTools(createLoopState(), context);
 
-  let result = await tools['progress']({ text: 'Halfway through the change.', mood: 1, moodWord: 'Focused' });
+  let result = await tools['progress']({
+    text: 'Halfway through the change.',
+    summary: 'Halfway: the change is in flight.',
+    mood: 1,
+    moodWord: 'Focused',
+  });
 
   assert.equal(result.action, 'progress');
   assert.equal(result.content.visible, true, 'a real progress report must be visible');
+  // Owner ruling 2026-12-06: the collapsed line of an Update is the agent's
+  // OWN compressed summary — the tool must carry it onto the frame.
+  assert.equal(merged[0].frames[0].content.summary, 'Halfway: the change is in flight.',
+    'the agent-provided summary rides the frame verbatim');
 
   // The point of the test: the frame reached the ENGINE, not just the return value.
   assert.equal(merged.length, 1, 'progress must persist through frameEngine.merge');
