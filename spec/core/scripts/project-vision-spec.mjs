@@ -34,6 +34,13 @@ const INBOX = 'work entirely out of their Inbox';
 // entire turn -- reasoning, step list, fluff -- to be dumped into the Inbox, so
 // the summary-only gate is pinned separately and in both surfaces.
 const SUMMARY_ONLY = 'the summary alone';
+// The front-page principle: milestones reach the Inbox as the summary alone, so
+// the Inbox is the reading surface and the session keeps the archive. Both
+// surfaces carried this sentence and NOTHING pinned it: inverting the doc to
+// "the archive, not the front page" left the suite 19/19 green (measured
+// 2026-12-06T02:46Z). Presence in both surfaces is the minimum this can pin.
+const FRONT_PAGE_DOC = 'is the front page, not the archive';
+const FRONT_PAGE_CODE = 'the front page is not the archive';
 
 test('the derived project Vision names the source document', () => {
   assert.equal(PROJECT_VISION_SOURCE, 'docs/vision.md');
@@ -69,6 +76,21 @@ test('the Inbox property delivers the summary, not the whole turn', () => {
   // Both gates must survive together: a summary relay that any sub-agent can post
   // to is still a feed, and a coordinator-only relay of whole turns is still spam.
   assert.match(doc, /only a coordinator relays into the Inbox/);
+});
+
+test('the Inbox stays the front page, not the archive', () => {
+  // Measured gap: this sentence is stated in docs/vision.md and in the
+  // executable copy, and no test read either one. Inverting the doc to
+  // "The Inbox is the archive, not the front page." left 19/19 green.
+  let doc = readFileSync(VISION_DOC, 'utf8').replace(/\s+/g, ' ');
+  assert.ok(
+    doc.includes(FRONT_PAGE_DOC),
+    'docs/vision.md must call the Inbox the front page rather than the archive',
+  );
+  assert.ok(
+    PROJECT_VISION.replace(/\s+/g, ' ').includes(FRONT_PAGE_CODE),
+    'the executable copy must carry the front-page principle, or a brief teaches an archive',
+  );
 });
 
 test('the Inbox property stays honest about what is shipped', () => {
