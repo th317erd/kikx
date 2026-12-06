@@ -229,9 +229,14 @@ test('the brain STOP is a painted hexagon that is hittable and targets its own a
     assert.equal(geometry.hitAtCentre, true, 'the centre of the control is actually hit-testable');
     assert.equal(geometry.hitAtCorner, false, 'the bounding-box corner is outside the hexagon, so the shape is real');
 
-    // 2. HITTABILITY through the inert overlay.
-    assert.equal(geometry.tipPointerEvents, 'none', 'the window itself stays transparent so it cannot swallow thread clicks');
-    assert.equal(geometry.pointerEvents, 'auto', 'the STOP alone re-enables pointer events');
+    // 2. HITTABILITY through the panel. State-scoped since owner commit
+    // bac11f4d ("keep the popup open while the pointer is on it"): an OPEN
+    // window must ACCEPT the pointer (otherwise nothing can hold it open and it
+    // shuts under the cursor); only a HIDDEN window is transparent to the
+    // thread. This geometry is captured with the panel OPEN.
+    assert.equal(geometry.tipPointerEvents, 'auto',
+      'an OPEN window accepts the pointer so it can be held open (bac11f4d)');
+    assert.equal(geometry.pointerEvents, 'auto', 'the STOP carries pointer events of its own');
 
     // 3. PLACEMENT: the STOP lives in its own container on the LEFT of the
     //    thinking text, not stacked beneath it.

@@ -112,7 +112,7 @@ test('Puppeteer can move from a frame into the quote gutter and click Quote', as
     await page.mouse.click(geometry.button.x, geometry.button.y);
     await page.waitForFunction(() => (
       document.querySelector('textarea[name="message"]')?.value || ''
-    ).includes('User is asking about and referring to frame id[quote_1]:'), { timeout: 15000 });
+    ).includes('User is asking about and referring to frame id[quote_1] in session id[session_quote]:'), { timeout: 15000 });
 
     let value = await page.evaluate(() => document.querySelector('textarea[name="message"]')?.value || '');
     assert.match(value, /quote me/);
@@ -121,7 +121,7 @@ test('Puppeteer can move from a frame into the quote gutter and click Quote', as
     await page.evaluate(() => document.querySelector('kikx-frame-item[data-frame-id="quote_2"] .kikx-frame__quick-action--quote')?.click());
     await page.waitForFunction(() => (
       document.querySelector('textarea[name="message"]')?.value || ''
-    ).includes('frame id[quote_2]:'), { timeout: 15000 });
+    ).includes('frame id[quote_2] in session id[session_quote]:'), { timeout: 15000 });
     value = await page.evaluate(() => document.querySelector('textarea[name="message"]')?.value || '');
     assert.match(value, /quote two/);
   } finally {

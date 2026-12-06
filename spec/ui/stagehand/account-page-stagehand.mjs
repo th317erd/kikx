@@ -168,7 +168,7 @@ test('Stagehand updates account profile and uses the display name on user messag
         await page.locator('.kikx-composer textarea').fill('This should render with my account name.');
         filled = true;
       } catch (error) {
-        if (!String(error?.message || error).includes('notconnected'))
+        if (!/notconnected|detached from document/.test(String(error?.message || error)))
           throw error;
         await new Promise((resolve) => setTimeout(resolve, 200));
       }
@@ -194,7 +194,7 @@ test('Stagehand updates account profile and uses the display name on user messag
         await page.keyPress('Enter');
         sent = true;
       } catch (error) {
-        if (!String(error?.message || error).includes('notconnected'))
+        if (!/notconnected|detached from document/.test(String(error?.message || error)))
           throw error;
         await new Promise((resolve) => setTimeout(resolve, 200));
       }
