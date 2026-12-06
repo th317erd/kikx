@@ -411,3 +411,84 @@ test('condition 8 names which memory answers, so it cannot pass on raw frames', 
     'condition 8 must state plainly which half exists',
   );
 });
+
+// ---------------------------------------------------------------------------
+// The guard made TOTAL, not sampled.
+//
+// Every other pin in this file names a sentence it expects and asserts it is
+// present. That catches a sentence being DELETED or INVERTED. It cannot catch a
+// property being ADDED to docs/vision.md alone, because an unpinned property has
+// no sentence for any pin to look for -- the suite stays green while the brief
+// teaches the seven properties it knew about.
+//
+// Measured before choosing the shape: all seven property TITLES are absent from
+// the executable copy, because PROJECT_VISION is a compression of the document
+// rather than a restatement of its headings. So "the code must repeat each
+// title" is false by construction and would be red for a non-defect. What IS
+// structural is the SET of properties: the document declares its own size (the
+// section heading says "Seven"), and each property is a numbered paragraph.
+//
+// So the invariant pinned here is the set, not the prose:
+//   - the document's numbered properties are exactly DECLARED_PROPERTIES,
+//     same numbers, same order, no gaps, no additions;
+//   - the section heading's own count agrees with the number of declarations.
+//
+// Adding an eighth property to the document alone therefore fails until someone
+// writes it down here -- and writing it down is the prompt to ask whether the
+// brief should carry it. That is the smallest honest unit of "total".
+// ---------------------------------------------------------------------------
+
+const DECLARED_PROPERTIES = [
+  'Progression — work that continues.',
+  'Question asking — direction that is negotiated, not assumed.',
+  'Projecting — planning into the unbuilt.',
+  'Legibility under all three.',
+  'A place for the human to stand — the Inbox.',
+  'A quiet surface, and the stop where the mind is.',
+  'A working memory that stays small enough to think in.',
+];
+
+function numberedProperties(doc) {
+  // A property is a paragraph opening `**N. Title.**` at the start of a line.
+  // Reading by shape rather than by a hand-typed list is what lets this notice
+  // an addition: nothing here enumerates what it expects to find.
+  return [...doc.matchAll(/^\*\*([0-9]+)\. (.+?)\*\*/gm)].map(m => ({ n: Number(m[1]), title: m[2].trim() }));
+}
+
+test('every property the Vision carries is declared, in order, with no gaps', () => {
+  let doc = readFileSync(QUIET_DOC, 'utf8');
+  let found = numberedProperties(doc);
+  assert.ok(found.length > 0, 'the document must declare its properties in a shape this guard can read');
+
+  let declared = DECLARED_PROPERTIES.map((title, index) => ({ n: index + 1, title }));
+  assert.deepEqual(
+    found.map(p => p.n),
+    declared.map(p => p.n),
+    'docs/vision.md must number its properties 1..N with no gaps; a gap or a skip means one was removed without this list being updated',
+  );
+  assert.deepEqual(
+    found.map(p => p.title),
+    declared.map(p => p.title),
+    'docs/vision.md carries a property DECLARED_PROPERTIES does not name (or names differently). A property added to the document alone reaches no brief, so the suite must refuse it until the brief and its pins are considered',
+  );
+});
+
+test('the section heading count agrees with the properties actually declared', () => {
+  // The heading says "Seven properties the aim implies". A count in prose drifts
+  // the moment a property is added, and a reader trusts it.
+  let doc = readFileSync(QUIET_DOC, 'utf8');
+  let heading = doc.match(/^## .*?\bproperties the aim implies\s*$/m);
+  assert.ok(heading, 'docs/vision.md must keep a properties section heading this guard can read');
+  let words = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7,
+                eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 };
+  let spelled = heading[0].match(/\b([A-Za-z]+)\b(?= properties)/);
+  let count = numberedProperties(doc).length;
+  if (spelled && words[spelled[1].toLowerCase()] !== undefined) {
+    assert.equal(
+      words[spelled[1].toLowerCase()],
+      count,
+      `the heading says "${spelled[1]}" but the document declares ${count} properties`,
+    );
+  }
+  assert.equal(count, DECLARED_PROPERTIES.length, 'the declared list and the document must agree in size');
+});
