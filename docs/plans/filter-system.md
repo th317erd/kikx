@@ -676,3 +676,38 @@ Carried from the feature discussion; blocking only at S8:
   memory back to 32% used; balloon needs a root-cause look.
 - **2026-12-05 (PIVOT — Inbox = filter on the current session; "Include sub-sessions")** — owner: ① Inbox becomes a **filter on the open session** (not the all-sessions feed); ② the descendant inclusion is a **togglable row named "Include sub-sessions"**, **default OFF (current session only)**; ③ the `scope=all` feed is **retained for now** (route default + future surface). Mechanics accepted: two-step = `listSessionTree()` (session records only) + in-memory `descendantSessionIDs` walk, then ONE frame query with the resolved serve-set; sequence = measure first, promote to a `session_id` expression index only if numbers argue; tree read stays per-request (questions-store precedent). Wire rides `f_subsessions` (zero new parsers); route normalizes to exact-set + `scope=all` for the core. §3/§4/§6/§7/§10.1/§13 updated (seeds 24–25). **OPEN (parked):** what the sidebar Inbox badge/row CLICKS TO under the pivot (session-scoped filter entry vs the retained scope=all feed)? **ANSWERED:** the sidebar Inbox sets the exact Inbox preset (`type=end-turn,progress,question`, `subsessions=true`, all other filters reset, `q` cleared), undoable via the preset-undo toast; `scope` = whatever session is open.
 - **2026-12-05 (preset rulings + Zav)** — owner: the sidebar Inbox = the exact preset above with EVERY other filter reset (a declared full-reset Transition, undoable by toast — §7/§9 updated, seed 26); resting toggle default stays OFF outside the preset; and **owner approved asking Zav** about his restart-rearming test processes (message delivered to his session).
+
+## 18. Done — 2026-12-06 (wake-driven campaign complete)
+
+All eight slices and all 26 spec seeds landed, red-first, one green
+milestone per commit, pushed throughout; no deploys, `kikx2`/`:3001`
+untouched.
+
+- **S1–S5**: filter-kinds write contract; `/api/v1/frames` two-doorway feed
+  (keyset cursors, counts, ownership clamp, measured index: 39ms → 0.4ms);
+  surface descriptors driving the popup; vendor `preserveItems`
+  (`2fd5afc`) + local source extraction; Inbox preset executor + one Undo
+  toast (`9cb5bb3c`, `fd9e98a7`); live rail-tab toast e2e (`5a19c7b2`).
+- **S6**: ONE Question component — `renderQuestionCard` retired (+7 dead
+  helpers), guard spec forbids resurrection, 9 spec files migrated to the
+  production path (`623f403a`).
+- **S7**: badge seam — `count(state)`, Inbox-only, generic renderer, exact
+  aria (`274f4db2`).
+- **S8**: acknowledged_at write contract (questions `957bb83f`, frames
+  `77ae2edf`), feed `f_read` gate + acknowledge route (`705cf46b`),
+  Update card + dispatch (`a101ec46`), app wiring + spec 12 origin routing
+  (`d2bd6a79`), EndTurnToolFrame emission + taxonomy incl the solo-Inbox
+  reject-all fix (`668865ae`), spec 22 jump contract + live wiring
+  (`1dc321e3`, `c11615ef`).
+- **Estate**: unit 4041, playwright 29, proof 1 — PASS. Puppeteer 66/67
+  and stagehand 23/25 — every failure is a pre-classified OWNER-FOREIGN:
+  the composer send-control assertion (status-toolbar) and two Stagehand
+  SDK `locator.press` drifts (account, mention). Fix-b (search-clear
+  refill) closed across two repos: kikx `845a257a` + vendor
+  aeor-web-components `9661ad8` (write-only preserve latch — the
+  ghost-maker).
+- Parked/standing (see `.pi/HANDOFF.md`): counts latency, Zav's records,
+  stash@{0}, toast-copy wording, quote-while-elsewhere-selected, page/
+  offset position memory (§16 future).
+
+Campaign mission: FULFILLED. Wake timer stopped with this landing.
