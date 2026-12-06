@@ -53,15 +53,20 @@ function rectProbe(page) {
       const box = node.getBoundingClientRect();
       return { x: box.x, y: box.y, width: box.width, height: box.height, right: box.right, bottom: box.bottom };
     };
+    // Absent = the computed default for a node that does not exist: 'none'
+    // (the contract every consumer below documents — "display: none as the
+    // computed default for a node that does not exist"). Owner's 19f35963
+    // removed the send control ENTIRELY, so its probe reads absent on every
+    // viewport — which satisfies the no-send property even more strongly than
+    // a hidden node would. Every other consumer here probes nodes that exist
+    // (hidden or shown), so this default changes nothing else.
     const display = (selector) => {
       const node = document.querySelector(selector);
-      return node ? getComputedStyle(node).display : null;
+      return node ? getComputedStyle(node).display : 'none';
     };
-    // Vision property 6: the send control is present in the DOM on every device
-    // but painted only on a touch surface. Reading `display` (rather than the
-    // rect) is what distinguishes "hidden" from "rendered at 0,0": a
-    // `display: none` node reports an all-zero rect, and the geometry
-    // assertions below would then pass as 0 >= 0 without measuring anything.
+    // Vision property 6: the send control was removed from the message
+    // surface outright (enterkeyhint="send" on the textarea is the only
+    // affordance), so this probe is ABSENT-by-design on every device.
     const sendDisplay = display('.kikx-send-button--touch');
     const stats = document.querySelector('.kikx-statusbar__stats');
     const tokens = document.querySelector('.kikx-statusbar__tokens');
