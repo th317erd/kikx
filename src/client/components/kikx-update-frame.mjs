@@ -1,5 +1,7 @@
 'use strict';
 
+import { entireMessageTextForFrame } from './kikx-frame-quick-actions.mjs';
+
 // The Update message card (filter-system §1): what a big update — the
 // coordinator's progress and end-turn calls — looks like in the thread and
 // the Inbox feed.
@@ -86,6 +88,9 @@ export class KikxUpdateFrame extends HTMLElement {
         // Spec 12: actions act on the frame's ORIGIN session — at scope=all
         // there may be no selected session at all.
         sessionID: this._frame?.sessionID || '',
+        // Owner ruling 2026-12-06: Respond's quote carries the ENTIRE original
+        // message (the bot fetches it via frame + session ids).
+        quoteBody: entireMessageTextForFrame(this._frame),
         intent: text === '' ? 'acknowledge' : 'respond',
         text,
       };

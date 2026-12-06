@@ -103,6 +103,39 @@ export function copyTextForFrame(frame) {
   return quoteTextForFrame(frame);
 }
 
+// Owner ruling 2026-12-06: the QUOTE must provide the ENTIRE details of the
+// original message (the bot fetches and reviews it via frame id + session id)
+// — this supersedes the visible-text pin for QUOTE only; COPY keeps the
+// visible contract (copyTextForFrame above). Summary line + full body ride
+// together when both exist and differ; nothing is ever truncated.
+export function entireMessageTextForFrame(frame) {
+  let content = frame?.content;
+  if (!content || typeof content !== 'object')
+    return '';
+
+  let text = '';
+  for (let key of [ 'text', 'delta', 'output', 'message', 'thinkingText' ]) {
+    let value = content[key];
+    if (typeof value === 'string' && value.trim() !== '') {
+      text = value.trim();
+      break;
+    }
+  }
+  if (text === '') {
+    let input = content.input;
+    if (typeof input === 'string' && input.trim() !== '')
+      text = input.trim();
+  }
+
+  let summary = typeof content.summary === 'string' && content.summary.trim() !== ''
+    ? content.summary.trim()
+    : '';
+  if (summary !== '' && summary !== text)
+    return `${summary}\n\n${text}`;
+
+  return text;
+}
+
 // Clipboard with a legacy fallback (older/embedded webviews, denied
 // permission). Resolves true only when the text actually landed on the
 // clipboard — the caller paints feedback from this.
@@ -169,7 +202,11 @@ export function buildFrameQuickActions(frame, ownerDocument = document, spec = q
         composed: true,
         detail: {
           frameID: current.id,
-          text: quoteTextForFrame(current),
+          // Owner ruling 2026-12-06: the quote carries the ENTIRE original
+          // message plus the ORIGIN session id, so the bot can fetch and
+          // review the quoted message itself.
+          sessionID: typeof current.sessionID === 'string' ? current.sessionID : null,
+          text: entireMessageTextForFrame(current),
         },
       }));
     });

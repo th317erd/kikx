@@ -412,6 +412,7 @@ export async function flushComposerDraft(app, sessionID = app._state.selectedSes
 export async function replaceComposerText(app, text, { draftID = null, savedText = null, flush = true, sessionID = null } = {}) {
   // Spec 12 origin override: a quote can target the frame's ORIGIN session
   // when none is selected (scope=all); the draft rack keys off that session.
+  let explicit = sessionID != null;
   sessionID = sessionID || app._state.selectedSessionID;
   if (!sessionID)
     return false;
@@ -431,7 +432,7 @@ export async function replaceComposerText(app, text, { draftID = null, savedText
     draftID: controller.draftID,
     text: controller.text,
   });
-  setComposerText(app, controller.text, sessionID);
+  setComposerText(app, controller.text, sessionID, { explicit });
   if (controller.draftID && controller.savedText !== controller.text)
     queueComposerDraftSave(app, sessionID);
   return true;
@@ -509,11 +510,19 @@ export async function deleteComposerHistoryEntry(app, entry) {
   return true;
 }
 
-export function setComposerText(app, text, sessionID = app._state.selectedSessionID) {
+export function setComposerText(app, text, sessionID = app._state.selectedSessionID, options = {}) {
   // Never clobber a visible composer bound to another session — EXCEPT when
   // nothing is selected (spec 12: at scope=all the quote's ORIGIN session is
-  // the only identity there is, and refusing made the quote a silent no-op).
-  if (sessionID !== app._state.selectedSessionID && app._state.selectedSessionID != null)
+  // the only identity there is, and refusing made the quote a silent no-op),
+  // or when the write is EXPLICIT (owner ruling 2026-12-06): the quote carries
+  // the frame + parent session ids precisely so the bot can fetch the original
+  // from wherever the reader typed it — an explicit origin insert must land
+  // even while another session's composer is on screen, because its text IS
+  // that composer's text. Implicit writes (autosaves, draft switches) stay
+  // guarded.
+  if (options.explicit !== true
+    && sessionID !== app._state.selectedSessionID
+    && app._state.selectedSessionID != null)
     return;
   app._state.draft = typeof text === 'string' ? text : '';
   let composer = app.querySelector('textarea[name="message"]');

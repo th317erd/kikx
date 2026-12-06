@@ -15,6 +15,7 @@ globalThis.localStorage = createStorage();
 const {
   QUOTE_FRAME_EVENT,
   buildFrameQuickActions,
+  entireMessageTextForFrame,
   quoteTextForFrame,
 } = await import('../../src/client/components/kikx-frame-quick-actions.mjs');
 const { quoteFrameIntoComposer } = await import('../../src/client/components/kikx-composer.mjs');
@@ -34,12 +35,16 @@ function frame(overrides = {}) {
   return {
     id: 'frame_1',
     type: 'UserMessage',
+    sessionID: 'ses_q',
     content: { text: 'What the hell is this?!? You sent that picture to my mom?!?!' },
     ...overrides,
   };
 }
 
-test('the reply quick action emits a quote event with the visible frame text', () => {
+test('the reply quick action emits a quote event with the ENTIRE message + origin session', () => {
+  // Owner ruling 2026-12-06: the quote must provide the entire details of the
+  // original message INCLUDING the parent session ID, so the quoted message
+  // can be fetched and reviewed by the bot.
   let target = frame();
   let toolbar = buildFrameQuickActions(target, document);
   document.body.appendChild(toolbar);
@@ -50,16 +55,26 @@ test('the reply quick action emits a quote event with the visible frame text', (
 
   assert.deepEqual(events, [ {
     frameID: 'frame_1',
+    sessionID: 'ses_q',
     text: 'What the hell is this?!? You sent that picture to my mom?!?!',
   } ]);
   assert.ok(toolbar.querySelector('svg'));
 });
 
-test('turn reports quote their short visible summary, not the long details', () => {
+test('turn reports quote the ENTIRE details, not the short summary', () => {
+  // Supersedes the old "visible short summary" pin — owner 2026-12-06: the
+  // bot must be able to fetch and review the WHOLE report from the quote.
+  let body = entireMessageTextForFrame(frame({
+    type: 'AgentMessage',
+    content: { turnReport: true, summary: '- Short result.', text: 'Long evidence.' },
+  }));
+  assert.equal(body, '- Short result.\n\nLong evidence.',
+    'summary line AND the long details ride the quote');
+  // COPY keeps its own contract: the visible text only (owner 2026-11-05).
   assert.equal(quoteTextForFrame(frame({
     type: 'AgentMessage',
     content: { turnReport: true, summary: '- Short result.', text: 'Long evidence.' },
-  })), '- Short result.');
+  })), '- Short result.', 'the Copy affordance still copies the visible summary');
 });
 
 function installCaret(textarea, start) {
@@ -155,6 +170,29 @@ test('every quote insert lands: quote, comment, quote, same frame again', async 
   assert.equal((value.match(/frame id\[frame_1\]:/g) || []).length, 2, 'the same frame can be quoted again');
   assert.equal((value.match(/frame id\[frame_2\]:/g) || []).length, 1);
   assert.ok(value.indexOf('my comment') < value.indexOf(marker('frame_2')), 'typed text stays put between quotes');
+});
+
+test('the quote block carries the parent session id so the bot can fetch the frame', async () => {
+  // Owner ruling 2026-12-06: entire details + parent session ID in the
+  // marker — the receiving bot fetches and reviews the original.
+  let textarea = document.createElement('textarea');
+  textarea.name = 'message';
+  textarea.value = '';
+  installCaret(textarea, 0);
+  let app = createComposerApp(textarea);
+
+  await quoteFrameIntoComposer(app, {
+    frameID: 'frame_1',
+    sessionID: 'ses_parent',
+    text: 'The ENTIRE original body, unabridged.',
+  });
+
+  assert.equal(textarea.value, [
+    'User is asking about and referring to frame id[frame_1] in session id[ses_parent]:',
+    'The ENTIRE original body, unabridged.',
+    '',
+    '',
+  ].join('\n'), 'the block lands whole, terminated by the insertion gap');
 });
 
 test('parallel double-clicks serialize; both inserts land at the caret', async () => {

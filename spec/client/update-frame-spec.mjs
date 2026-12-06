@@ -102,13 +102,13 @@ test('either action dispatches its intent with the frame identity', async () => 
   const input = element.querySelector('.kikx-update__input');
 
   button.dispatchEvent(new globalThis.Event('click', { bubbles: true }));
-  assert.deepEqual(seen, [ { frameID: 'f_up', sessionID: 'ses_origin', intent: 'acknowledge', text: '' } ],
+  assert.deepEqual(seen, [ { frameID: 'f_up', sessionID: 'ses_origin', quoteBody: 'Short summary line', intent: 'acknowledge', text: '' } ],
     'empty press = Acknowledge (sessionID = the frame\'s ORIGIN session, spec 12)');
 
   input.value = 'please continue';
   input.dispatchEvent(new globalThis.Event('input', { bubbles: true }));
   button.dispatchEvent(new globalThis.Event('click', { bubbles: true }));
   assert.equal(seen.length, 2, 'exactly one action per press');
-  assert.deepEqual(seen[1], { frameID: 'f_up', sessionID: 'ses_origin', intent: 'respond', text: 'please continue' },
+  assert.deepEqual(seen[1], { frameID: 'f_up', sessionID: 'ses_origin', quoteBody: 'Short summary line', intent: 'respond', text: 'please continue' },
     'typed press = Respond carrying the text + origin session');
 });

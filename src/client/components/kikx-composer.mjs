@@ -201,7 +201,13 @@ export async function applyUpdateAction(app, detail = {}) {
   }
 
   if (detail.intent === 'respond')
-    await quoteFrameIntoComposer(app, { frameID, text: detail.text, sessionID });
+    await quoteFrameIntoComposer(app, {
+      frameID,
+      // ENTIRE original first (owner ruling), then the typed reply — the
+      // bot fetches the authoritative frame via the ids regardless.
+      text: [ detail.quoteBody || '', detail.text || '' ].filter((part) => part !== '').join('\n\n'),
+      sessionID,
+    });
 
   return true;
 }
@@ -213,7 +219,12 @@ async function insertQuoteBlock(app, frameID, frameText, sessionID) {
   if (!target)
     return false;
 
-  let marker = `User is asking about and referring to frame id[${frameID}]:`;
+  // Owner ruling 2026-12-06: when the ORIGIN session is known it rides the
+  // marker — the bot can fetch and review the quoted frame in its own
+  // session. Legacy callers without a session keep the old marker.
+  let marker = sessionID
+    ? `User is asking about and referring to frame id[${frameID}] in session id[${sessionID}]:`
+    : `User is asking about and referring to frame id[${frameID}]:`;
   let composer = app.querySelector?.('textarea[name="message"]');
   let current = typeof app._state.draft === 'string' ? app._state.draft : '';
   if (composer && typeof composer.value === 'string')
