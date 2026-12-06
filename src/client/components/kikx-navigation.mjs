@@ -24,7 +24,7 @@ import {
   normalizeFrameFilters,
   toggleFilter,
 } from '../lib/frame-filters.mjs';
-import { applyInboxPreset } from '../lib/filter-presets.mjs';
+import { applyInboxPreset, noteSearchCleared } from '../lib/filter-presets.mjs';
 import {
   applySessionViewScope,
   captureSessionViewScope,
@@ -308,9 +308,13 @@ export function clearFrameFilters(app) {
 // would go out carrying the PREVIOUS session's filter. That is not a subtle
 // risk; it is exactly the empty-thread bug this exists to fix.
 //
-export function syncViewScopeForSelection(app, previousSessionID) {
+export function syncViewScopeForSelection(app, previousSessionID, deps = {}) {
   if (!app?._state)
     return;
+
+  // The live search term the person can SEE right now — captured before the
+  // scope swap below overwrites state.sessionSearch (spec 22 / §9 rule (a)).
+  const liveQ = typeof app._state.sessionSearch === 'string' ? app._state.sessionSearch : '';
 
   // Save the session we are leaving under its own id, while its state is still
   // the live state. After the assignment below it is unrecoverable.
@@ -336,6 +340,24 @@ export function syncViewScopeForSelection(app, previousSessionID) {
   // signature retained from the session we left could suppress the first load
   // of the one we entered -- the same failure by another route.
   app._frameLoadSignature = null;
+
+  // Spec 22 wired live / §9 rule (a): q is ONE global key — no term survives
+  // a jump. The live term dies with the toast contract; a term restored from
+  // the destination's saved scope dies silently (it never showed here).
+  // Restore re-applies through the minimal writer, which repaints the field
+  // and refetches under the fresh signature.
+  if (liveQ !== '') {
+    setSessionSearch('', app._state);
+    noteSearchCleared({ q: liveQ }, { q: '' }, {
+      applyDelta: (patch) => {
+        setSessionSearch(patch.q || '', app._state);
+        setFrameFilters(app, { ...app._state.frameFilters }, { pinBottom: true });
+      },
+      showToast: deps.showToast,
+    });
+  } else if (app._state.sessionSearch) {
+    setSessionSearch('', app._state);
+  }
 
   syncSessionSearchField(app, app._state.sessionSearch || '');
   paintSearchClear(app);

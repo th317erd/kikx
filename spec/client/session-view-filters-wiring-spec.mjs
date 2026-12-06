@@ -49,6 +49,39 @@ installStorage();
 
 const { syncViewScopeForSelection } = await import('../../src/client/components/kikx-navigation.mjs');
 
+// Spec 22 wired live (§9 rule (a)): q is ONE global key — a jump clears it
+// with the toast contract, and Restore re-applies the exact term.
+test('22 wired: a jump clears the global q with the toast contract', () => {
+  const app = makeApp('ses_dest');
+  app._state.sessionSearch = 'deploy';
+  const toasts = [];
+
+  syncViewScopeForSelection(app, 'ses_origin', {
+    showToast: (message, options) => toasts.push({ message, options }),
+  });
+
+  assert.equal(app._state.sessionSearch || '', '', 'q cleared at the jump');
+  assert.equal(toasts.length, 1, 'exactly one toast when a live term died');
+  assert.equal(toasts[0].message, 'We just cleared your search filter term.', 'pinned owner copy');
+  assert.equal(toasts[0].options.actionLabel, 'Restore');
+
+  toasts[0].options.onAction();
+  assert.equal(app._state.sessionSearch, 'deploy', 'Restore re-applies the exact term');
+});
+
+test('22 wired: a jump with no live term raises no toast', () => {
+  const app = makeApp('ses_dest');
+  app._state.sessionSearch = '';
+  const toasts = [];
+
+  syncViewScopeForSelection(app, 'ses_origin', {
+    showToast: (message) => toasts.push(message),
+  });
+
+  assert.equal(toasts.length, 0, 'nothing died, nothing announced');
+  assert.equal(app._state.sessionSearch || '', '', 'and a saved destination term never rides a jump either');
+});
+
 // A fake app that records what the frame loader was told, at the moment it was
 // told it. No DOM: these paths take `app.querySelector?.()` and nothing more.
 function makeApp(selectedSessionID = '') {
@@ -130,7 +163,10 @@ test('returning to the parent restores its isolation from storage', () => {
   syncViewScopeForSelection(app, previous);
 
   assert.equal(app._state.frameFilters.session, true, 'parent isolation restored');
-  assert.equal(app._state.sessionSearch, 'needle', 'and so was its query');
+  // §9 (owner rule (a), signed 2026-12-05): q is ONE global text key and a
+  // jump clears it with the toast contract — a query no longer rides
+  // per-session storage. Isolation restores FILTERS only.
+  assert.equal(app._state.sessionSearch || '', '', 'and no query survives the jump');
 });
 
 test('the signature guard is cleared, so the destination is not suppressed by the source', () => {
