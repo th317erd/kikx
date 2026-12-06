@@ -13,10 +13,11 @@
 //      the fact that a call happened.
 //   2. The identity could be absent, leaving a STOP that cannot name its target.
 //      The control must not be offered at all in that state.
-//   3. The window is `pointer-events: none` (it floats over the thread), so a
-//      hexagon inside it is visible and dead unless the control re-enables
-//      pointer events. That is a CSS fact, so it is asserted against the real
-//      stylesheet rather than against the DOM.
+//   3. The window is transparent to the pointer while HIDDEN (it floats over the
+//      thread), so a hexagon inside it is visible and dead unless the control
+//      states its own pointer events. It is opaque while OPEN, or the container
+//      cannot be a hover target and the window shuts itself under the cursor.
+//      Both are CSS facts, asserted against the real stylesheet.
 //
 // The gap between the brain and the window is also pinned: crossing it fires
 // `mouseleave`, which used to hide the window before the pointer arrived. The
@@ -195,17 +196,37 @@ test('the STOP is not reachable on the brain when there is nothing to stop', () 
   assert.ok(result === null || typeof result?.then === 'function');
 });
 
-test('the window stays pointer-transparent except for the STOP', () => {
+test('the window claims the pointer only while it is open, and the STOP always does', () => {
   let tipRule = cssRule(CSS, '.kikx-thinking-tip') || '';
+  let hiddenRule = cssRule(CSS, '.kikx-thinking-tip[hidden]') || '';
   let stopRule = cssRule(CSS, '.kikx-thinking-tip__stop') || '';
 
-  // The window floats over the transcript. If it captured the pointer it would
-  // eat clicks on the messages underneath, so the scoping has to be exactly this
-  // way round: container off, control on.
-  assert.match(tipRule, /pointer-events:\s*none/,
-    'the window must not block the thread beneath it');
+  // Two requirements, and the first version of this test asserted only the
+  // first half of one of them.
+  //
+  // The window floats over the transcript, so a HIDDEN window must not capture
+  // the pointer or it eats clicks on the messages underneath. That was the old
+  // rule: an unconditionally inert container.
+  //
+  // But the panel keeps the window open from `mouseenter`/`mouseleave` on the
+  // container itself. An unconditionally inert container is never a hover
+  // target, so those listeners could never fire and the grace always won --
+  // owner report, 2026-12-06: "Hovering over the thinking popup container
+  // doesn't prevent it from closing... making it incredibly difficult to get to
+  // the STOP button." The old assertion therefore pinned the BUG: it required
+  // `pointer-events: none` on the container and said nothing about state, so a
+  // green here coexisted with a popup nobody could hold open.
+  //
+  // The contract is now by STATE, and both halves are asserted: shown means
+  // hoverable, hidden means transparent. `thinking-hover-body-playwright.mjs`
+  // measures the same two facts in a real browser; this one keeps them pinned
+  // without needing Chrome.
+  assert.match(tipRule, /pointer-events:\s*auto/,
+    'an open window must accept the pointer, or hovering it cannot keep it open');
+  assert.match(hiddenRule, /pointer-events:\s*none/,
+    'a hidden window must not block the thread beneath it');
   assert.match(stopRule, /pointer-events:\s*auto/,
-    'but the STOP must re-enable events, or the hexagon is visible and dead');
+    'the STOP states its own events rather than inheriting them, or the hexagon is visible and dead');
 });
 
 test('the control is a hexagon, not a rectangle', () => {

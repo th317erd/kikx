@@ -454,24 +454,45 @@ kikx-thinking-panel {
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
   overflow: hidden;
   /* POINTER-EVENTS SCOPING.
-     The window must not block the thread it floats above, so the container stays
-     transparent to the pointer. Only the STOP re-enables events: "inside it sits
-     the one deliberately loud control in the interface". Without this scoping the
-     window would either swallow clicks over the transcript or the STOP would be
-     visible but dead. */
-  pointer-events: none;
+     Two requirements pull in opposite directions and both have to hold:
+
+       1. A HIDDEN window must not block the thread it floats above.
+       2. An OPEN window must accept the pointer, or a person cannot hold it
+          open by hovering it.
+
+     (2) is the owner's report of 2026-12-06: "Hovering over the thinking popup
+     container doesn't prevent it from closing... making it incredibly difficult
+     to get to the STOP button."
+
+     The panel keeps the window open from `mouseenter`/`mouseleave` ON THIS
+     ELEMENT. While this element was `pointer-events: none` unconditionally, it
+     was never a hover target, so those listeners could never fire and the grace
+     timer always won. The only element that could hold the window open was the
+     STOP hexagon, because it alone re-enables events -- which is exactly why
+     the bug survived a green UI lane that hovered the hexagon and never the
+     body.
+
+     So the scoping is now by STATE rather than absolute: inert while hidden,
+     live while shown. That satisfies both requirements at once, and the hidden
+     rule below is what keeps requirement (1) true. */
+  pointer-events: auto;
 }
 
 .kikx-thinking-tip[hidden] {
   display: none;
+  /* Requirement (1): a window nobody can see must never claim the pointer, or
+     it would eat clicks over the transcript it floats above. */
+  pointer-events: none;
 }
 
 /* The STOP's own container, on the LEFT of the thinking text.
    It is a real element, not just a grid track, so "STOP has its own container
    on the left" is something a spec can measure geometrically and a reader can
    see in the DOM. The rule between it and the text is the container's edge.
-   Pointer events are inherited as none from the window, so the rail cannot
-   swallow clicks meant for the thread; the STOP alone re-enables them. */
+   The window claims the pointer only while it is open (see the scoping note on
+   `.kikx-thinking-tip`), so the rail cannot swallow clicks meant for the thread
+   when the window is hidden. The STOP states its own events explicitly rather
+   than relying on inheritance. */
 .kikx-thinking-tip__rail {
   grid-column: 1;
   grid-row: 2;
