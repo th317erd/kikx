@@ -81,7 +81,8 @@ test('one button: Acknowled flips to Respond when text is typed', () => {
   const button = element.querySelector('.kikx-update__button');
   const input = element.querySelector('.kikx-update__input');
   assert.ok(button && input, 'the single button and the reply input exist');
-  assert.equal(button.textContent, 'Acknowled', 'the owner-spelled caption at rest');
+  assert.equal(button.textContent, 'Acknowledged',
+    'the owner-corrected caption at rest (2026-12-06: \'Acknowledged\', not the doc\'s earlier \'Acknowled\')');
 
   input.value = 'ship it';
   input.dispatchEvent(new globalThis.Event('input', { bubbles: true }));
@@ -89,7 +90,7 @@ test('one button: Acknowled flips to Respond when text is typed', () => {
 
   input.value = ' ';
   input.dispatchEvent(new globalThis.Event('input', { bubbles: true }));
-  assert.equal(button.textContent, 'Acknowled', 'emptying it flips back');
+  assert.equal(button.textContent, 'Acknowledged', 'emptying it flips back');
 });
 
 test('either action dispatches its intent with the frame identity', async () => {

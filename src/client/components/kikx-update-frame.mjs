@@ -84,7 +84,7 @@ export class KikxUpdateFrame extends HTMLElement {
     this._button = document.createElement('button');
     this._button.type = 'button';
     this._button.className = 'kikx-update__button kikx-question-card__submit';
-    this._button.textContent = 'Acknowled';
+    this._button.textContent = 'Acknowledged';
     this._button.addEventListener('click', () => {
       let text = normalizeTyped(this._input.value);
       let detail = {
@@ -136,7 +136,7 @@ export class KikxUpdateFrame extends HTMLElement {
 
   _renderCaption() {
     let text = normalizeTyped(this._input.value);
-    let caption = text === '' ? 'Acknowled' : 'Respond';
+    let caption = text === '' ? 'Acknowledged' : 'Respond';
     if (this._button.textContent !== caption)
       this._button.textContent = caption;
   }

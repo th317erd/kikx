@@ -23,7 +23,7 @@ Three conversations merged into one design:
 1. **Update messages** — the coordinator's `progress` and `end-turn` calls
    ("big updates") must land in the user's Inbox as a message with a collapsed
    summary, an expandable full body, a Question-style optional reply input, and
-   a single button (`Acknowled`, caption flips to `Respond` when text is
+   a single button (`Acknowledged`, caption flips to `Respond` when text is
    typed). Respond = the existing Quoted-Message feature; Acknowledge = mark
    for clear-after-timeout, exactly like a Question.
 2. **Inbox = filters for the Session** — the Inbox becomes a filtered view
@@ -558,7 +558,7 @@ Entry spikes (owner-approved) gate their slices; S1 starts immediately:
   card builders deleted.
 - **S7** Badge seam; Inbox row folds in (spec 14).
 - **S8** The Update message feature itself: frame type, origin routing
-  (spec 12), renderer, `Acknowled`/`Respond` state machine (sets
+  (spec 12), renderer, `Acknowledged`/`Respond` state machine (sets
   `acknowledged_at` on either action — spec 21) — lands on top of
   S1–S7 with no new surfaces.
 
@@ -583,7 +583,9 @@ Carried from the feature discussion; blocking only at S8:
   call.
 - Does **Respond** also mark the update cleared, or only Acknowledge?
 - Acknowledge-only wakes nobody (no message) — confirm.
-- Literal button caption `Acknowled` (owner's spelling) vs `Acknowledge`.
+- Literal button caption: **RESOLVED by owner 2026-12-06 — `Acknowledged`**
+  (correcting this document's earlier `Acknowled`); flips to `Respond` when
+  text is typed.
 - Does the Inbox badge start counting pending Updates, or stay
   questions-only?
 - **Future (owner-flagged):** in-memory per-session page/offset/location
