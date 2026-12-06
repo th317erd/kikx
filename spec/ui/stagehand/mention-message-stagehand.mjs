@@ -93,8 +93,11 @@ test('Stagehand sends an @mention message and the API exposes mention metadata',
     await page.locator('.kikx-composer textarea').fill('Please review this @"Mention Bot"');
 
     // Vision property 6: there is no Send button on ANY viewport now, so Enter
-    // is the only commit path (see composer-quiet-surface-spec).
-    await page.locator('.kikx-composer textarea[name="message"]').press('Enter');
+    // is the only commit path (see composer-quiet-surface-spec). Stagehand
+    // drift fix (owner queue #2): no locator .press() and no page.keyboard —
+    // .fill() above already focused the box, so Enter rides the SDK's own CDP
+    // keyPress, the documented keyboard path.
+    await page.keyPress('Enter');
     await waitForPageFlag(page, '__kikxMessagePostStarted');
     await waitForComposerValue(page, '');
     await page.evaluate(() => window.__kikxReleaseMessagePost?.());

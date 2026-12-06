@@ -186,7 +186,12 @@ test('Stagehand updates account profile and uses the display name on user messag
     let sent = false;
     for (let attempt = 0; attempt < 6 && !sent; attempt++) {
       try {
-        await page.locator('.kikx-composer textarea[name="message"]').press('Enter');
+        // Stagehand drift fix (owner queue #2): the understudy locator has no
+        // .press(). Focus box-model-free with sendClickEvent (a DOM click, no
+        // hit-testing), then Enter through the SDK's own CDP keyPress — the
+        // documented keyboard path.
+        await page.locator('.kikx-composer textarea[name="message"]').sendClickEvent();
+        await page.keyPress('Enter');
         sent = true;
       } catch (error) {
         if (!String(error?.message || error).includes('notconnected'))
