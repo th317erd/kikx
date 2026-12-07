@@ -14,7 +14,6 @@ import {
   setNavigationStack,
   setSessionSearch,
   upsertSession,
-  isInboxOpen,
 } from '../state/kikx-state.mjs';
 import { isViewEntry, stackFromSearchParams, stackToURL } from '../state/navigation-stack.mjs';
 import {
@@ -350,7 +349,12 @@ export function syncViewScopeForSelection(app, previousSessionID, deps = {}) {
 
   applySessionViewScope(app._state, app._state.selectedSessionID);
   // The inbox surface marker belongs to the Inbox VIEW, never to a session.
-  if (app._state.filterSurface === 'inbox' && !isInboxOpen(app._state))
+  // This sync runs ONLY on session-entry paths (the four navigation callers),
+  // so after a session scope has been applied the live bag IS the session's
+  // — clear unconditionally. (A stack check here would be order-dependent:
+  // openSessionFromCard syncs BEFORE it pushes the thread, so the inbox view
+  // still reads as open at this instant.)
+  if (app._state.filterSurface === 'inbox')
     app._state.filterSurface = null;
 
   // The Deleted gate is per-session now, so the grid's soft-deleted bucket has
