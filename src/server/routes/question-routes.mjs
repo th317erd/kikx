@@ -169,6 +169,31 @@ export async function handleQuestionRoutes({ request, response, url, context }) 
       return true;
     }
 
+    // Owner rule 4 (2026-12-08): submitAnswer no longer rejects a stored
+    // answer (re-posting is ALWAYS legal), so the DEFAULT-revision path —
+    // the only writer of supersededDefaultAnswer + the acknowledgement
+    // bookkeeping — must be chosen EXPLICITLY instead of being entered
+    // through the old 409 catch. Try it first; reviseAnswer answers
+    // {revised:false} whenever it does not apply (open question, human
+    // answer), and we fall through to plain submitAnswer — a legal re-post.
+    if (!silent && !declaringConfirmation) {
+      let revisedFirst = await revise();
+      if (revisedFirst?.revised) {
+        writeJSON(response, 200, {
+          data: {
+            question: revisedFirst.question,
+            delivered: revisedFirst.delivered === true,
+            pending: false,
+            suppressed: false,
+            revised: true,
+            acknowledged: revisedFirst.acknowledged === true,
+            frameID: revisedFirst.frameID ?? null,
+          },
+        });
+        return true;
+      }
+    }
+
     let result;
     try {
       result = await answerService.submitAnswer(answerRoute.questionID, {

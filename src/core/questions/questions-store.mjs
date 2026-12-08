@@ -198,10 +198,11 @@ export class QuestionsStore {
 
   /**
    * Record an answer (implementation in question-answering.mjs — extracted
-   * when this file crossed the 800-line hard cap). Idempotent: a second answer
-   * on a terminal question is a 409 and writes nothing. Serialised per question
-   * by an in-process mutex so two concurrent POSTs cannot both pass the
-   * terminal check.
+   * when this file crossed the 800-line hard cap). Owner rule 4 (2026-12-08):
+   * a second answer is a legal RE-post (it replaces the stored text and is
+   * counted in `answerPostCount`), never a 409. Serialised per question by an
+   * in-process mutex so two concurrent POSTs apply in order without a lost
+   * write.
    */
   async answerQuestion(questionID, input = {}) {
     return await answerQuestionImpl(this, questionID, input);

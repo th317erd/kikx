@@ -198,6 +198,8 @@ architecture. Their own authority banners govern how they may be used.
 - [Per-session view filters, 2026-11-05](./reports/2026-11-05-per-session-view-filters.md)
 - [Importance grading and small-window stripping, 2026-12-05](./reports/2026-12-05-importance-grading-and-small-window-stripping.md)
 - [Thinking-popup hover fix + what actually serves it, 2026-12-06](./reports/2026-12-06-thinking-popup-hover-and-what-actually-serves-it.md)
+- [Bot-provided required question summary — verification record, 2026-12-08](./reports/2026-12-08-required-bot-summary-verification.md)
+- [Kikx UI lane — browser proof for the bot-provided summary + a stale rule-4 assertion, 2026-12-08](./reports/kikx-ui-summary-browser-proof.md)
 
 ## Historical archive
 

@@ -552,7 +552,13 @@ export function buildAnswerPromptText(question, group = null) {
     lines.push('Continue from here.');
   }
 
-  return lines.join('\n');
+  // Owner rule 4 (locked 2026-12-08): a RE-posted answer (post 2+) opens with
+  // this FIXED wrapper — no diff, no "what changed", "Updated" always —
+  // followed by literally what the prompt already says (the Q/A below).
+  let text = lines.join('\n');
+  if ((Number.isInteger(question.answerPostCount) ? question.answerPostCount : 1) > 1)
+    return `The user has updated their response to the following question:\n\n${text}`;
+  return text;
 }
 
 function describeReference(ref) {

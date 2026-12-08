@@ -168,7 +168,7 @@ test('the wake carries the whole batch so one answer stays coherent (D-9)', asyn
   assert.ok(text.includes('Third question?'));
 });
 
-test('a duplicate answer is a 409 and never posts a second wake', async () => {
+test('a second answer is ACCEPTED and wakes the agent with the FIXED update wrapper (owner rule 4)', async () => {
   let questionsStore = createStore(createClient(), [ 'group_1', 'q_1' ]);
   let runtime = createRuntime();
   let service = createService({ questionsStore, runtime });
@@ -181,15 +181,17 @@ test('a duplicate answer is a 409 and never posts a second wake', async () => {
   });
 
   await service.submitAnswer('q_1', { answer: 'first answer', userID: 'user_1' });
+  await service.submitAnswer('q_1', { answer: 'second answer', userID: 'user_2' });
 
-  await assert.rejects(
-    () => service.submitAnswer('q_1', { answer: 'second answer', userID: 'user_2' }),
-    (error) => error.status === 409,
-  );
-
-  // The first answer stands and the asker is not woken twice.
-  assert.equal(runtime.appended.length, 1, 'a rejected duplicate must not wake the agent again');
-  assert.equal(runtime.appended[0].frame.content.question.answer, 'first answer');
+  // Owner rule 4 (2026-12-08): re-posting is ALWAYS allowed — the agent is
+  // woken AGAIN, and the new prompt opens with the owner-fixed prefix.
+  // (The old contract here — 409, exactly one wake — is retired by that ruling.)
+  assert.equal(runtime.appended.length, 2, 'a re-post wakes the agent a second time');
+  assert.equal(runtime.appended[0].frame.content.question.answer, 'first answer', 'first wake untouched');
+  assert.equal(runtime.appended[1].frame.content.question.answer, 'second answer', 'the new answer travels');
+  assert.ok(String(runtime.appended[1].frame.content.text || '').startsWith(
+    'The user has updated their response to the following question:'),
+  'the re-post prompt opens with the fixed prefix');
 });
 
 test('deliverAnswer reports a non-participant asker as undeliverable, without throwing', async () => {

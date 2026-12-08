@@ -248,23 +248,27 @@ test('a silently dismissed question is never picked up by the delivery retry swe
   }
 });
 
-test('a dismissed question cannot be answered again', async () => {
+test('a dismissed question CAN still be answered — posting is always allowed (owner rule 4)', async () => {
   let stores = await startServer();
   try {
     let questionID = await seed(stores.questionsStore);
 
     await postJSON(stores.baseURL, `/api/v1/questions/${questionID}/answer`, { silent: true });
 
+    // Owner rule 4 (2026-12-08): the old "cannot be answered again" 409 is
+    // retired — even after a dismissal, an answer POST succeeds.
     let second = await postJSON(
       stores.baseURL,
       `/api/v1/questions/${questionID}/answer`,
       { answer: 'Postgres' },
     );
 
-    assert.equal(second.status, 409);
+    assert.equal(second.status, 200);
 
     let stored = await stores.questionsStore.getQuestion(questionID);
-    assert.equal(stored.answer, NO_RESPONSE_ANSWER_TEXT);
+    assert.equal(stored.answer, 'Postgres', 'the new answer replaces the dismissal text');
+    // The dismissal's wake suppression is STICKY: answering a row the user
+    // already dismissed silently still wakes nobody (unchanged contract).
     assert.deepEqual(stores.frameRuntime.calls.appendUserMessage, []);
   } finally {
     await close(stores.server);

@@ -137,6 +137,10 @@ export function normalizeQuestionDoc(value) {
     answeredByUserID: normalizeOptionalString(value.answeredByUserID) || null,
     answeredByAgentID: normalizeOptionalString(value.answeredByAgentID) || null,
     answerFrameID: normalizeOptionalString(value.answerFrameID) || null,
+    // Owner rule 4 (2026-12-08): how many times an answer has been POSTED —
+    // must survive normalization or the agent prompt cannot tell a re-post
+    // from a first answer (buildAnswerPromptText wraps on 2+).
+    answerPostCount: Number.isInteger(value.answerPostCount) ? value.answerPostCount : null,
     dismissalReason: normalizeOptionalString(value.dismissalReason) || null,
     deliveryAttempts: Number.isInteger(value.deliveryAttempts) ? value.deliveryAttempts : 0,
     deliveryLastReason: normalizeOptionalString(value.deliveryLastReason) || null,

@@ -153,19 +153,19 @@ test('a real user answer wins: the default never overwrites it', async () => {
   assert.equal(question.answerSource, 'user', 'a human answer is recorded as human, never as a default');
 });
 
-test('a default answer cannot be overwritten afterwards', async () => {
+test('a default answer CAN be re-posted over — the new answer replaces it (owner rule 4)', async () => {
   let db = createDB();
   let store = createStore(db, [ 'group_1', 'q_1' ]);
 
   let id = await askWithDefault(store, { timeoutSeconds: 60 });
   await applyDefaultAnswer(store, id, { now: T0 + 60_000 });
 
-  // Existing terminal semantics still apply: a second answer is a 409, so the
-  // record cannot be silently rewritten after the fact.
-  await assert.rejects(
-    () => store.answerQuestion(id, { answer: 'Changed my mind', userID: 'user_1' }),
-    (error) => error.status === 409,
-  );
+  // Owner rule 4 (2026-12-08): "posting an answer needs to always be allowed,
+  // even when one has already been posted" — defaults included. The old 409
+  // that made the record un-overwritable is retired by that ruling.
+  let repost = await store.answerQuestion(id, { answer: 'Changed my mind', userID: 'user_1' });
+  assert.equal(repost.answer, 'Changed my mind', 'the new answer replaces the default');
+  assert.equal(repost.answerPostCount, 2, 'default post 1, this repost is post 2');
 });
 
 test('a dismissed question never has its default applied', async () => {

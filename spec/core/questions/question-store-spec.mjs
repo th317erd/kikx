@@ -140,21 +140,22 @@ test('QuestionsStore answers a question, leaves the open index, and keeps histor
   assert.equal(persisted.answer, 'Use Postgres 5433.');
 });
 
-test('QuestionsStore answer is idempotent: a second answer conflicts and changes nothing', async () => {
+test('QuestionsStore ACCEPTS a second answer — it replaces the stored one (owner rule 4)', async () => {
   let aeordb = createClient();
   let store = createStore({ aeordb, ids: [ 'group_1', 'q_1' ] });
 
   await store.createQuestions({ questions: [ { text: 'Only question?' } ], mode: 'wait', sessionID: 'session_1', agentID: 'agent_1' });
   await store.answerQuestion('q_1', { answer: 'first answer', userID: 'user_1' });
 
-  await assert.rejects(
-    () => store.answerQuestion('q_1', { answer: 'second answer', userID: 'user_2' }),
-    (error) => error.status === 409,
-  );
+  // Owner rule 4 (2026-12-08): the idempotent-409 contract is retired — a
+  // second post is a legitimate re-post and must win.
+  let second = await store.answerQuestion('q_1', { answer: 'second answer', userID: 'user_2' });
+  assert.equal(second.answer, 'second answer');
+  assert.equal(second.answeredByUserID, 'user_2');
+  assert.equal(second.answerPostCount, 2, 'the repost is counted');
 
   let persisted = aeordb.files.get('/kikx/questions/q_1.json');
-  assert.equal(persisted.answer, 'first answer');
-  assert.equal(persisted.answeredByUserID, 'user_1');
+  assert.equal(persisted.answer, 'second answer', 'the store really wrote it');
 });
 
 test('QuestionsStore serialises concurrent answers to the same question', async () => {
@@ -164,22 +165,22 @@ test('QuestionsStore serialises concurrent answers to the same question', async 
   await store.createQuestions({ questions: [ { text: 'Race?' } ], mode: 'wait', sessionID: 'session_1', agentID: 'agent_1' });
 
   // AeorDB has no conditional write, so the read-modify-write needs an
-  // in-process mutex: exactly one of these may win.
+  // in-process mutex. Owner rule 4 (2026-12-08) makes a second answer legal:
+  // both posts SERIALISE — both succeed, in order, and the second counts as a
+  // repost. The old contract (exactly one winner, loser 409) is retired.
   let settled = await Promise.allSettled([
     store.answerQuestion('q_1', { answer: 'alpha', userID: 'user_1' }),
     store.answerQuestion('q_1', { answer: 'beta', userID: 'user_2' }),
   ]);
 
   let fulfilled = settled.filter((entry) => entry.status === 'fulfilled');
-  let rejected = settled.filter((entry) => entry.status === 'rejected');
 
-  assert.equal(fulfilled.length, 1, 'exactly one concurrent answer may succeed');
-  assert.equal(rejected.length, 1, 'the loser must be rejected, not silently written');
-  assert.equal(rejected[0].reason.status, 409);
+  assert.equal(fulfilled.length, 2, 'both concurrent answers succeed, serialised by the lock');
 
   let persisted = aeordb.files.get('/kikx/questions/q_1.json');
   assert.ok([ 'alpha', 'beta' ].includes(persisted.answer));
   assert.equal(persisted.status, 'answered');
+  assert.equal(persisted.answerPostCount, 2, 'the second serialised post counted as a repost');
 });
 
 test('QuestionsStore dismisses an open question and refuses to reopen terminal ones', async () => {
@@ -200,11 +201,12 @@ test('QuestionsStore dismisses an open question and refuses to reopen terminal o
   assert.equal(dismissed.dismissalReason, 'superseded');
   assert.deepEqual(aeordb.files.get(OPEN_INDEX).ids, [ 'q_2' ]);
 
-  // Terminal never reopens, in either direction.
-  await assert.rejects(
-    () => store.answerQuestion('q_1', { answer: 'too late', userID: 'user_1' }),
-    (error) => error.status === 409,
-  );
+  // Terminal never reopens as a DISMISSAL, in either direction — but owner
+  // rule 4 (2026-12-08) makes ANSWERING a dismissed row legal: posting an
+  // answer is always allowed, dismissal included.
+  let answered = await store.answerQuestion('q_1', { answer: 'too late', userID: 'user_1' });
+  assert.equal(answered.status, 'answered', 'the dismissed row accepted the answer');
+  assert.equal(answered.answer, 'too late');
   await assert.rejects(
     () => store.dismissQuestion('q_1', { reason: 'again' }),
     (error) => error.status === 409,

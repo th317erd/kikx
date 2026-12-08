@@ -23,7 +23,12 @@ export async function answerQuestion(store, questionID, input = {}) {
 
   return await store.withLock(id, async () => {
     let question = await store.getQuestion(id);
-    assertOpen(question, 'answered');
+    // Owner rule 4 (rework #4, 2026-12-08): posting an answer is ALWAYS
+    // allowed — even when one has already been posted (default, agent, or
+    // user). The terminal 409 (`assertOpen`) is retired for answers; only a
+    // DELETED question still refuses.
+    if (question.deleted)
+      assertOpen(question, 'answered');
 
     let now = store.clock();
     let answerSource = normalizeOptionalString(input.answerSource || input.answer_source) === AGENT_ANSWER_SOURCE
@@ -50,6 +55,13 @@ export async function answerQuestion(store, questionID, input = {}) {
         ? (normalizeOptionalString(input.answeredByAgentID || input.answered_by_agent_id) || null)
         : null,
       answerFrameID: normalizeOptionalString(input.answerFrameID || input.answer_frame_id) || null,
+      // Owner rule 4: how many times an answer has been POSTED (never an
+      // edit — each post replaces the stored text and re-wakes the agent).
+      // 2+ marks a re-post, which prefixes the agent prompt with the fixed
+      // "updated their response" wrapper (buildAnswerPromptText).
+      answerPostCount: (question.status === 'answered' || (question.answer != null && question.answer !== ''))
+        ? (Number.isInteger(question.answerPostCount) ? question.answerPostCount + 1 : 2)
+        : 1,
       // Sticky once set. The only write that can follow an answer is
       // `reviseAnswer`, and that one happens exclusively when a DEFAULT
       // answered and a person has since contradicted it. A dismissal can

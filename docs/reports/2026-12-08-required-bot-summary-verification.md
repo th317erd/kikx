@@ -1,5 +1,7 @@
 # Bot-provided required question summary — verification record
 
+Status: completed (historical verification record, current for commit d624c091+).
+
 Measured 2026-12-08T21:19–21:21Z by Zav. Every claim below is from a tool frame produced
 this turn; nothing is carried over from a prior summary.
 

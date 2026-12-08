@@ -296,7 +296,7 @@ test('POST /api/v1/questions/:id/answer stores, delivers, and wakes the asker', 
   }
 });
 
-test('a second answer is a 409 and writes nothing', async () => {
+test('a second answer is ACCEPTED — 200, stored, wakes again (owner rule 4)', async () => {
   let stores = await startServer({ ids: [ 'group_1', 'q_1' ] });
 
   try {
@@ -310,14 +310,18 @@ test('a second answer is a 409 and writes nothing', async () => {
 
     assert.equal((await answer('first')).status, 200);
 
+    // Owner rule 4 (2026-12-08): posting again is ALWAYS allowed — the old
+    // 409-and-write-nothing contract is retired by that ruling.
     let second = await answer('second');
-    assert.equal(second.status, 409);
+    assert.equal(second.status, 200, 'the re-post succeeds');
 
     let stored = await stores.questionsStore.getQuestion('q_1');
-    assert.equal(stored.answer, 'first', 'the original answer is preserved');
+    assert.equal(stored.answer, 'second', 'the new answer replaces the stored one');
+    assert.equal(stored.answerPostCount, 2, 'the repost is counted');
 
-    // Exactly one wake: the rejected answer never reaches the agent.
-    assert.equal(stores.frameRuntime.calls.appendUserMessage.length, 1);
+    // Both answers reach the agent (the re-post carries the fixed prefix —
+    // pinned in question-repost-spec).
+    assert.equal(stores.frameRuntime.calls.appendUserMessage.length, 2);
   } finally {
     await close(stores.server);
   }
