@@ -102,3 +102,48 @@ measured and holds.
 - ~55 `/tmp/zav-*` scratch artifacts from earlier turns remain. `zav-psk-dev.raw` (21 bytes)
   and `zav-psk-rel.raw` (0 bytes) are non-hex, so not credentials in a usable form. Not
   deleted, because several may be referenced by pending decisions.
+
+## Amendment — the restart gap is now measured (2026-12-08T21:24Z)
+
+The section above says whether either server restarted onto `d624c091` was **not**
+measured. It is measured now, and the answer is **no for both**:
+
+| Server | Process start | Sources written | Serves `d624c091`? |
+| --- | --- | --- | --- |
+| `:3001` `kikx-dev-run.service`, PID 1530 | 2026-12-08T13:07:24−0700 | 14:14:12–14:14:21 | **No** — started 67 min before the writes |
+| `:3002` `kikx-dev2-run.service`, PID 440739 | 2026-12-08T14:14:23−0700 | 14:14:12–14:14:21 | **No** — started 2 s after the writes, 4m56s before `d624c091` (14:19:19) |
+
+Method and the trap it avoids: `GET /health` reports a `version` field, and it reads
+`adb54406+dirty` on `:3001` and `72e034b4+dirty` on `:3002`. **The field is not
+evidence of loaded bytes.** `src/server/version.mjs:12-27` memoizes one string per
+process (`let memo`) and computes it from `git rev-parse --short=8 HEAD` in the
+process cwd at first resolution. `:3001` booted at 13:07:24 exactly and reports the
+*current* HEAD because its first `/health` call happened after 14:21 — i.e. from
+this very investigation. Both processes share cwd
+`/home/wyatt/Projects/kikx-workspace/kikx` (`/proc/1530/cwd`, `/proc/440739/cwd`),
+so a live git read in either would return the same hash; the two disagree, which
+is what proves the memo rather than the git state.
+
+What this does NOT establish: no browser or UI lane ran, so I have not observed
+the summary rendering, and I have not performed a restart. `kikx-dev2-run` is
+`scripts/dev-watch.mjs` with an active source watcher; its last reload was
+14:14:22 (journal). No reload occurred after `d624c091` was committed, so the
+watcher did not pick the commit up either.
+
+Specs at HEAD are green and are re-measured, not recalled: 9 + 4 + 11 + 3 + 3 =
+**30 tests, 30 pass, 0 fail** across `ask-user-tool-spec`, `question-summary-spec`,
+`question-dedupe-spec`, `ask-user-context-refs-isolation-spec` and
+`question-acknowledged-at-spec`, all `rc=0` at `adb54406`.
+
+Correction to the commit message claim above: author and committer are both
+`Wyatt Greenway` because `git config --global user.name` is that value on this
+host, so authorship is **not** evidence of who wrote the commit. The verification
+record's contents match this agent's work, which is an inference, not proof.
+
+### Process note (2026-12-08T21:24Z)
+
+While correcting one sentence in this amendment I called `write-file` without
+realising it defaults to overwrite; it truncated this file from 7,936 B to 512 B.
+Recovery: the pre-amendment 104-line version was committed at `adb54406`, so
+`git checkout -- <file>` restored all 5,587 B and the amendment was re-appended.
+No committed content was lost. The lesson is the tool contract, not the file.
