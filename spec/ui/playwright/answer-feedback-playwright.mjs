@@ -158,8 +158,12 @@ test('the click is acknowledged at once, before the server replies', async (t) =
     //      <kikx-question-frame> inside an <article>, and the frame sets the
     //      phase on itself -- so the attribute is not on the row being clicked.
     //   2. The answer settles optimistically ON THE CLICK, so the row becomes a
-    //      "You replied." receipt immediately and the submit control is gone
-    //      before a busy phase could ever be read from it.
+    //      "You replied." receipt immediately. Since rule 4 (owner, 2026-12-08)
+    //      the control STAYS -- answers are never editable, so re-posting is the
+    //      only way to change one -- and it relabels to "Resubmit". This spec
+    //      used to assert the control disappeared, which pinned the contract
+    //      rule 4 reversed; it now pins the settled receipt AND the surviving
+    //      Resubmit.
     //
     // So the acknowledgement is asserted where it now lives: the row turns into
     // a receipt on the click, while the POST is still held open. That is a
@@ -181,12 +185,16 @@ test('the click is acknowledged at once, before the server replies', async (t) =
         status: row?.getAttribute('data-question-status') ?? null,
         settled: row?.getAttribute('data-question-settled') ?? null,
         submitStillThere: !!button,
+        submitLabel: (button?.textContent || '').trim(),
         receipt: (row?.querySelector('.kikx-question-card__receipt')?.textContent || '').trim(),
       };
     });
 
     assert.equal(acknowledged.status, 'answered', 'the click is acknowledged as an answer');
-    assert.equal(acknowledged.submitStillThere, false, 'the answer control is replaced, so it cannot be submitted twice');
+    assert.equal(acknowledged.submitStillThere, true,
+      'rule 4: the box stays after a close, because re-posting is the only way to change an answer');
+    assert.equal(acknowledged.submitLabel, 'Resubmit',
+      'rule 4: once an answer exists the control reads Resubmit, never Answer');
     assert.match(acknowledged.receipt, /You replied/, 'the receipt says what the row now holds');
 
     release();
