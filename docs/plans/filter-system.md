@@ -21,11 +21,18 @@ last_verified: 2026-12-05
 Three conversations merged into one design:
 
 1. **Update messages** — the coordinator's `progress` and `end-turn` calls
-   ("big updates") must land in the user's Inbox as a message with a collapsed
-   summary, an expandable full body, a Question-style optional reply input, and
-   a single button (`Acknowledged`, caption flips to `Respond` when text is
-   typed). Respond = the existing Quoted-Message feature; Acknowledge = mark
-   for clear-after-timeout, exactly like a Question.
+   ("big updates") land in the user's Inbox as a message with a **bot-provided
+   summary that is required to send it** (the ask-user tool schema requires
+   `summary`, 1–160 chars; the client renders it verbatim, and a first-line
+   truncation survives only as the legacy fallback), an expandable full body,
+   and **no reply input and no acknowledge/respond buttons**. The former
+   `Reply` textarea and the `Acknowledged`/`Respond` pair are gone (ruling,
+   2026-12-08; see `kikx-update-frame.mjs`). Answering is the existing
+   Quoted-Message feature; *reading* is recorded as `frame.read_at`, which turns
+   the title-bar control into a green check. **Dismiss** is a round control in
+   the host title bar and closes instantly — one round trip, no countdown
+   (`a69fbff7`) — which is the intentional difference from a Question, whose
+   close always rides the receipt window that rule 3 pins.
 2. **Inbox = filters for the Session** — the Inbox becomes a filtered view
    rendered by the session machinery (same scrollview, same components, one
    single Question component), not a parallel list with its own cards.
