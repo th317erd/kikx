@@ -281,8 +281,12 @@ test('the Inbox lists open questions in the browser and posts a free-form answer
     // The box STAYS on a settled row (owner rule 4, 72e034b4: "answers are never
     // editable, so posting again is ALWAYS allowed"). This assertion used to
     // demand the opposite -- the form was gated on `(!answered || revisable) &&
-    // !settledFor` -- and so went red the moment rule 4 landed, invisibly,
-    // because this lane is not part of `npm test`. Negative control, measured:
+    // !settledFor` -- and so went red the moment rule 4 landed, invisibly, for
+    // as long as nothing ran this lane. CORRECTION (measured 2026-12-08):
+    // scripts/test-lanes.mjs:68 sets DEFAULT_LANE_NAMES = [ 'unit',
+    // 'ui:playwright' ], so `npm test` DOES run this lane. The earlier comment
+    // here claimed otherwise and was wrong; the red survived because nobody had
+    // run the suite, not because the lane was excluded from it. Negative control, measured:
     // the old assertion passes at 72e034b4^ and fails at 72e034b4.
     assert.equal(await answeredCard.locator('.kikx-question-card__input').count(), 1,
       'a settled row still offers its box: re-posting is always allowed (rule 4)');
