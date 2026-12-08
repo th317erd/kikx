@@ -22,6 +22,12 @@ export const LANES = [
     globs: [ 'spec/ui/playwright/*-playwright.mjs' ],
     testTimeout: '60000',
     timeoutMs: 300000,
+    // Each spec launches its own Chromium against its own fixture server, so
+    // node's default concurrency (one worker per core — 16 here) starts sixteen
+    // browsers at once and the machine goes to load 20. Specs then miss their
+    // 60s budget intermittently: measured 1 failure in 3 lane runs before this,
+    // a DIFFERENT spec each time, every one of them green when run solo.
+    concurrency: 4,
     // Hermetic: every spec starts its own fixture server and skips itself when
     // Chrome is absent. Deliberately NOT routed through
     // scripts/with-aeordb-token.mjs — that wrapper exits 2 when AeorDB is not
