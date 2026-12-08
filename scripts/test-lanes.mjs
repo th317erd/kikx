@@ -56,6 +56,10 @@ export const LANES = [
     testTimeout: '60000',
     timeoutMs: 600000,
     hermetic: false,
+    // Same starvation as ui:playwright (432f7b36): one worker per core, each
+    // driving its own Chromium. Measured before the cap: two of three lane reds
+    // passed solo (mobile drag, clipboard copy), so they were load, not product.
+    concurrency: 4,
   },
   {
     name: 'proof:live-boot',
