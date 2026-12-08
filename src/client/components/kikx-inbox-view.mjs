@@ -33,7 +33,7 @@ import {
   captureSettlementTarget,
   revertLocalSettlement,
 } from '../state/questions-local-state.mjs';
-import { answerDraftStore } from '../state/question-drafts.mjs';
+import { answerDraftStore, clearAnswerDraft } from '../state/question-drafts.mjs';
 import {
   canSubmitAnswer,
   expiredSettledQuestions,
@@ -132,8 +132,12 @@ export function retireExpiredQuestionRows(app) {
     return [];
 
   let remaining = questionsState.questions || [];
-  for (let questionID of expired)
+  for (let questionID of expired) {
     remaining = retireQuestion(remaining, questionID);
+    // Owner rule 3 (rework #3): a typed draft dies with the row's grace
+    // window, never at the close event that started the countdown.
+    clearAnswerDraft(app._answerDrafts, questionID);
+  }
 
   questionsState.questions = remaining;
   return expired;

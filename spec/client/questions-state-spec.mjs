@@ -616,9 +616,14 @@ test('applyQuestionsFetch tolerates an empty or malformed payload', () => {
   assert.equal(applyQuestionsFetch(null, { questions: [] }), null);
 });
 
-test('applyQuestionEvent removes the row when the question is answered', () => {
+test('applyQuestionEvent keeps an answered row through its grace window', () => {
   // This is the event the answer loop emits (question-wake.mjs:100), wrapped by
   // kikx-runtime-events.mjs as `{ type, payload: data }`.
+  //
+  // This used to assert the row was REMOVED on the spot. Owner rule 3
+  // (question rework #3, 2026-12-08) retired that: a close observed live must
+  // count down, so the row cannot vanish under a user who is mid-sentence in
+  // the answer box. Pinning the removal here was pinning the defect.
   let state = createQuestionsState();
   state.questions = normalizeQuestionList([
     summary({ id: 'q_1', askedAt: 100 }),
@@ -638,11 +643,18 @@ test('applyQuestionEvent removes the row when the question is answered', () => {
   });
 
   assert.equal(result, state);
-  assert.deepEqual(state.questions.map((question) => question.id), [ 'q_2' ]);
-  assert.equal(state.counts.open, 1, 'the badge count follows the removal');
+  let kept = state.questions.find((question) => question.id === 'q_1');
+  assert.ok(kept, 'the answered row stays for its window instead of vanishing');
+  assert.equal(kept.status, 'answered');
+  assert.ok(kept.closedAt > 0, 'the event stamps a deadline so the sweep can collect it');
+  assert.equal(kept.settleAfter, 60_000, 'it rides the existing 60-second window');
+  assert.equal(state.counts.open, 1, 'the badge count still follows the close');
 });
 
-test('applyQuestionEvent removes a row that became undeliverable', () => {
+test('applyQuestionEvent keeps a row that became undeliverable through its window', () => {
+  // Same rule 3 change as the answered case above: an agent revoking a question
+  // is still a close, not an erase. The row counts down and the draft the user
+  // was typing survives until retirement.
   let state = createQuestionsState();
   state.questions = normalizeQuestionList([ summary({ id: 'q_1' }) ]);
 
@@ -651,8 +663,10 @@ test('applyQuestionEvent removes a row that became undeliverable', () => {
     payload: { sessionID: 'ses_1', question: summary({ id: 'q_1', status: 'undeliverable' }), reason: 'agent deleted' },
   });
 
-  assert.deepEqual(state.questions, []);
-  assert.equal(state.counts.open, 0);
+  assert.equal(state.questions.length, 1, 'the row stays through the countdown');
+  assert.equal(state.questions[0].status, 'undeliverable');
+  assert.equal(state.questions[0].settleAfter, 60_000);
+  assert.equal(state.counts.open, 0, 'but it is no longer waiting on the user');
 });
 
 test('applyQuestionEvent inserts a question from a single-question payload', () => {

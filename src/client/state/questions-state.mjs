@@ -103,6 +103,15 @@ export function normalizeQuestionSummary(value) {
 
   let terminal = QUESTION_TERMINAL_STATUSES.includes(status);
   let settledAt = numberOr(value.settledAt, 0) || numberOr(value.answeredAt, 0);
+  // Owner rule 3 (question rework #3, 2026-12-08): NO close is ever instant.
+  // The grace window is stamped by the LIVE event path (`applyQuestionEvent`),
+  // NOT here. This normaliser is also the fetch path, so stamping it here was
+  // wrong twice over: every poll re-opened a fresh 60-second window, so a row
+  // answered elsewhere never retired; and a row this tab never saw open — one
+  // that arrived already answered — rendered the settled wording "You replied."
+  // with a countdown, claiming the user had replied to a question somebody else
+  // answered. A server row keeps the window the server sent; with none, it is
+  // simply closed and the card says so (question-settle-card-spec).
   let settleAfter = numberOr(value.settleAfter, 0) || (terminal && settledAt > 0 ? 60_000 : 0);
 
   return {
@@ -663,6 +672,34 @@ export function applyQuestionsFetch(state, payload, options = {}) {
   return state;
 }
 
+const LIVE_CLOSE_GRACE_MS = 60_000;
+
+/**
+ * Give a close that arrived as a live event the same 60-second window the
+ * optimistic close uses, so it counts down instead of disappearing.
+ *
+ * Deliberately NOT applied to soft-deleted rows: a deletion is not a close, and
+ * a tombstone should leave the waiting list at once.
+ */
+function withLiveCloseWindow(update, now) {
+  if (!update || typeof update !== 'object' || Array.isArray(update))
+    return update;
+
+  if (update.deleted === true)
+    return update;
+
+  if (!QUESTION_TERMINAL_STATUSES.includes(update.status))
+    return update;
+
+  let closedAt = numberOr(update.closedAt, 0)
+    || numberOr(update.settledAt, 0)
+    || numberOr(update.answeredAt, 0)
+    || now;
+  let settleAfter = numberOr(update.settleAfter, 0) || LIVE_CLOSE_GRACE_MS;
+
+  return { ...update, closedAt, settleAfter };
+}
+
 export function applyQuestionEvent(state, event) {
   if (!state || typeof state !== 'object' || !event)
     return state;
@@ -690,16 +727,21 @@ export function applyQuestionEvent(state, event) {
 
   let closed = closedIDSet(state);
   let questions = state.questions || [];
+  let now = Date.now();
   for (let update of incoming) {
     // A terminal event for a row we already dropped is a no-op; an open event
     // for a row this tab saw close is ignored, because terminal is permanent.
     if (update && typeof update === 'object') {
-      let id = stringOrNull(update.id);
+      let id = stringOrNull(update.id) || stringOrNull(update.questionID);
       if (id && closed.has(id))
         continue;
     }
 
-    questions = upsertQuestion(questions, update);
+    // Owner rule 3: a close OBSERVED LIVE never yanks the row out from under the
+    // user. Stamp the grace window here — the one place a close arrives as an
+    // event rather than a fetch — so the row counts down and any typed draft
+    // survives until `retireExpiredQuestionRows` clears it at retirement.
+    questions = upsertQuestion(questions, withLiveCloseWindow(update, now));
   }
 
   state.questions = questions;

@@ -3,7 +3,6 @@
 import { forgetDeletedSession, isCollapsed, recordDeletedSession, setTokenUsage, upsertFrames, upsertSession } from '../state/kikx-state.mjs';
 import { applyThinkingFrame } from '../state/thinking-state.mjs';
 import { applyQuestionEvent, applyQuestionsFetch } from '../state/questions-state.mjs';
-import { clearAnswerDraft } from '../state/question-drafts.mjs';
 import { isDeletedSession } from '../state/session-state-utils.mjs';
 import { guardClientOperation, reportClientError } from '../lib/error-boundary.mjs';
 import { scheduleAnimationFrame, parseRuntimeEventResult } from './kikx-app-helpers.mjs';
@@ -480,22 +479,17 @@ function processFrameRuntimeEvents(app) {
 
 // Applied to the client model, then rendered. `question.answered`/`updated` for
 // a question this tab never fetched are harmless: the model upserts by id.
-function applyRuntimeQuestionEvent(app, data) {
+export function applyRuntimeQuestionEvent(app, data) {
   let state = app._state;
   if (!state?.questionsState)
     return;
 
   applyQuestionEvent(state.questionsState, { type: data.type, payload: data });
 
-  // A terminal event is the only authoritative signal that a draft is dead.
-  // A scoped/truncated fetch is not: a question outside the current Inbox
-  // scope, or one the server could not enumerate during a restart, must never
-  // erase text the user is still typing.
-  let updates = Array.isArray(data.questions) ? data.questions : data.question ? [ data.question ] : [];
-  for (let update of updates) {
-    if (update?.id && [ 'answered', 'dismissed', 'undeliverable' ].includes(update.status))
-      clearAnswerDraft(app._answerDrafts, update.id);
-  }
+  // A terminal event used to clear the answer draft right here — which threw
+  // away text the user was still typing the moment an agent revoked or another
+  // user answered (owner rule 3, rework #3). Drafts now die with RETIREMENT:
+  // `retireExpiredQuestionRows` clears them once the grace window runs out.
 
   if (!app._syncQuestionShell())
     app._requestRender();
