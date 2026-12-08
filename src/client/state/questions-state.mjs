@@ -123,6 +123,11 @@ export function normalizeQuestionSummary(value) {
     sessionID: stringOrNull(value.sessionID),
     agentID: stringOrNull(value.agentID),
     text: text.trim(),
+    // Owner rule (2026-12-08): the bot-provided SHORT summary the transcript
+    // collapses to; legacy questions without one fall back client-side.
+    summary: typeof value.summary === 'string' && value.summary.trim() !== ''
+      ? value.summary.trim()
+      : null,
     // The answer was dropped entirely, so an answered row could not show what
     // was said and the inline frame fell back to the status word.
     answer: stringOrNull(value.answer),

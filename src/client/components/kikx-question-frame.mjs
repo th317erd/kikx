@@ -391,8 +391,14 @@ export class KikxQuestionFrame extends HTMLElement {
     // classes are reused so both read identically (owner: "just like any
     // other important message"). The answer form below stays visible.
     let qtext = typeof question.text === 'string' ? question.text : '';
-    let firstLine = (qtext.split('\n').find((line) => line.trim() !== '') ?? '').trim();
-    let summaryText = firstLine.length > 160 ? `${firstLine.slice(0, 159)}…` : (firstLine || 'Question');
+    // Owner correction (annotated screenshot, 2026-12-08): the summary is
+    // BOT-PROVIDED (required on the ask-user tool), never a client truncation.
+    // The first-line fallback exists only for legacy questions stored before
+    // the field existed.
+    let summarySource = typeof question.summary === 'string' && question.summary.trim() !== ''
+      ? question.summary.trim()
+      : ((qtext.split('\n').find((line) => line.trim() !== '') ?? '').trim());
+    let summaryText = summarySource.length > 160 ? `${summarySource.slice(0, 159)}…` : (summarySource || 'Question');
     let summaryRow = div.class('kikx-update__header')(
       span.class('kikx-update__summary')(summaryText),
     );

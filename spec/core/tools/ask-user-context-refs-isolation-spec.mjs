@@ -32,12 +32,13 @@ test('contextRefs are stored per question, not unioned across the batch', async 
     questions: [
       {
         text: 'First?',
+        summary: 'First reference question.',
         contextRefs: [ ref('session', 'session_9', 'Parent project'), ref('file', 'a.mjs') ],
       },
       // Deliberately carries NO refs: before the fix this row inherited the
       // other questions' references.
-      { text: 'Second?' },
-      { text: 'Third?', contextRefs: [ ref('todo', 'todo_7') ] },
+      { text: 'Second?', summary: 'Second reference question.' },
+      { text: 'Third?', summary: 'Third reference question.', contextRefs: [ ref('todo', 'todo_7') ] },
     ],
     mode: 'wait',
   });

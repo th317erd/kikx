@@ -13,8 +13,8 @@ test('AskUserTool persists questions and resolves without any answer existing', 
 
   let result = await tool.execute({
     questions: [
-      { text: 'Which database should the prod bot use?' },
-      { text: 'Should answered questions stay in the sidebar?', priority: 'high' },
+      { text: 'Which database should the prod bot use?', summary: 'Choose the production database.' },
+      { text: 'Should answered questions stay in the sidebar?', summary: 'Keep answered questions in the sidebar?', priority: 'high' },
     ],
     mode: 'wait',
   });
@@ -47,6 +47,7 @@ test('AskUserTool stamps the agent, session, and context references', async () =
   await tool.execute({
     questions: [ {
       text: 'Which session should own this?',
+      summary: 'Pick the owning session for the new project.',
       contextRefs: [
         { type: 'session', id: 'session_9', label: 'Parent project' },
         { type: 'frame', id: 'frame_9' },
@@ -78,7 +79,7 @@ test('AskUserTool requires no permission prompt', async () => {
 
   // riskLevel 'none' short-circuits checkPermissions: no permissions service is present.
   assert.equal(AskUserTool.riskLevel, 'none');
-  await assert.doesNotReject(() => tool.execute({ questions: [ { text: 'Anyone?' } ], mode: 'wait' }));
+  await assert.doesNotReject(() => tool.execute({ questions: [ { text: 'Anyone?', summary: 'Asking if anyone is around.' } ], mode: 'wait' }));
 });
 
 test('AskUserTool reports every question as a first-class reference', async () => {
@@ -87,7 +88,7 @@ test('AskUserTool reports every question as a first-class reference', async () =
   let tool = createTool({ aeordb, questionsStore });
 
   let result = await tool.execute({
-    questions: [ { text: 'First question?' }, { text: 'Second question?' } ],
+    questions: [ { text: 'First question?', summary: 'First of two questions.' }, { text: 'Second question?', summary: 'Second of two questions.' } ],
     mode: 'wait',
   });
 
@@ -143,7 +144,7 @@ test('AskUserTool emits one Question frame per question and links each to its do
   let tool = createTool({ aeordb, questionsStore, frameEngine });
 
   await tool.execute({
-    questions: [ { text: 'First?' }, { text: 'Second?' } ],
+    questions: [ { text: 'First?', summary: 'First frame question.' }, { text: 'Second?', summary: 'Second frame question.' } ],
     mode: 'wait',
   });
 
@@ -166,7 +167,7 @@ test('AskUserTool still works when no frame engine is available', async () => {
   let questionsStore = createStore(aeordb, [ 'group_1', 'q_1' ]);
   let tool = createTool({ aeordb, questionsStore, frameEngine: null });
 
-  let result = await tool.execute({ questions: [ { text: 'Anyone?' } ], mode: 'wait' });
+  let result = await tool.execute({ questions: [ { text: 'Anyone?', summary: 'Still asking if anyone is there.' } ], mode: 'wait' });
 
   // Emitting frames is best-effort: the question is persisted regardless.
   assert.equal(result.status, 'pending');
@@ -269,3 +270,32 @@ function withDigest(tool, context) {
   };
   return tool;
 }
+
+// --- owner rule: summary is BOT-PROVIDED and REQUIRED (annotation 2026-12-08) ---
+//
+// "The summary must be bot-provided, and is REQUIRED to call the tool...
+//  must be SHORT." The transcript collapses to the summary; the wall of text
+//  is only reachable through Details. A bot that cannot summarize cannot ask.
+
+test('the schema REQUIRES a short bot-provided summary on every question', () => {
+  const item = AskUserTool.inputSchema.properties.questions.items;
+  assert.ok(item.required.includes('summary'),
+    'summary is required — the tool cannot be called without one');
+  const summary = item.properties.summary;
+  assert.ok(summary, 'summary is a declared property (items are additionalProperties:false)');
+  assert.equal(summary.type, 'string');
+  assert.equal(summary.maxLength, 160, 'SHORT — hard cap in the schema');
+  assert.match(summary.description || '', /one line|short/i,
+    'the description tells the bot this is the collapsed transcript line');
+});
+
+test('calling the tool without a summary is rejected', async () => {
+  let aeordb = createClient();
+  let questionsStore = createStore(aeordb, []);
+  let tool = createTool({ aeordb, questionsStore });
+  await assert.rejects(
+    () => tool.execute({ questions: [ { text: 'Should I land it?' } ], mode: 'wait' }),
+    /summary/i,
+    'no summary, no question',
+  );
+});

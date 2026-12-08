@@ -116,7 +116,7 @@ test('ask-user refuses when the agent did not look first', async () => {
   let { tool, store } = createHarness([ 'group_1', 'q_1' ]);
 
   await assert.rejects(
-    () => tool.execute({ questions: [ { text: 'Anything new?' } ] }),
+    () => tool.execute({ questions: [ { text: 'Anything new?', summary: 'Anything new?' } ] }),
     /requires observedQuestionDigest.*question-list/s,
   );
 
@@ -138,7 +138,7 @@ test('ask-user refuses a digest that went stale between the list and the ask', a
   // The replayed digest no longer describes reality, so the ask is refused.
   await assert.rejects(
     () => tool.execute({
-      questions: [ { text: 'Anything new?' } ],
+      questions: [ { text: 'Anything new?', summary: 'Anything new since the list?' } ],
       observedQuestionDigest: looked.openDigest,
     }),
     /pending question set has changed since you listed it/s,
@@ -148,7 +148,7 @@ test('ask-user refuses a digest that went stale between the list and the ask', a
 test('ask-user refuses to duplicate a question that is already pending', async () => {
   let { tool, store } = createHarness([ 'group_1', 'q_1' ]);
 
-  await lookAndAsk(tool, store, { questions: [ { text: 'Which database should prod use?' } ] });
+  await lookAndAsk(tool, store, { questions: [ { text: 'Which database should prod use?', summary: 'Pick the production database.' } ] });
 
   let lister = new QuestionListTool(createContext({ questionsStore: store }));
   let looked = await lister.execute({});
@@ -158,7 +158,7 @@ test('ask-user refuses to duplicate a question that is already pending', async (
   // Same question, differently padded and cased — the case the user actually saw.
   await assert.rejects(
     () => tool.execute({
-      questions: [ { text: '  which database should PROD use  ' } ],
+      questions: [ { text: '  which database should PROD use  ', summary: 'Pick the production database.' } ],
       observedQuestionDigest: looked.openDigest,
     }),
     /duplicates existing question q_1/s,
@@ -172,7 +172,7 @@ test('ask-user allows a partially answered batch to be followed by the remaining
 
   // A batch of two.
   await lookAndAsk(tool, store, {
-    questions: [ { text: 'Name the service?' }, { text: 'Choose the port?' } ],
+    questions: [ { text: 'Name the service?', summary: 'Name the service.' }, { text: 'Choose the port?', summary: 'Choose the port.' } ],
   });
 
   // The user answers the first and dismisses the second.
@@ -193,7 +193,7 @@ test('ask-user allows a partially answered batch to be followed by the remaining
   assert.equal(pending.total, 0);
 
   await tool.execute({
-    questions: [ { text: 'Which logger should it use?' } ],
+    questions: [ { text: 'Which logger should it use?', summary: 'Pick the logger.' } ],
     observedQuestionDigest: pending.openDigest,
   });
 

@@ -45,6 +45,12 @@ export class AskUserTool extends PluginInterface {
               type: 'string',
               description: 'The question, phrased so it is answerable in plain prose.',
             },
+            summary: {
+              type: 'string',
+              minLength: 1,
+              maxLength: 160,
+              description: 'REQUIRED, SHORT (max 160 chars), one line, written by YOU: the collapsed line the transcript shows in place of the full question. The wall of text lives behind Details — the summary is what the reader sees first.',
+            },
             priority: {
               type: 'string',
               enum: [ 'low', 'normal', 'high' ],
@@ -73,7 +79,7 @@ export class AskUserTool extends PluginInterface {
               },
             },
           },
-          required: [ 'text' ],
+          required: [ 'text', 'summary' ],
           additionalProperties: false,
         },
       },
@@ -181,6 +187,18 @@ export class AskUserTool extends PluginInterface {
     // store validates again on write, which is cheap and keeps one authority.
     normalizeQuestionList(params.questions);
 
+    // Owner rule (annotated screenshot, 2026-12-08): the summary is
+    // BOT-PROVIDED and REQUIRED to call the tool, and it must be SHORT.
+    // The schema declares it; this is the authority that enforces it.
+    for (let entry of params.questions || []) {
+      let summary = typeof entry?.summary === 'string' ? entry.summary.trim() : '';
+      if (summary === '')
+        throw new Error('questions[].summary is required: provide a SHORT one-line summary of the question (max 160 chars)');
+      if (summary.length > 160)
+        throw new Error(`questions[].summary must be SHORT (max 160 chars, got ${summary.length})`);
+      entry.summary = summary;
+    }
+
     // Look-before-you-write. Recomputed here from the same source question-list
     // reads, so a digest copied without reading (or replayed after the set
     // moved) cannot satisfy it.
@@ -234,6 +252,7 @@ export class AskUserTool extends PluginInterface {
       questions: result.questions.map((question) => ({
         id: question.id,
         text: question.text,
+        summary: question.summary ?? null,
         priority: question.priority,
         status: question.status,
         mode: question.mode,
@@ -252,6 +271,7 @@ export class AskUserTool extends PluginInterface {
       questions: result.questions.map((question) => ({
         id: question.id,
         text: question.text,
+        summary: question.summary ?? null,
         priority: question.priority,
         sessionID: question.sessionID,
         contextRefs: question.contextRefs,
@@ -332,6 +352,7 @@ export class AskUserTool extends PluginInterface {
           groupID: question.groupID,
           index: question.index,
           text: question.text,
+          summary: question.summary ?? null,
           priority: question.priority,
           mode: question.mode,
           status: 'open',

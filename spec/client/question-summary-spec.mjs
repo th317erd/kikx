@@ -67,6 +67,18 @@ test('Details holds the full question in a CLOSED <details>', () => {
   assert.ok(body && body.textContent === WALL, 'the FULL text lives inside details');
 });
 
+test('the collapsed summary is the BOT-PROVIDED summary, not a truncation (owner correction)', () => {
+  const element = render(question({
+    summary: 'Decide: land the five patches or hold the release.',
+    text: `Deciding about patches.
+A very long body line that must NOT become the summary line at all and keeps going and going and going and going and going and going past the limit.`,
+  }));
+  const summary = element.querySelector('.kikx-update__summary');
+  assert.ok(summary, 'a summary line renders');
+  assert.equal(summary.textContent, 'Decide: land the five patches or hold the release.',
+    'verbatim from the bot-provided field — no client truncation');
+});
+
 test('the answer form stays visible without expanding (typing is never hidden)', () => {
   const element = render();
   assert.ok(element.querySelector('textarea'), 'the answer box renders');

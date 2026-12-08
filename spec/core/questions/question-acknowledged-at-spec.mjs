@@ -53,7 +53,7 @@ async function ask(store) {
   let result = await store.createQuestions({
     sessionID: 'session_1',
     agentID: 'agent_1',
-    questions: [ { text: 'Ship the fix?', timeoutSeconds: 60 } ],
+    questions: [ { text: 'Ship the fix?', summary: 'Ship the fix?', timeoutSeconds: 60 } ],
   });
   return result.questionIDs[0];
 }
