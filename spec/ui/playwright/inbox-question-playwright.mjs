@@ -408,3 +408,85 @@ test('the Inbox lists open questions in the browser and posts a free-form answer
     await fixture.close();
   }
 });
+
+// Owner parked concern (2026-12-08): "Details was open" on a live screenshot and
+// he suspected he had tapped it. The DOM-level default is pinned by
+// spec/client/question-summary-spec.mjs, but that spec's own header says mini-DOM
+// is not browser proof, and the report came from the real app. This asserts it in
+// Chrome, on the real shell, and then proves the stronger half: expansion is not
+// persisted, so nothing can reopen Details by itself on a later load.
+test('a Question card keeps Details closed until the user opens it, and a reload forgets', async (t) => {
+  let chromePath = findChromeExecutable();
+  if (!chromePath) {
+    t.skip('real-browser coverage requires Chrome');
+    return;
+  }
+
+  let fixture = await startStagehandUIServer({
+    sessions: [ { id: 'session_1', title: 'Rack Session', messageCount: 0 } ],
+  });
+
+  let browser = await chromium.launch({
+    headless: true,
+    executablePath: chromePath,
+    chromiumSandbox: false,
+    args: [ '--no-sandbox', '--disable-setuid-sandbox' ],
+  });
+
+  try {
+    let page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+
+    await page.route('**/api/v1/questions**', async (route) => {
+      if (route.request().method() === 'POST') {
+        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true }) });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          questions: OPEN_QUESTIONS,
+          counts: { open: OPEN_QUESTIONS.length, answered: 0, dismissed: 0 },
+        }),
+      });
+    });
+
+    let openInbox = async () => {
+      await page.waitForSelector('kikx-session-card', { timeout: 15000 });
+      await page.getByRole('tab', { name: 'Inbox' }).click();
+      await page.waitForSelector('.kikx-inbox', { timeout: 10000 });
+      let card = page.locator('article.kikx-question-card').first();
+      await card.waitFor({ state: 'visible', timeout: 10000 });
+      return page.locator('article.kikx-question-card details').first();
+    };
+
+    await page.goto(`${fixture.baseURL}/?code=playwright-test`, {
+      waitUntil: 'domcontentloaded',
+      timeout: 15000,
+    });
+
+    let details = await openInbox();
+    await details.waitFor({ state: 'attached', timeout: 10000 });
+
+    assert.equal(await details.evaluate((node) => node.open), false,
+      'Details is closed on arrival: the wall of text must never sit open in the card');
+
+    // The user opens it. Click the summary, which is the control a person uses.
+    await details.locator('summary').first().click();
+    assert.equal(await details.evaluate((node) => node.open), true,
+      'the user can still open it');
+
+    // A fresh load is a fresh app: expansion lives in an in-memory store, so this
+    // must come back closed. If it ever comes back open, something is persisting
+    // or auto-expanding, which is exactly the concern being closed out here.
+    await page.reload({ waitUntil: 'domcontentloaded', timeout: 15000 });
+    details = await openInbox();
+    await details.waitFor({ state: 'attached', timeout: 10000 });
+
+    assert.equal(await details.evaluate((node) => node.open), false,
+      'expansion is not persisted, so nothing can reopen Details by itself');
+  } finally {
+    await browser.close();
+    await fixture.close();
+  }
+});
