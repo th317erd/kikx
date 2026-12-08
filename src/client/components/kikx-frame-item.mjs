@@ -721,8 +721,10 @@ export class KikxFrameItem extends HTMLElement {
 
     return div.class('kikx-frame__meta')(
       main,
-      titleBarNode,
       buildHeaderStatus(frame, compact, this._appState),
+      // Owner 2026-12-08: the Dismiss sits at the VERY far right — after the
+      // caption/type chip, even though it pushes the caption inward.
+      titleBarNode,
     ).build(document);
   }
 
