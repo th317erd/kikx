@@ -59,6 +59,9 @@ export const LANES = [
     // Same starvation as ui:playwright (432f7b36): one worker per core, each
     // driving its own Chromium. Measured before the cap: two of three lane reds
     // passed solo (mobile drag, clipboard copy), so they were load, not product.
+    // 2 was measured too and still flaked (green 3/3 solo, red in the lane), at
+    // twice the wall time — so the residue is spec-level timing, not worker count.
+    // Kept at 4: fewer flakes than the default and half the runtime of 2.
     concurrency: 4,
   },
   {

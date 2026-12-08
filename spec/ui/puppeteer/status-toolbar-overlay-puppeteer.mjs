@@ -356,11 +356,27 @@ test('Puppeteer status bar + toolbar overflow + floating STOP on mobile and desk
     const stoppables = await desktop.evaluate(() => ({
       composerStops: document.querySelectorAll('.kikx-stop-button').length,
       confirmButtons: document.querySelectorAll('aeor-confirm-button').length,
-      progressButtons: document.querySelectorAll('aeor-progress-button').length,
+      // `aeor-progress-button` stopped being STOP-specific: it is now the shared
+      // round DISMISS control every message frame builds
+      // (message-frame-element.mjs `createDismissControl`, class
+      // `kikx-update__dismiss`, duration 0). Counting the TAG therefore counts
+      // dismiss buttons, which are supposed to be there — the old zero-count was
+      // pinning an accident of which control happened to use the component.
+      //
+      // The negative this spec exists for is "no STOP control remains", so it now
+      // asks that of the component kind the replacement would most plausibly
+      // arrive as: a progress button that is NOT a dismiss control.
+      dismissProgressButtons: [ ...document.querySelectorAll('aeor-progress-button') ]
+        .filter((node) => node.classList.contains('kikx-update__dismiss')).length,
+      foreignProgressButtons: [ ...document.querySelectorAll('aeor-progress-button') ]
+        .filter((node) => !node.classList.contains('kikx-update__dismiss')).length,
     }));
     assert.equal(stoppables.composerStops, 0, 'no composer STOP exists to hold');
     assert.equal(stoppables.confirmButtons, 0, 'no hold-to-confirm control remains on the surface');
-    assert.equal(stoppables.progressButtons, 0, 'the round radial ring is not present either');
+    assert.equal(stoppables.foreignProgressButtons, 0,
+      'no STOP/ring control arrived as a progress button; every progress button on the surface is the shared Dismiss control');
+    assert.ok(stoppables.dismissProgressButtons > 0,
+      'the dismiss controls are present, which is what makes the assertion above meaningful rather than vacuous');
     await desktop.close();
   } finally {
     await browser.close();
