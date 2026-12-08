@@ -17,6 +17,13 @@ import test from 'node:test';
 
 import { chromium } from 'playwright';
 
+// The mock package installed mid-test is unsigned, so the S4 signature gate
+// (fail-closed `required`, correct in production) refuses it and the installed
+// card never appears. Opt this spec into the same development mode the rest of
+// the loader-driven suite runs under; an explicit mode stays authoritative.
+if (!process.env.KIKX_PLUGIN_SIGNATURE_MODE)
+  process.env.KIKX_PLUGIN_SIGNATURE_MODE = 'unsafe';
+
 import { gzipTar } from '../../support/tar-fixture.mjs';
 
 const PKG = 'kikx-mock-plugin';
