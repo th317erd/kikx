@@ -34,6 +34,10 @@ const OPEN_QUESTIONS = [
     sessionID: 'session_1',
     agentID: 'Zav',
     text: 'Ship the Inbox as-is, or split the card renderer first?',
+    // Bot-provided (required on the ask-user tool, d624c091), and deliberately
+    // NOT the first line of 'text': the summary assertion below must fail if the
+    // client truncates the question text instead of showing what the bot wrote.
+    summary: 'Decide: ship the Inbox as-is, or split the renderer first?',
     priority: 'normal',
     askedAt: 1_700_000_000_000,
     readAt: null,
@@ -145,6 +149,27 @@ test('the Inbox lists open questions in the browser and posts a free-form answer
     for (let question of OPEN_QUESTIONS)
       assert.ok(renderedText.includes(question.text), `question text should be visible: ${question.text}`);
 
+    // (2b) The summary line, measured in a real browser.
+    //
+    // 'summary' is BOT-PROVIDED and required on the ask-user tool (d624c091);
+    // the client only falls back to the question's first line for legacy rows
+    // stored before the field existed. Until now this was proven only by the
+    // mini-DOM specs (spec/client/question-summary-spec.mjs), which this lane's
+    // own header says are not browser proof.
+    //
+    // q-1's summary is deliberately not its first line, so the first assertion
+    // below fails if the client ignores the bot's summary and truncates instead.
+    let summaryOf = async (id) =>
+      ((await page.locator('article.kikx-question-card[data-question-id="' + id + '"] .kikx-update__summary').textContent()) || '').trim();
+
+    assert.equal(await summaryOf('q-1'), OPEN_QUESTIONS[0].summary,
+      'the card shows the summary the BOT wrote, not a client-side truncation of the text');
+    assert.equal(await summaryOf('q-2'), OPEN_QUESTIONS[1].text,
+      'a legacy question with no summary falls back to its first line');
+
+    assert.equal(await page.locator('article.kikx-question-card .kikx-update__details').count(), OPEN_QUESTIONS.length,
+      'the full question text stays behind a collapsible Details, so a card is not a wall of text');
+
     // (3) The answer control is free-form text (decision D-4). No yes/no, radio,
     // checkbox or quick-pick control may exist — the whole point of D-4 is that
     // a toggle is not an acceptable substitute for typing.
@@ -253,9 +278,19 @@ test('the Inbox lists open questions in the browser and posts a free-form answer
     assert.equal(await answeredCard.locator('.kikx-question-card__closed').count(), 0,
       'a row with an answer shows the receipt instead of a bare status line');
 
-    // The form is gone from the settled row: nothing left to submit.
-    assert.equal(await answeredCard.locator('.kikx-question-card__input').count(), 0,
-      'a settled row offers no answer box');
+    // The box STAYS on a settled row (owner rule 4, 72e034b4: "answers are never
+    // editable, so posting again is ALWAYS allowed"). This assertion used to
+    // demand the opposite -- the form was gated on `(!answered || revisable) &&
+    // !settledFor` -- and so went red the moment rule 4 landed, invisibly,
+    // because this lane is not part of `npm test`. Negative control, measured:
+    // the old assertion passes at 72e034b4^ and fails at 72e034b4.
+    assert.equal(await answeredCard.locator('.kikx-question-card__input').count(), 1,
+      'a settled row still offers its box: re-posting is always allowed (rule 4)');
+    assert.equal(
+      ((await answeredCard.locator('.kikx-question-card__submit').textContent()) || '').trim(),
+      'Resubmit',
+      'a settled row labels the control Resubmit, not Answer: the answer is replaceable, not editable',
+    );
 
     // The close control is the auto-complete fuse: a 60s window, and duration="0"
     // so the NEXT press closes at once after the first press cancels the fuse.
@@ -350,6 +385,24 @@ test('the Inbox lists open questions in the browser and posts a free-form answer
     let badgeAfter = page.locator('.kikx-view-container .tab[data-tab="inbox"] .tab-badge');
     if (await badgeAfter.count() > 0)
       assert.equal((await badgeAfter.textContent()).trim(), '1', 'the badge counts open questions only');
+    // (7) Re-posting a settled question actually posts.
+    //
+    // The assertions above prove the affordance exists; this proves it works.
+    // Owner rule 4 is "posting again is ALWAYS allowed", so a retained box that
+    // silently refuses to submit would be the worse defect -- a control that
+    // lies. Last block in the spec on purpose: it posts a second answer, and
+    // everything above measures the state after the FIRST one only.
+    let resubmitText = 'Split the renderer first -- confirmed.';
+    await answeredCard.locator('.kikx-question-card__input').fill(resubmitText);
+    await answeredCard.locator('.kikx-question-card__submit').click();
+
+    let resubmitDeadline = Date.now() + 5000;
+    while (answerPosts.length < 2 && Date.now() < resubmitDeadline)
+      await page.waitForTimeout(50);
+
+    assert.equal(answerPosts.length, 2, 'a second submit on the settled row reaches the answer endpoint');
+    assert.equal(answerPosts[1].questionID, OPEN_QUESTIONS[0].id, 'the re-post targets the same question');
+    assert.equal(answerPosts[1].body?.answer, resubmitText, 'the re-post carries the newly typed text');
   } finally {
     await browser.close().catch(() => {});
     await fixture.close();
