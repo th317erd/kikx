@@ -25,7 +25,17 @@ const PROOF = fileURLToPath(new URL('./live-boot-exit-proof.mjs', import.meta.ur
 test('live-boot proof: real database, real socket, real plugin from disk', { timeout: 240000 }, async (t) => {
   const output = [];
   const child = spawn(process.execPath, [ PROOF ], {
-    env: process.env,
+    env: {
+      ...process.env,
+      // The proof boots a real server that loads plugins from disk — the repo's
+      // own `plugins/ocr` and `plugins/todo-focus-index`, plus a temp
+      // `parity_probe`. None are signed, and the S4 gate fails closed in
+      // `required` with no configured keys, so the server refused every plugin and
+      // the proof failed for a reason unrelated to boot. Same development fallback
+      // the rest of the loader-driven suite runs under, passed to the CHILD only;
+      // an explicitly configured mode still wins.
+      KIKX_PLUGIN_SIGNATURE_MODE: process.env.KIKX_PLUGIN_SIGNATURE_MODE || 'unsafe',
+    },
     stdio: [ 'ignore', 'pipe', 'pipe' ],
   });
   child.stdout.on('data', (data) => output.push(data.toString()));
