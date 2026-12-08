@@ -98,18 +98,21 @@ function admitsType(row, options) {
   return options.types.includes(type);
 }
 
-// The `read` widen gate (filter-system §3): acknowledged items leave the
+// The `read` widen gate (filter-system §3): read items leave the
 // DEFAULT Inbox feed and return only when f_read=1 is on. This lives in the
 // FEED's own admission — never in frameMatchesWindowFilters, because that
 // predicate also gates the session transcript, where messages always show
-// (acknowledgment governs Inbox-feed inclusion only). Updates stamp top-level
-// `acknowledged_at`; Question frames carry the question's timestamp inside
+// (read state governs Inbox-feed inclusion only). Updates stamp top-level
+// `read_at` (Slice B rename; the deprecated `acknowledged_at` mirror keeps
+// pre-rename frames admitting identically — checked as a fallback);
+// Question frames carry the question's timestamp inside
 // content (copied there by question-frame-patch on answer).
 function rowAcknowledged(row) {
   const body = row?.body;
   if (!body || typeof body !== 'object')
     return false;
-  if (body.acknowledged_at != null && body.acknowledged_at !== 0)
+  const stamp = body.read_at ?? body.acknowledged_at;
+  if (stamp != null && stamp !== 0)
     return true;
   const question = body.content?.question;
   return Boolean(question?.acknowledgedAt);

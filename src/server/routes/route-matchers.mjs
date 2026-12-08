@@ -84,11 +84,12 @@ export function matchSessionRoute(pathname) {
   };
 }
 
-// POST /api/v1/sessions/:id/frames/:frameID/acknowledge stamps
-// `acknowledged_at` (filter-system §1, spec 21's frame half). Absent until an
-// Acknowledge/Respond action; rendering never calls this route.
-export function matchSessionFrameAcknowledgeRoute(pathname) {
-  let match = /^\/api\/v1\/sessions\/([^/]+)\/frames\/([^/]+)\/acknowledge$/.exec(pathname);
+// POST /api/v1/sessions/:id/frames/:frameID/read stamps
+// `read_at` (Slice B rename, owner 2026-12-08; plus a deprecated
+// `acknowledged_at` mirror for pre-rename readers). Absent until a
+// Dismiss/read action; rendering never calls this route.
+export function matchSessionFrameReadRoute(pathname) {
+  let match = /^\/api\/v1\/sessions\/([^/]+)\/frames\/([^/]+)\/read$/.exec(pathname);
   if (!match)
     return null;
 

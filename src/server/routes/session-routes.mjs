@@ -23,7 +23,7 @@ import {
   matchSessionComposerHistoryItemRoute,
   matchSessionComposerRoute,
   matchSessionCompactionRetryRoute,
-  matchSessionFrameAcknowledgeRoute,
+  matchSessionFrameReadRoute,
   matchSessionDeleteRoute,
   matchSessionFramePageRoute,
   matchSessionPreferencesRoute,
@@ -212,24 +212,27 @@ export async function handleSessionRoutes({ request, response, url, context }) {
     return true;
   }
 
-  // S8b-2: acknowledge an Update frame. The stamp is the ONLY thing this
+  // Slice B (owner 2026-12-08): mark a frame READ via POST .../read. The stamp
+  // is the ONLY thing this
   // writes (silent merge — a record update, never a routed turn); an unknown
   // frame is a 404. Rendering never reaches this route.
-  let acknowledgeRoute = matchSessionFrameAcknowledgeRoute(url.pathname);
-  if (request.method === 'POST' && acknowledgeRoute) {
+  let readRoute = matchSessionFrameReadRoute(url.pathname);
+  if (request.method === 'POST' && readRoute) {
     let frameRuntime = context.require('frameRuntime');
-    let acknowledged = await acknowledgeFrame(
+    let stamped = await acknowledgeFrame(
       { frameRuntime },
-      acknowledgeRoute.sessionID,
-      acknowledgeRoute.frameID,
+      readRoute.sessionID,
+      readRoute.frameID,
     );
-    if (!acknowledged)
-      throw httpError(404, `Unknown frame: ${acknowledgeRoute.frameID}`);
+    if (!stamped)
+      throw httpError(404, `Unknown frame: ${readRoute.frameID}`);
 
     writeJSON(response, 200, {
       data: {
+        read: true,
+        // Deprecated alias: pre-rename clients read `acknowledged`.
         acknowledged: true,
-        frameID: acknowledgeRoute.frameID,
+        frameID: readRoute.frameID,
       },
     });
     return true;

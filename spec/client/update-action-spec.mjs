@@ -75,8 +75,8 @@ test('Acknowled acknowledges the ORIGIN session, never the selected one', async 
   assert.equal(handled, true);
   assert.equal(app._posts.length, 1, 'exactly one POST');
   assert.equal(app._posts[0].url,
-    '/api/v1/sessions/ses_origin/frames/f_up/acknowledge',
-    'the URL carries the frame origin (spec 12)');
+    '/api/v1/sessions/ses_origin/frames/f_up/read',
+    'the URL carries the frame origin (spec 12) and the Slice B /read route');
   assert.equal(textarea.value, '', 'acknowledge never touches the composer');
 });
 
@@ -92,8 +92,8 @@ test('the read intent acknowledges the ORIGIN session and never touches the comp
   assert.equal(handled, true);
   assert.equal(app._posts.length, 1, 'exactly one POST');
   assert.equal(app._posts[0].url,
-    '/api/v1/sessions/ses_origin/frames/f_up/acknowledge',
-    'the URL carries the frame origin (spec 12)');
+    '/api/v1/sessions/ses_origin/frames/f_up/read',
+    'the read intent uses the Slice B /read route too');
   assert.equal(textarea.value, '', 'a read never writes into the composer');
 });
 

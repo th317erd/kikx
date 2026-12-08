@@ -46,7 +46,12 @@ const ROWS = [
 // session transcript where messages always show.
 const ACK_ROWS = [
   row(`${SESSION_A}0000000000000060-AgentProgress-p1.json`, 6000, {
-    type: 'AgentProgress', acknowledged_at: 99, content: { text: 'acknowledged update' },
+    type: 'AgentProgress', read_at: 99, content: { text: 'acknowledged update' },
+  }),
+  // Slice B back-compat: frames stamped before the rename carry only the
+  // deprecated acknowledged_at — they must keep being admitted the same way.
+  row(`${SESSION_A}0000000000000065-AgentProgress-p1b.json`, 6500, {
+    type: 'AgentProgress', acknowledged_at: 77, content: { text: 'legacy acknowledged update' },
   }),
   row(`${SESSION_A}0000000000000070-AgentProgress-p2.json`, 7000, {
     type: 'AgentProgress', content: { text: 'still going' },
@@ -63,7 +68,8 @@ test('read gate: acknowledged items leave the default feed and return with f_rea
     ...parseFeedParams(new URLSearchParams('')), limit: 100,
   });
   const defaultTexts = dflt.frames.map((frame) => frame.content?.text);
-  assert.ok(!defaultTexts.includes('acknowledged update'), 'top-level acknowledged_at excluded by default');
+  assert.ok(!defaultTexts.includes('acknowledged update'), 'top-level read_at excluded by default');
+  assert.ok(!defaultTexts.includes('legacy acknowledged update'), 'deprecated acknowledged_at excluded too (back-compat)');
   assert.ok(!defaultTexts.includes('acknowledged?'), 'question acknowledgedAt excluded by default');
   assert.ok(defaultTexts.includes('still going'), 'an unacknowledged Update stays');
   assert.ok(defaultTexts.includes('hello world'), 'unacknowledged frames untouched');

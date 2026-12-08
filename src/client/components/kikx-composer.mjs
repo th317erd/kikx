@@ -193,7 +193,7 @@ export async function applyUpdateAction(app, detail = {}) {
   if (!frameID || !sessionID)
     return false;
 
-  let url = `/api/v1/sessions/${encodeURIComponent(sessionID)}/frames/${encodeURIComponent(frameID)}/acknowledge`;
+  let url = `/api/v1/sessions/${encodeURIComponent(sessionID)}/frames/${encodeURIComponent(frameID)}/read`;
   try {
     await app._postJSON?.(url, {});
   } catch (_error) {

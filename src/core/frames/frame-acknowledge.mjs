@@ -1,10 +1,13 @@
 'use strict';
 
-// Acknowledge an Update frame (filter-system §1, spec 21's frame half):
-// AgentProgress / end-turn frames carry `acknowledged_at`, stamped ONLY by an
-// Acknowledge or Respond action — rendering never. Absent = pending; set =
-// acknowledged (the `read` widen row gates feed inclusion off this field).
-// Never touches `hidden`: acknowledgment governs Inbox-feed inclusion only,
+// Read an Update frame (filter-system §1, spec 21's frame half; Slice B
+// rename owner 2026-12-08):
+// AgentProgress / end-turn frames carry `read_at`, stamped ONLY by a
+// Dismiss/read action — rendering never. Absent = unread; set = read (the
+// `read` widen row gates feed inclusion off this field). The deprecated
+// `acknowledged_at` mirror is written alongside so pre-rename readers stay
+// honest until they are retired.
+// Never touches `hidden`: read state governs Inbox-feed inclusion only,
 // and the session transcript always shows the message.
 //
 // Same engine seam as question-frame-patch: a silent merge() so acknowledging
@@ -15,7 +18,7 @@
 const ACK_AUTHOR_ID = 'frame-acknowledge';
 
 /**
- * Stamp `acknowledged_at` on a stored frame. A later qualifying action
+ * Stamp `read_at` on a stored frame. A later qualifying action
  * advances the timestamp (spec 21: "appears/advances on action").
  *
  * Returns `true` when the frame was patched, `false` when there was nothing to
@@ -43,6 +46,8 @@ export async function acknowledgeFrame(context = {}, sessionID = '', frameID = '
 
     entry.frameEngine.merge([ {
       ...existing,
+      read_at: now,
+      // Deprecated mirror for pre-rename readers (Slice B back-compat).
       acknowledged_at: now,
       // `content` must travel whole: a same-id merge REPLACES the frame, so a
       // partial content would drop the Update's text (the exact trap
