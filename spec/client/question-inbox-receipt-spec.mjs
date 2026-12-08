@@ -173,10 +173,11 @@ test('a revised answer shows both the default and the correction, oldest first',
 test('a note never promises a box the row does not render', async () => {
   const { renderInboxQuestionRow } = await import('../../src/client/components/kikx-question-frame.mjs');
 
-  // A closed row has no answer form, so "you can replace it below" would point at
-  // nothing. The frame keeps that promise because its default really is still
-  // revisable; the Inbox row must not copy the sentence. Both notes that can make
-  // the promise are covered.
+  // Owner rule 4 (2026-12-08): the box now renders in EVERY state, so the
+  // frame's "you can replace it below" promise is honest by construction.
+  // The note copy must still never send a reader hunting for a control that
+  // some other path might hide — both notes that can make the promise are
+  // covered, and the box is asserted present so the promise stays true.
   let live = renderInboxQuestionRow(app, question({
     answer: 'declined to say',
     answerSource: 'default',
@@ -184,8 +185,8 @@ test('a note never promises a box the row does not render', async () => {
     settleAfter: 60000,
   }));
 
-  assert.equal(live.querySelector('.kikx-question-card__input'), null,
-    'precondition: this row really has no box');
+  assert.ok(live.querySelector('.kikx-question-card__input'),
+    'rule 4: the row really does render the box, so a promise of it is honest');
 
   let liveNote = live.querySelector('.kikx-question-card__receipt-note');
   assert.ok(liveNote, 'a default explains itself');

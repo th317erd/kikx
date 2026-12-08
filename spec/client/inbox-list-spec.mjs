@@ -239,16 +239,19 @@ test('an empty or whitespace-only answer never calls onSubmit', () => {
   assert.equal(calls, 0, 'a blank answer must not be posted');
 });
 
-test('a terminal question does not offer an answer box', () => {
-  let node = renderInboxQuestionRow({}, question({ status: 'answered' }));
+test('a terminal question STILL offers the answer box — reposting is always allowed (owner rework #4)', () => {
+  let node = renderInboxQuestionRow({}, question({ status: 'answered', answer: 'sqlite', answerSource: 'user' }));
   assert.ok(node, 'a closed question still renders');
 
-  // The card hides the form for terminal rows; an offered box that would 409 is
-  // worse than showing the row read-only.
-  assert.equal(byClass(node, 'kikx-question-card__input').length, 0,
-    'terminal rows must not present a submittable answer control');
-  assert.equal(byClass(node, 'kikx-question-card__answer').length, 0);
-  assert.match(String(node.textContent ?? ''), /answered/);
+  // Owner rule (rework #4, 2026-12-08): answers are never editable; posting
+  // again is the ONLY way to change one, so every terminal state keeps the
+  // submittable form. The old contract (hide the box because a second POST
+  // would 409) is retired — the server accepts reposts.
+  assert.equal(byClass(node, 'kikx-question-card__input').length, 1,
+    'terminal rows keep the answer box for re-posting');
+  assert.equal(byClass(node, 'kikx-question-card__submit').length, 1,
+    'and a submit control');
+  assert.match(String(node.textContent ?? ''), /replied/, 'the receipt note still shows');
 });
 
 test('an invalid question degrades to null instead of throwing', () => {

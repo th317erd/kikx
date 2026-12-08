@@ -264,16 +264,16 @@ test('a delivered default still offers an editable box, and the submit says what
     answerSource: DEFAULT_ANSWER_SOURCE,
   }));
 
-  // This is the whole point: a terminal question normally has no box. A default
-  // is the one exception, because the person it spoke for was never asked.
+  // Owner rule 4 (2026-12-08): the box is available in EVERY state — reposting
+  // is the only way to change an answer, defaults included.
   assert.equal(byTag(el, 'textarea').length, 1, 'a default must leave the answer box available');
 
   let submit = byClass(el, 'kikx-question-frame__submit')[0];
   assert.ok(submit, 'a default must leave a submit control');
-  assert.match(textOf(submit), /different answer/i, 'the control must say it replaces the default');
+  assert.match(textOf(submit), /Resubmit/i, 'once an answer exists the button says Resubmit');
 });
 
-test('the replacement box asks for a different answer rather than repeating the default', () => {
+test('the box SHOWS the last answer (any source) so it can be edited and re-posted (rule 4)', () => {
   let el = mount(frameWith({
     status: 'answered',
     answer: DEFAULT_TEXT,
@@ -281,46 +281,47 @@ test('the replacement box asks for a different answer rather than repeating the 
   }));
 
   let box = byTag(el, 'textarea')[0];
-  assert.notEqual(box.value, DEFAULT_TEXT, 'the box must not be pre-filled with an answer the user did not give');
+  assert.equal(box.value, DEFAULT_TEXT,
+    'the last answer — default, agent, or user — pre-fills the box; change = edit and Resubmit');
 });
 
 // --- the cases that must NOT become editable ------------------------------
 
-test('a human answer stays read-only: no box, no submit, labelled as the user\'s', () => {
+test('a human answer keeps its receipt AND offers re-posting (rule 4: never editable in place)', () => {
   let el = mount(frameWith({
     status: 'answered',
     answer: REAL_TEXT,
     answerSource: USER_ANSWER_SOURCE,
   }));
 
-  assert.equal(byTag(el, 'textarea').length, 0, 'a human answer must not be editable');
-  assert.equal(byClass(el, 'kikx-question-frame__submit').length, 0);
+  assert.equal(byTag(el, 'textarea').length, 1, 'the box stays: change = post again, never edit');
+  assert.equal(byClass(el, 'kikx-question-frame__submit').length, 1, 'and a Resubmit control');
 
   let receipt = bySource(el, USER_ANSWER_SOURCE)[0];
   assert.ok(receipt, 'a human answer must be marked with its provenance');
   assert.match(textOf(byClass(receipt, 'kikx-question-frame__answer-label')[0]), /^You replied$/);
 });
 
-test('an answer with no recorded provenance is treated as read-only, not up for editing', () => {
+test('an answer with no recorded provenance still offers re-posting — and still guesses no source', () => {
   // This is the pre-existing data shape: every question answered before
-  // provenance was written has `answerSource: null`. Guessing "user" here would
-  // hide the affordance; guessing "default" would offer to overwrite an answer
-  // a person really gave. Neither guess is acceptable, so neither is made.
+  // provenance was written has `answerSource: null`. Reposting needs no guess:
+  // rule 4 keeps the box in every state, while the receipts stay unlabelled
+  // rather than inventing an author.
   let el = mount(frameWith({ status: 'answered', answer: 'yes' }));
 
-  assert.equal(byTag(el, 'textarea').length, 0);
+  assert.equal(byTag(el, 'textarea').length, 1, 'the box is always available');
   assert.equal(bySource(el, DEFAULT_ANSWER_SOURCE).length, 0);
   assert.equal(bySource(el, USER_ANSWER_SOURCE).length, 0);
 });
 
-test('a dismissed question is read-only even if a default somehow set its source', () => {
+test('a dismissed question still offers re-posting even if a default set its source (rule 4)', () => {
   let el = mount(frameWith({
     status: 'dismissed',
     answer: DEFAULT_TEXT,
     answerSource: DEFAULT_ANSWER_SOURCE,
   }));
 
-  assert.equal(byTag(el, 'textarea').length, 0);
+  assert.equal(byTag(el, 'textarea').length, 1, 'ALWAYS allowed to post an answer');
 });
 
 // --- submission ------------------------------------------------------------
@@ -427,8 +428,10 @@ test('a question already revised shows the default AND the answer that replaced 
   assert.equal(answers.length, 1);
   assert.match(textOf(answers[0]), /stack trace/);
 
-  // Already corrected, so there is nothing left to edit: this is a record.
-  assert.equal(byTag(el, 'textarea').length, 0);
+  // Already corrected once — and rule 4 (2026-12-08) says a correction is
+  // always available: the box stays, prefilled with the LAST answer.
+  assert.equal(byTag(el, 'textarea').length, 1, 'the box never goes away');
+  assert.equal(byTag(el, 'textarea')[0].value, REAL_TEXT, 'prefilled with the latest answer');
 });
 
 test('an open question renders no answer receipt at all', () => {

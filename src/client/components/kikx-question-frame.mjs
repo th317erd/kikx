@@ -252,6 +252,10 @@ export class KikxQuestionFrame extends HTMLElement {
     let drafted = getAnswerDraft(drafts, question.id);
     if (drafted !== '')
       answerInput.value = drafted;
+    else if (typeof question.answer === 'string' && question.answer !== '')
+      // Owner rule (rework #4): the box SHOWS the last answer from ANY source
+      // (default, agent, or user) so it can be edited and re-posted.
+      answerInput.value = question.answer;
 
     if (typeof answerInput.addEventListener === 'function') {
       answerInput.addEventListener('input', () => {
@@ -296,11 +300,13 @@ export class KikxQuestionFrame extends HTMLElement {
     // what was answered.
     let answered = question.status !== 'open';
     let revisable = isRevisableDefaultAnswer(question);
-    // A settled row keeps no box: its receipt window has run out, and the note
-    // plus countdown replace the form (inbox-receipt/settle specs). Revisable
-    // defaults keep their box only while the window is live.
-    let editable = (!answered || revisable) && !settledFor;
-    let submitLabel = revisable ? DEFAULT_ANSWER_SUBMIT : 'Answer';
+    // Owner rules (rework #3 + #4, 2026-12-08): the form stays available in
+    // EVERY state — answers are never editable, so posting again is the only
+    // way to change one, and "always allowed" means even a settled/terminal
+    // row keeps its box. The graceful close shows as the countdown note
+    // beside it (rule 3); submitting again re-posts (rule 4).
+    let editable = true;
+    let submitLabel = answered ? 'Resubmit' : (revisable ? DEFAULT_ANSWER_SUBMIT : 'Answer');
     this._submitLabel = submitLabel;
 
     // A confirmed row keeps its box only so a mistake stays fixable, and it says

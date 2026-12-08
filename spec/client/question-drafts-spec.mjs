@@ -185,15 +185,17 @@ test('a card with no stored draft renders an empty box', () => {
   );
 });
 
-test('a terminal card renders no answer box at all, so no draft is restored', () => {
+test('a terminal card KEEPS its box and restores the draft that survived the close (rules 3+4)', () => {
   let store = createDraftStore();
   let app = { ownerDocument: document };
   setAnswerDraft(store, 'q_1', 'text typed before it was answered elsewhere');
 
   let card = renderBound(app, question({ id: 'q_1', status: 'answered' }), store);
 
-  assert.ok(!inputOf(card), 'an answered row is read-only, so there is no box to restore into');
-  assert.ok(String(card.className).includes(CARD), 'the card itself still renders, just without a box');
+  assert.ok(inputOf(card), 'rule 4: the box is always available, so the draft has somewhere to land');
+  assert.equal(inputOf(card).value, 'text typed before it was answered elsewhere',
+    'rule 3: text typed through a close survives into the kept box');
+  assert.ok(String(card.className).includes(CARD), 'the card itself still renders');
 });
 
 test('question draft mutations are exact and contained to the question key', () => {

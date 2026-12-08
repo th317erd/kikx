@@ -48,7 +48,7 @@ test('an open question renders an answer box and no receipt', async () => {
   assert.notEqual(card.getAttribute('data-question-settled'), 'true');
 });
 
-test('a settled row says "You replied." and offers the countdown instead of a box', async () => {
+test('a settled row says "You replied." — countdown AND the box (rules 3+4)', async () => {
   const { renderInboxQuestionRow } = await import('../../src/client/components/kikx-question-frame.mjs');
   let card = renderInboxQuestionRow(app, question({
     status: 'answered',
@@ -57,7 +57,10 @@ test('a settled row says "You replied." and offers the countdown instead of a bo
   }));
 
   let note = card.querySelector('.kikx-question-card__closed');
-  assert.equal(card.querySelector('.kikx-question-card__input'), null, 'a settled row has no box to answer');
+  // Rule 4 (2026-12-08): posting an answer is ALWAYS allowed — the settled
+  // row keeps its box beside the countdown (rule 3), not instead of it.
+  assert.ok(card.querySelector('.kikx-question-card__input'),
+    'the settled row keeps the answer box for re-posting');
   assert.ok(note, 'the row says what happened');
   assert.equal(note.textContent, 'You replied.');
   assert.equal(card.getAttribute('data-question-settled'), 'true');

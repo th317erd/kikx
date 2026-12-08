@@ -162,20 +162,22 @@ test('a high-priority question is marked; a normal one is not', () => {
 
 // --- rendering: terminal question -----------------------------------------
 
-// This is the 409 guard. `POST /api/v1/questions/:id/answer` returns 409 for a
-// terminal question (assertOpen), so rendering a box there would invite the
-// user to hit an error the UI could have prevented.
+// Owner rework #4 (2026-12-08): answers are NEVER editable, so posting again
+// is the only way to change one — "posting an answer needs to always be
+// allowed, even when one has already been posted." Every terminal state
+// therefore keeps the box and a Resubmit control (the server accepts
+// reposts), while the status note still says what happened.
 for (let status of ['answered', 'dismissed', 'undeliverable']) {
-  test(`a ${status} question renders read-only, with no answer box and no submit`, () => {
+  test(`a ${status} question STILL offers the box and a Resubmit (owner rule: always allowed)`, () => {
     let el = mount(frameWith({ status }));
 
-    assert.equal(byTag(el, 'textarea').length, 0, 'no answer box for a terminal question');
-    assert.equal(byClass(el, 'kikx-question-frame__submit').length, 0, 'no submit for a terminal question');
+    assert.equal(byTag(el, 'textarea').length, 1, 'the answer box stays in every state');
+    assert.equal(byClass(el, 'kikx-question-frame__submit').length, 1, 'and a submit control');
+    assert.equal(textOf(byClass(el, 'kikx-question-frame__submit')[0]), 'Resubmit',
+      'once an answer exists the button says what it will do');
 
     let answered = byClass(el, 'kikx-question-frame__answered');
     assert.equal(answered.length, 1);
-    // The old copy interpolated the status into its own name
-    // ("Answered (answered)."), which said nothing about the answer.
     let expected = status === 'answered' ? 'Answered.' : `Closed: ${status}.`;
     assert.equal(textOf(answered[0]), expected);
 
@@ -305,7 +307,8 @@ test('updateFrame swaps an open question for its answered state without stacking
   el.updateFrame(frameWith({ status: 'answered' }), {});
 
   assert.equal(byClass(el, 'kikx-question-frame__card').length, 1, 'exactly one card after update');
-  assert.equal(byTag(el, 'textarea').length, 0);
+  assert.equal(byTag(el, 'textarea').length, 1,
+    'rule 4: the box survives the swap — answering never removes the way to re-post');
   assert.equal(textOf(byClass(el, 'kikx-question-frame__answered')[0]), 'Answered.');
 });
 
@@ -367,11 +370,14 @@ test('a frame send reports busy, then replaces the form with the answer', async 
   assert.equal(textOf(label), 'You replied');
 });
 
-test('an already-answered question shows the answer it holds', () => {
+test('an already-answered question shows the answer it holds, prefilled for re-posting (rule 4)', () => {
   let el = mount(frameWith({ status: 'answered', answer: 'Postgres, port 5434.' }));
 
-  assert.equal(byTag(el, 'textarea').length, 0, 'no box for an answered question');
-  assert.equal(byClass(el, 'kikx-question-frame__submit').length, 0, 'no submit either');
+  assert.equal(byTag(el, 'textarea').length, 1, 'the box stays — reposting is always allowed');
+  assert.equal(byTag(el, 'textarea')[0].value, 'Postgres, port 5434.',
+    'prefilled with the LAST answer from whatever source, ready to edit and re-send');
+  assert.equal(byClass(el, 'kikx-question-frame__submit').length, 1, 'and the Resubmit control');
+  assert.equal(textOf(byClass(el, 'kikx-question-frame__submit')[0]), 'Resubmit');
 
   let given = byClass(el, 'kikx-question-frame__answer-text');
   assert.equal(given.length, 1);

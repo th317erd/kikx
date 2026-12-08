@@ -224,7 +224,7 @@ test('a card rendered for a terminal question is marked closed, not idle', () =>
 
   assert.ok(card);
   assert.equal(card.querySelector('kikx-question-frame').getAttribute(STATE), 'closed');
-  assert.equal(byClass(card, SUBMIT).length, 0, 'a closed row offers no submit control');
+  assert.equal(byClass(card, SUBMIT).length, 1, 'rule 4: even a closed row keeps its Resubmit control');
 });
 
 // --- The notice -------------------------------------------------------------
