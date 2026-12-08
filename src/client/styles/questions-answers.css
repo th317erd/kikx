@@ -383,8 +383,9 @@
   margin-left: auto;
   flex: none;
 }
-.kikx-update__dismiss--read,
-.kikx-update__dismiss--read:hover {
+.kikx-frame__meta > .kikx-update__dismiss--read.kikx-update__dismiss,
+.kikx-frame__meta > .kikx-update__dismiss--read.kikx-update__dismiss:hover {
+  /* Beats frame-colors' direct-child tint (0,2,1) for the titlebar mount. */
   color: #2ea043;
   border-color: #2ea043;
 }

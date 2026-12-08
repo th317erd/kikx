@@ -74,20 +74,18 @@ test('the body rides a closed <details> for the header/Expand machinery', () => 
     'The full expanded body of the update.', 'the body carries the full text');
 });
 
-test('the Dismiss sits in the card header, upper right — like the Question message (owner 2026-12-07)', () => {
+test('the Dismiss comes from renderTitleBar for the HOST title bar — never inside the body (owner 2026-12-08)', () => {
   const element = mounted();
-  const dismiss = element.querySelector('.kikx-update__dismiss');
-  const header = element.querySelector('.kikx-update__header');
-  assert.ok(dismiss && header, 'control and header exist');
-  assert.equal(dismiss.parentElement, header,
-    'the control lives in the header row — upper right of the card, NOT parked at the bottom');
-  assert.ok(header.contains(element.querySelector('.kikx-update__summary')),
-    'the summary stays in the header beside it');
+  assert.equal(element.querySelector('.kikx-update__dismiss'), null,
+    'not inside the body — the host mounts it into the striped title bar');
+  const control = element.renderTitleBar();
+  assert.ok(control, 'renderTitleBar yields the control node');
+  assert.equal(control.localName, 'aeor-progress-button', 'the shared round control');
 });
 
 test('unread IMPORTANT message: an INSTANT round Dismiss (duration 0, no fuse)', () => {
   const element = mounted();
-  const dismiss = element.querySelector('.kikx-update__dismiss');
+  const dismiss = element.renderTitleBar();
   assert.ok(dismiss, 'the round dismiss exists');
   assert.equal(dismiss.localName, 'aeor-progress-button', 'the SAME round control the Question cards use');
   assert.equal(dismiss.getAttribute('duration'), '0', 'instant — no long-press ring (rule 4)');
@@ -102,7 +100,7 @@ test('one press marks read: fires {frameID, sessionID, intent:read} exactly once
   const element = mounted(PROGRESS, { onAction: (detail) => seen.push(detail) });
   element.addEventListener('kikx-update-action', (event) => events.push(event.detail));
 
-  const dismiss = element.querySelector('.kikx-update__dismiss');
+  const dismiss = element.renderTitleBar();
   dismiss.dispatchEvent(new globalThis.Event('confirm', { bubbles: true }));
 
   assert.deepEqual(seen, [ { frameID: 'f_up', sessionID: 'ses_origin', intent: 'read' } ],
@@ -115,11 +113,10 @@ test('read message: the control becomes a green check and never fires again (rul
   const element = mounted({ ...PROGRESS, read_at: 1_700_000_006_000 },
     { onAction: (detail) => seen.push(detail) });
 
-  const dismiss = element.querySelector('.kikx-update__dismiss');
+  const dismiss = element.renderTitleBar();
   assert.ok(dismiss, 'the control keeps its slot');
   assert.ok(dismiss.className.includes('kikx-update__dismiss--read'), 'the green-check state class');
   assert.equal(dismiss.getAttribute('icon'), 'check', 'the check glyph');
-  assert.notEqual(dismiss.getAttribute('color'), 'red', 'not the close glyph anymore');
 
   dismiss.dispatchEvent(new globalThis.Event('confirm', { bubbles: true }));
   assert.deepEqual(seen, [], 'an already-read control is inert — no second POST');

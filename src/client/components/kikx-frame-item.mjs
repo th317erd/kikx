@@ -5,6 +5,7 @@ import './kikx-coordination-frame.mjs';
 // The Update card (filter-system §1): registers <kikx-update-frame> for
 // AgentProgress + end-turn frames — side-effect import, like its siblings.
 import './kikx-update-frame.mjs';
+import { MessageFrameElement, isDismissableFrameType } from './message-frame-element.mjs';
 import { isCoordinationWakeFrame } from '../../shared/coordination-visibility.mjs';
 import { buildFrameQuickActions, quickActionSpecForFrame, syncExpandCollapseButton } from './kikx-frame-quick-actions.mjs';
 import { elements, $, cleanupBindings } from '../lib/aeor-ui.mjs';
@@ -274,11 +275,12 @@ export class KikxFrameItem extends HTMLElement {
         this._contentTag = null;
         this._lastMarkdownText = null;
       } else {
-        meta = this._buildFrameMeta(frame, compact);
-        // Compact frames keep only their summary and command preview in the DOM.
-        // The tool card/output subtree is built on first expansion, not eagerly.
+        // Content first: components may contribute their title-bar control
+        // (template step renderTitleBar — owner placement: dismiss between
+        // author/time and the caption).
         if (!compact)
           content = buildFrameContent(this, frame);
+        meta = this._buildFrameMeta(frame, compact, this._titleBarNodeFor(frame, content));
       }
 
       cleanupBindings(this);
@@ -679,7 +681,29 @@ export class KikxFrameItem extends HTMLElement {
     return indicator;
   }
 
-  _buildFrameMeta(frame, compact = false) {
+  _titleBarNodeFor(frame, content) {
+    if (!isDismissableFrameType(frame?.type))
+      return null;
+
+    const child = content?.firstElementChild;
+    if (child && typeof child.renderTitleBar === 'function')
+      return child.renderTitleBar();
+
+    // Question keeps its in-content close until its own migration (next
+    // slice) — never give it the default mark-read action.
+    if (frame.type === 'Question')
+      return null;
+
+    // Plain AgentMessage (no component): the base factory, dispatched from
+    // the item so it bubbles to the app's read listener.
+    return MessageFrameElement.createDismissControl(frame, (detail) => {
+      this.dispatchEvent(new CustomEvent('kikx-update-action', {
+        detail, bubbles: true, composed: true,
+      }));
+    });
+  }
+
+  _buildFrameMeta(frame, compact = false, titleBarNode = null) {
     let timestamp = frameTimestamp(frame);
     let main = div.class('kikx-frame__meta-main')(
       strong(frameDisplayLabel(frame, this._appState)),
@@ -697,6 +721,7 @@ export class KikxFrameItem extends HTMLElement {
 
     return div.class('kikx-frame__meta')(
       main,
+      titleBarNode,
       buildHeaderStatus(frame, compact, this._appState),
     ).build(document);
   }

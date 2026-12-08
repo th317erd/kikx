@@ -1,5 +1,7 @@
 'use strict';
 
+import { MessageFrameElement } from './message-frame-element.mjs';
+
 // The Update message card (filter-system §1, redesigned by owner ruling
 // 2026-12-06): the coordinator's progress and end-turn calls ("IMPORTANT"
 // messages = AgentProgress + EndTurnToolFrame) render as a collapsed
@@ -23,7 +25,7 @@
 // through the bubbling `kikx-update-action` event: { frameID, sessionID,
 // intent: 'read' } — the app maps it to POST .../read (spec 21).
 
-export class KikxUpdateFrame extends HTMLElement {
+export class KikxUpdateFrame extends MessageFrameElement {
   constructor() {
     super();
     this._frame = null;
@@ -33,15 +35,12 @@ export class KikxUpdateFrame extends HTMLElement {
     this._summary = null;
     this._details = null;
     this._body = null;
-    this._dismiss = null;
-    this._fired = false;
   }
 
   updateFrame(frame, appState = {}, options = {}) {
     this._frame = frame || null;
     this._appState = appState;
     this._handlers = options.handlers || null;
-    this._fired = false;
     this._ensureStructure();
     this._render();
   }
@@ -70,41 +69,20 @@ export class KikxUpdateFrame extends HTMLElement {
     this._body.className = 'kikx-update__body';
     this._details.append(this._body);
 
-    // The SAME round control the Question cards wear (owner rule 4), minus
-    // every hold/fuse attribute: duration 0 = the press fires immediately.
-    this._dismiss = document.createElement('aeor-progress-button');
-    this._dismiss.className = 'kikx-update__dismiss';
-    this._dismiss.setAttribute('icon', 'close');
-    this._dismiss.setAttribute('label', 'Dismiss');
-    this._dismiss.setAttribute('title', 'Dismiss');
-    this._dismiss.setAttribute('size', '1.75rem');
-    this._dismiss.setAttribute('duration', '0');
-    this._dismiss.addEventListener('confirm', () => this._onDismiss());
-
-    header.append(this._dismiss);
+    // The dismiss control lives in the HOST title bar via renderTitleBar
+    // (base class) — never inside the body (owner placement rule).
     root.append(header, this._details);
     this.appendChild(root);
   }
 
-  _onDismiss() {
-    // Rule 6: already read = inert (the green check is display-only).
-    // Rule 5: one press = mark read; never removes the message. The fired
-    // latch makes a double event harmless without any in-flight machinery.
-    if (this._fired || this._frame?.read_at)
-      return;
-
-    this._fired = true;
-    let detail = {
-      frameID: this._frame?.id || '',
-      // Spec 12: acts on the frame's ORIGIN session — at scope=all there may
-      // be no selected session at all.
-      sessionID: this._frame?.sessionID || '',
-      intent: 'read',
-    };
+  /**
+   * Owner rules 3+5: press = mark read (never removes). The component's
+   * injected handler rides along (unit specs pin onAction), then the base
+   * dispatches the bubbling event the app listener maps to the read POST.
+   */
+  dismissAction(detail) {
     this._handlers?.onAction?.(detail);
-    this.dispatchEvent(new CustomEvent('kikx-update-action', {
-      detail, bubbles: true, composed: true,
-    }));
+    super.dismissAction(detail);
   }
 
   _render() {
@@ -124,20 +102,6 @@ export class KikxUpdateFrame extends HTMLElement {
       ? content.full
       : text;
     setText(this._body, full);
-
-    // Rule 6: read swaps the control to the green check, label included.
-    let read = Boolean(this._frame?.read_at);
-    if (read) {
-      this._dismiss.setAttribute('icon', 'check');
-      this._dismiss.setAttribute('label', 'Acknowledged');
-      this._dismiss.setAttribute('title', 'Acknowledged');
-      this._dismiss.classList.add('kikx-update__dismiss--read');
-    } else {
-      this._dismiss.setAttribute('icon', 'close');
-      this._dismiss.setAttribute('label', 'Dismiss');
-      this._dismiss.setAttribute('title', 'Dismiss');
-      this._dismiss.classList.remove('kikx-update__dismiss--read');
-    }
   }
 }
 
