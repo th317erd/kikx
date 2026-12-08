@@ -148,6 +148,23 @@ test('Puppeteer mobile: a drag at the bottom is never fought by the live follow'
     const scrollTop = () => page.evaluate(() => document.querySelector('.kikx-frame-list')?.scrollTop ?? null);
     const followState = () => page.evaluate(() =>
       document.querySelector('.kikx-frame-list')?.closest('aeor-scrollview')?.follow ?? null);
+
+    // A fixed sleep before an assertion about follow mode is a guess about how
+    // long startup takes. It is the reason this spec flaked: 1 failure in 6 lane
+    // runs at line 195 ("the reader starts in follow mode at the bottom"), while
+    // green 5/5 solo — under load the app had not entered follow mode yet, so the
+    // assertion failed on correct behaviour. Wait for the state the assertions
+    // are about instead of sleeping at it.
+    const waitFor = async (predicate, what, timeout = 15000) => {
+      const started = Date.now();
+      for (;;) {
+        if (await predicate())
+          return;
+        if (Date.now() - started > timeout)
+          throw new Error(`timed out after ${timeout}ms waiting for ${what}`);
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+    };
     const resetProbe = () => page.evaluate(() => {
       window.__fg.progWrites.length = 0;
       window.__fg.jumps.length = 0;
@@ -184,7 +201,8 @@ test('Puppeteer mobile: a drag at the bottom is never fought by the live follow'
       await swipe(650, 120, { steps: 20, stepMs: 10 });
       await new Promise((resolve) => setTimeout(resolve, 120));
     }
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await waitFor(async () => (await followState()) === true && (await scrollTop()) !== null,
+      'the reader to enter follow mode at the bottom');
     await resetProbe();
     const bottomAtStart = await scrollTop();
     const distanceFromBottom = await page.evaluate(() => {

@@ -66,7 +66,12 @@ test('Puppeteer Hidden filter reveals hidden and soft-deleted frames', async (t)
     let before = await page.evaluate(() => [ ...document.querySelectorAll('kikx-frame-item[data-frame-id]') ].map((item) => item.dataset.frameId));
     assert.deepEqual(before, [ 'visible_1' ], 'hidden and deleted frames stay out by default');
 
-    await page.click('.kikx-frame-filter__button');
+    await page.waitForSelector('.kikx-frame-filter__button', { timeout: 15000 });
+    // Query and click INSIDE the page, in one synchronous turn. page.click()
+    // resolves a node first and clicks it second; the shell re-renders between
+    // those two steps and Puppeteer throws "Node is detached from document" —
+    // the exact failure this spec produced twice in eight lane runs.
+    await page.evaluate(() => { document.querySelector('.kikx-frame-filter__button')?.click(); });
     await page.waitForSelector('[data-filter-key="deleted"]', { timeout: 10000 });
     let gateLabel = await page.$eval('[data-filter-key="deleted"] .kikx-frame-filter__label', (node) => node.textContent.trim());
     assert.equal(gateLabel, 'Hidden');
@@ -113,15 +118,21 @@ test('Puppeteer search filters a fresh paged thread without a whole-session scan
     await page.goto(`${fixture.baseURL}/?session=session_search`, { waitUntil: 'domcontentloaded', timeout: 15000 });
     await page.waitForFunction(() => document.querySelectorAll('kikx-frame-item[data-frame-id]').length === 3, { timeout: 15000 });
 
-    let input = await page.$('.kikx-session-search input');
-    await input.click();
+    // No held handle: the search input is re-resolved before each use, because a
+    // shell rebuild replaces the node and an ElementHandle captured earlier is
+    // then detached (same class as above).
+    const focusSearch = () => page.evaluate(() => {
+      document.querySelector('.kikx-session-search input')?.focus();
+    });
+    await page.waitForSelector('.kikx-session-search input', { timeout: 15000 });
+    await focusSearch();
     await page.keyboard.type('beta');
     await page.waitForFunction(() => {
       let ids = [ ...document.querySelectorAll('kikx-frame-item[data-frame-id]') ].map((item) => item.dataset.frameId);
       return ids.length === 1 && ids[0] === 'user_2';
     }, { timeout: 15000 });
 
-    await input.click();
+    await focusSearch();
     await page.keyboard.down('Control');
     await page.keyboard.press('A');
     await page.keyboard.up('Control');
