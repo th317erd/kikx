@@ -686,6 +686,34 @@ Carried from the feature discussion; blocking only at S8:
 - **2026-12-05 (PIVOT — Inbox = filter on the current session; "Include sub-sessions")** — owner: ① Inbox becomes a **filter on the open session** (not the all-sessions feed); ② the descendant inclusion is a **togglable row named "Include sub-sessions"**, **default OFF (current session only)**; ③ the `scope=all` feed is **retained for now** (route default + future surface). Mechanics accepted: two-step = `listSessionTree()` (session records only) + in-memory `descendantSessionIDs` walk, then ONE frame query with the resolved serve-set; sequence = measure first, promote to a `session_id` expression index only if numbers argue; tree read stays per-request (questions-store precedent). Wire rides `f_subsessions` (zero new parsers); route normalizes to exact-set + `scope=all` for the core. §3/§4/§6/§7/§10.1/§13 updated (seeds 24–25). **OPEN (parked):** what the sidebar Inbox badge/row CLICKS TO under the pivot (session-scoped filter entry vs the retained scope=all feed)? **ANSWERED:** the sidebar Inbox sets the exact Inbox preset (`type=end-turn,progress,question`, `subsessions=true`, all other filters reset, `q` cleared), undoable via the preset-undo toast; `scope` = whatever session is open.
 - **2026-12-05 (preset rulings + Zav)** — owner: the sidebar Inbox = the exact preset above with EVERY other filter reset (a declared full-reset Transition, undoable by toast — §7/§9 updated, seed 26); resting toggle default stays OFF outside the preset; and **owner approved asking Zav** about his restart-rearming test processes (message delivered to his session).
 
+- **2026-12-08 (Question rework — close behaviour and repostable answers)** — the
+  Inbox's Question rows were reworked under the owner's rules. Landed:
+  **Q1** a collapsed Summary with closed Details instead of a wall of text
+  (`954bddcb`); **Q2** the "User Message" caption with the question icon
+  (`5e48435b`); **rule 3** no Question disappears instantly — every close (agent
+  revoke, answered in another tab, the X, the bottom Dismiss) rides the existing
+  receipt window at its current duration, and the typed draft survives until the
+  row is retired (`72e034b4`, window stamped in `applyQuestionEvent` by
+  `d161945f`, draft clearing moved to `retireExpiredQuestionRows`); **rule 4**
+  answers are never editable, so the box always remains, prefills the last answer
+  from any source (default, agent or user), reads `Answer` until an answer exists
+  and `Resubmit` afterwards, and a re-post is always accepted — server side
+  included (`54fe00ba`); and the ask-user **summary is bot-provided and
+  required** (1–160 chars, rendered verbatim, `d624c091`).
+  **Clarification A:** the repost wrapper is one fixed prefix —
+  `The user has updated their response to the following question:` — followed by
+  the current question and the new answer, with no diff and no edited/updated
+  split. **Clarification B:** the word "Updated" is used always, one consistent
+  phrasing.
+  Follow-on fixes on the same seam: the X no longer relabels an already-answered
+  row as dismissed when its own request fails (`034357b4`, pinned by
+  `spec/client/question-close-paths-spec.mjs`), and the browser estate was
+  repaired around the S4 signature gate (`035c8359`, `5cf236c5`, `765f8414`).
+  **Citation scope:** the owner's list numbered eight rules; rules 1, 2, 5, 6, 7
+  and 8 predate this plan's scope and are not recorded anywhere in this
+  repository, so this entry cites only the rules it can source. §17 does not
+  restate them rather than paraphrase them from memory.
+
 ## 18. Done — 2026-12-06 (wake-driven campaign complete)
 
 All eight slices and all 26 spec seeds landed, red-first, one green
