@@ -73,10 +73,27 @@ test('18. setSource with preserveItems keeps surviving keyed nodes identical (ru
       };
     };
 
-    const settle = () => new Promise((resolve) => setTimeout(resolve, 150));
+    // A fixed 150ms after setSource is a guess, not a condition: under lane load
+    // the render has not finished, `before` comes back short and the identity
+    // assertions fail on a correct implementation. This spec flaked at
+    // concurrency 4 AND 2 while passing 3/3 solo. Poll for the state we actually
+    // need instead of sleeping at it.
+    const waitFor = async (predicate, what, timeout = 10000) => {
+      const started = Date.now();
+      for (;;) {
+        if (predicate())
+          return;
+        if (Date.now() - started > timeout)
+          throw new Error(`timed out after ${timeout}ms waiting for ${what}`);
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+    };
 
     view.setSource(makeSource([ 'a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7', 'a8' ]));
-    await settle();
+    await waitFor(
+      () => host.querySelectorAll('[data-sv-key]').length >= 5,
+      'the first source to render its items',
+    );
 
     const before = {};
     for (const el of host.querySelectorAll('[data-sv-key]'))
@@ -85,7 +102,10 @@ test('18. setSource with preserveItems keeps surviving keyed nodes identical (ru
     // The filter change: a5..a8 leave the set; a1..a4 survive — exactly the
     // contract rule 4 speaks about.
     view.setSource(makeSource([ 'a1', 'a2', 'a3', 'a4' ]), { preserveItems: true });
-    await settle();
+    await waitFor(
+      () => host.querySelectorAll('[data-sv-key]').length === 4,
+      'the filtered source to swap the window down to four survivors',
+    );
 
     const survivors = {};
     for (const el of host.querySelectorAll('[data-sv-key]'))
