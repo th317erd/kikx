@@ -241,6 +241,28 @@ export class SQLiteConnection extends DatabaseConnectionBase {
     this._frameTypeFn = true;
   }
 
+  // node:sqlite has no regex/glob operator and no split_part; register the two
+  // shared helpers the LIST pushdown needs once per connection (same
+  // double-registration guard as kikx_frame_type). Glob admission wraps the
+  // SAME shared matchGlob the reference implementation calls, so parity is by
+  // construction rather than by a second glob dialect.
+  _ensureGlobFunctions() {
+    if (this._globFns === true)
+      return;
+
+    try {
+      this.sqlite.function('kikx_glob_match', (relative, pattern) =>
+        matchGlob(String(relative ?? ''), String(pattern ?? '')) ? 1 : 0);
+      this.sqlite.function('kikx_basename', (path) => {
+        let value = String(path ?? '');
+        return value.slice(value.lastIndexOf('/') + 1);
+      });
+    } catch {
+      // Already registered on this connection.
+    }
+    this._globFns = true;
+  }
+
   // global route). Glob is filtered in JS like entries() does; rows are
   // bounded by the range + cursors, so the working set is a candidate page,
   // not the table. hasMore = more rows existed past the post-glob slice.
@@ -280,7 +302,70 @@ export class SQLiteConnection extends DatabaseConnectionBase {
     return { items: rows, hasMore };
   }
 
+  // LIST SQL PUSHDOWN (2026-12-08): range + recursive + glob + basename order
+  // + LIMIT/OFFSET execute inside sqlite, so list() is O(page), not
+  // O(directory) — the same fix the PostgreSQL driver carries (measured there:
+  // a 126,620-frame session paid a fixed ~5.5s per page through the legacy
+  // full-range walker). Glob admission runs through a registered UDF wrapping
+  // the shared matchGlob — parity by construction — and basename order through
+  // a basename UDF (node:sqlite has no split_part). SQLite TEXT compares by
+  // UTF-8 bytes, matching the JS comparison for the ASCII basenames the frame
+  // store produces. On ANY error the proven legacy path answers instead.
   async list(prefix, options = {}) {
+    try {
+      return this._listPushdown(prefix, options);
+    } catch (_error) {
+      return this._listLegacy(prefix, options);
+    }
+  }
+
+  _listPushdown(prefix, options = {}) {
+    if (!this.sqlite)
+      throw new Error('not connected');
+
+    let base = normalizePath(prefix);
+    let recursive = options.recursive === true;
+    let glob = options.glob || '**';
+    let offset = Number.isInteger(options.offset) && options.offset > 0 ? options.offset : 0;
+    let limit = Number.isInteger(options.limit) && options.limit >= 0 ? options.limit : null;
+    // substr() is 1-based: skip `base` chars plus the '/' boundary, leaving
+    // the same relative path selectDocumentPaths hands to matchGlob. The
+    // literal is a runtime-computed NUMBER, never caller text.
+    let relStart = base.length + 2;
+    this._ensureGlobFunctions();
+
+    let params = [ ...pathBounds(base) ];
+    let clauses = [ 'path >= ?', 'path < ?' ];
+    params.push(relStart, glob);
+    clauses.push('kikx_glob_match(substr(path, ?), ?) = 1');
+    if (!recursive) {
+      params.push(relStart);
+      clauses.push('substr(path, ?) NOT LIKE \'%/%\'');
+    }
+
+    let where = clauses.join(' AND ');
+    // The count runs WITHOUT page clauses: `total` is the unconditional match
+    // count (the paginate contract), independent of limit/offset.
+    let countRow = this.sqlite.prepare(`SELECT count(*) AS n FROM documents WHERE ${where}`).get(...params);
+    let total = Number(countRow?.n) || 0;
+
+    // Basename-then-path is compareByBasenameThenPath in SQL.
+    let pageParams = [ ...params ];
+    let pageSql = `SELECT path FROM documents WHERE ${where} ORDER BY kikx_basename(path), path LIMIT ?`;
+    pageParams.push(limit == null ? -1 : limit); // -1 = no limit (sqlite needs a LIMIT before OFFSET)
+    if (offset > 0) {
+      pageParams.push(offset);
+      pageSql += ' OFFSET ?';
+    }
+
+    let rows = this.sqlite.prepare(pageSql).all(...pageParams);
+    return { items: rows.map((row) => ({ path: row.path })), total };
+  }
+
+  // The pre-pushdown path, kept verbatim as the fallback: fetch the whole
+  // range, then select + sort + slice in JS. Correct, but O(directory) per
+  // call — exactly the cost this change removes.
+  _listLegacy(prefix, options = {}) {
     let base = normalizePath(prefix);
     let matches = selectDocumentPaths(this._queryPaths(base), prefix, options);
     let items = paginate(matches, options).map((key) => ({ path: key }));

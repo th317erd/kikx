@@ -314,7 +314,79 @@ export class PostgreSQLConnection extends DatabaseConnectionBase {
     return { items: rows, hasMore };
   }
 
+  // LIST SQL PUSHDOWN (2026-12-08): range + recursive + glob + basename order
+  // + LIMIT + OFFSET all execute inside the database, so a page costs one
+  // indexed range scan plus a bounded sort — never two full fetches of the
+  // directory's entire path set. The cost this removes was measured live: a
+  // 126,620-frame session paid a FIXED ~5.5s per frame-page request
+  // (DESCENDANT_QUERY_GLOB has no LIMIT; selectDocumentPaths sorted and
+  // paginate() sliced in JS afterwards), and the frame-counts walker re-ran
+  // that fetch in 1,000-path pages — >120s, timing out. f211a644 pushed COUNTS
+  // down; this is the PAGE half. Admission matches on the path RELATIVE to
+  // the base — the exact string selectDocumentPaths feeds matchGlob — via
+  // globToPGRegexSource, so parity with the shared reference is by
+  // construction (spec/core/database/list-pushdown-spec.mjs pins it). On ANY
+  // error the proven legacy path serves the answer instead (house pattern:
+  // pushdown first, walker as fallback).
   async list(prefix, options = {}) {
+    try {
+      return await this._listPushdown(prefix, options);
+    } catch (_error) {
+      return await this._listLegacy(prefix, options);
+    }
+  }
+
+  async _listPushdown(prefix, options = {}) {
+    let base = normalizePath(prefix);
+    let recursive = options.recursive === true;
+    let glob = options.glob || '**';
+    let offset = Number.isInteger(options.offset) && options.offset > 0 ? options.offset : 0;
+    let limit = Number.isInteger(options.limit) && options.limit >= 0 ? options.limit : null;
+    // substr() is 1-based: skip `base` chars plus the '/' boundary, leaving
+    // the same relative path selectDocumentPaths hands to matchGlob. The
+    // literal is a runtime-computed NUMBER, never caller text.
+    let relStart = base.length + 2;
+
+    let params = [ ...pathBounds(base) ];
+    let clauses = [ 'path COLLATE "C" >= $1', 'path COLLATE "C" < $2' ];
+    let globSource = globToPGRegexSource(glob);
+    if (globSource != null) {
+      params.push(`^(?:${globSource})$`);
+      clauses.push(`substr(path, ${relStart}) ~ $${params.length}`);
+    }
+    if (!recursive)
+      clauses.push(`substr(path, ${relStart}) NOT LIKE '%/%'`);
+
+    let where = clauses.join(' AND ');
+    // The count runs WITHOUT page clauses: `total` is the unconditional match
+    // count (the paginate contract), independent of limit/offset.
+    let countRow = (await this.pool.query(`SELECT count(*)::int AS n FROM documents WHERE ${where}`, params)).rows[0];
+
+    // Basename-then-path is compareByBasenameThenPath in SQL; COLLATE "C"
+    // keeps byte order identical to the JS comparison (frame basenames are
+    // ASCII by construction: order-prefix, type, uuid).
+    let pageParams = [ ...params ];
+    let pageSql = `SELECT path FROM documents WHERE ${where} `
+      + `ORDER BY split_part(path, '/', -1) COLLATE "C", path COLLATE "C"`;
+    if (limit != null) {
+      pageParams.push(limit);
+      pageSql += ` LIMIT $${pageParams.length}`;
+    } else if (offset > 0) {
+      pageSql += ' LIMIT ALL';
+    }
+    if (offset > 0) {
+      pageParams.push(offset);
+      pageSql += ` OFFSET $${pageParams.length}`;
+    }
+
+    let rows = (await this.pool.query(pageSql, pageParams)).rows;
+    return { items: rows.map((row) => ({ path: row.path })), total: Number(countRow?.n) || 0 };
+  }
+
+  // The pre-pushdown path, kept verbatim as the fallback: fetch EVERY matching
+  // path in C-collation order, then select + sort + slice in JS. Correct, but
+  // O(directory) per call — exactly the cost this change removes.
+  async _listLegacy(prefix, options = {}) {
     let base = normalizePath(prefix);
     let globLike = globToSQLLike(options.glob);
     let result = globLike
@@ -494,7 +566,7 @@ export class PostgreSQLConnection extends DatabaseConnectionBase {
   }
 }
 
-import { globToSQLLike } from './glob-sql.mjs';
+import { globToPGRegexSource, globToSQLLike } from './glob-sql.mjs';
 // Re-export: the connection spec and older importers read it from here.
 export { globToSQLLike };
 
