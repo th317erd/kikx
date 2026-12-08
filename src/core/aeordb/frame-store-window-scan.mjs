@@ -5,6 +5,7 @@ import { createFrameLoadError } from './frame-store-errors.mjs';
 import { frameOrderFromPath, sortFramePathsByOrder } from './frame-store-ordering.mjs';
 import { encodeSegment } from './frame-store-paths.mjs';
 import {
+  addTypeCounts,
   countFilterMatches,
   frameMatchesWindowFilters,
   frameTypesForFilters,
@@ -35,6 +36,44 @@ const COUNT_PAGE_SIZE = 1000;
 export async function countSessionFrames(store, deps = {}) {
   let interactionsPath = deps.interactionsPath;
   let listOptions = deps.listOptions || { depth: -1, glob: '**/frames/*.json' };
+
+  // COUNTS SQL PUSHDOWN — the /frame-counts doorway. The probe + 1,000-path
+  // pages below cost ~880ms per page against the live PG driver: a 127,606-
+  // frame session paid 112s to page 128 directory listings it never needed to
+  // materialize (measured on atlas 2026-12-08). When the driver can
+  // aggregate, aggregate — the SAME owner ruling as the frame-feed counts
+  // (2026-12-06). The universe is identical (one interactions path, one
+  // glob), classification runs the SHARED countFilterMatches/addTypeCounts
+  // the walker uses so the two doorways can never disagree, and total is the
+  // SUM OF THE AGGREGATE ROWS: a count the database did not complete can
+  // never masquerade as the full session, so truncated stays honest. Rows
+  // === 0 falls through to the probe (an empty session keeps its exact
+  // 404/zero semantics), any error falls through to the proven walker below,
+  // and a driver without countFrameDocumentTypes never enters this block.
+  if (typeof store.aeordb.countFrameDocumentTypes === 'function') {
+    try {
+      const rows = await store.aeordb.countFrameDocumentTypes({
+        base: interactionsPath,
+        glob: listOptions.glob,
+        sessionPrefixes: [ `${interactionsPath}/` ],
+        types: null,
+      });
+
+      let scanCount = 0;
+      for (const row of Array.isArray(rows) ? rows : [])
+        scanCount += Number(row?.n) || 0;
+
+      if (scanCount > 0) {
+        const counts = countFilterMatches([]);
+        for (const row of Array.isArray(rows) ? rows : [])
+          addTypeCounts(counts, row?.type, Number(row?.n) || 0);
+
+        return { counts, total: scanCount, scanned: scanCount, truncated: false };
+      }
+    } catch (_error) {
+      // Any pushdown failure falls through to the proven walker.
+    }
+  }
 
   let probe;
   try {

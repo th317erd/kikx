@@ -238,7 +238,7 @@ export class PostgreSQLConnection extends DatabaseConnectionBase {
     if (Array.isArray(prefixes) && prefixes.length === 0) {
       clauses.push('0 = 1');
     } else {
-      const rangeBase = Array.isArray(prefixes) && prefixes.length === 1 ? prefixes[0] : base;
+      const rangeBase = Array.isArray(prefixes) && prefixes.length === 1 ? normalizePath(prefixes[0]) : base;
       params.push(...pathBounds(rangeBase));
       clauses.push('path COLLATE "C" >= $1', 'path COLLATE "C" < $2');
       if (Array.isArray(prefixes) && prefixes.length > 1) {
