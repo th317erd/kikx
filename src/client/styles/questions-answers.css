@@ -355,7 +355,8 @@
 }
 .kikx-update__header {
   display: flex;
-  align-items: baseline;
+  align-items: center;
+  justify-content: space-between;
   gap: 0.5rem;
 }
 .kikx-update__summary {
@@ -379,7 +380,8 @@
    aeor-progress-button attributes). The only extra state is the read mark:
    the same slot becomes a GREEN CHECK once frame.read_at is set (rule 6). */
 .kikx-update__dismiss {
-  justify-self: start;
+  margin-left: auto;
+  flex: none;
 }
 .kikx-update__dismiss--read,
 .kikx-update__dismiss--read:hover {

@@ -74,6 +74,17 @@ test('the body rides a closed <details> for the header/Expand machinery', () => 
     'The full expanded body of the update.', 'the body carries the full text');
 });
 
+test('the Dismiss sits in the card header, upper right — like the Question message (owner 2026-12-07)', () => {
+  const element = mounted();
+  const dismiss = element.querySelector('.kikx-update__dismiss');
+  const header = element.querySelector('.kikx-update__header');
+  assert.ok(dismiss && header, 'control and header exist');
+  assert.equal(dismiss.parentElement, header,
+    'the control lives in the header row — upper right of the card, NOT parked at the bottom');
+  assert.ok(header.contains(element.querySelector('.kikx-update__summary')),
+    'the summary stays in the header beside it');
+});
+
 test('unread IMPORTANT message: an INSTANT round Dismiss (duration 0, no fuse)', () => {
   const element = mounted();
   const dismiss = element.querySelector('.kikx-update__dismiss');

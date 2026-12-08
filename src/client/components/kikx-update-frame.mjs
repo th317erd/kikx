@@ -81,7 +81,8 @@ export class KikxUpdateFrame extends HTMLElement {
     this._dismiss.setAttribute('duration', '0');
     this._dismiss.addEventListener('confirm', () => this._onDismiss());
 
-    root.append(header, this._details, this._dismiss);
+    header.append(this._dismiss);
+    root.append(header, this._details);
     this.appendChild(root);
   }
 
