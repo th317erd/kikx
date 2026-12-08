@@ -379,6 +379,27 @@ export class KikxQuestionFrame extends HTMLElement {
         }),
       );
 
+    // Owner rework #1 (2026-12-08): NO wall of text. Question renders like
+    // every important message — a collapsed Summary (first line, truncated),
+    // the full text behind an expandable Details area. The Update card's
+    // classes are reused so both read identically (owner: "just like any
+    // other important message"). The answer form below stays visible.
+    let qtext = typeof question.text === 'string' ? question.text : '';
+    let firstLine = (qtext.split('\n').find((line) => line.trim() !== '') ?? '').trim();
+    let summaryText = firstLine.length > 160 ? `${firstLine.slice(0, 159)}…` : (firstLine || 'Question');
+    let summaryRow = div.class('kikx-update__header')(
+      span.class('kikx-update__summary')(summaryText),
+    );
+    let detailsNode = document.createElement('details');
+    detailsNode.className = 'kikx-update__details';
+    let detailsTab = document.createElement('summary');
+    detailsTab.textContent = 'Details';
+    detailsNode.appendChild(detailsTab);
+    let fullText = document.createElement('p');
+    fullText.className = vocab.text;
+    fullText.textContent = qtext;
+    detailsNode.appendChild(fullText);
+
     let node = form.class(vocab.form)
       .onSubmit((event) => {
         event.preventDefault?.();
@@ -397,7 +418,8 @@ export class KikxQuestionFrame extends HTMLElement {
           // one has nothing left to dismiss.
           closeControl,
         ),
-        p.class(vocab.text)(question.text),
+        summaryRow,
+        detailsNode,
         refList,
         answered ? this._answeredBlock(question) : null,
         editable ? answerInput : null,

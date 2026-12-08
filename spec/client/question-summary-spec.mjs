@@ -1,0 +1,74 @@
+'use strict';
+
+// Owner question-frame rework #1 (2026-12-08): "There is no SUMMARY — this
+// is the MOST IMPORTANT THING." Question messages must work like every other
+// important message: a collapsed Summary line, an expandable Details area
+// with the full text — never a massive wall of text.
+
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { register } from 'node:module';
+
+register(new URL('./support/frame-item-loader.mjs', import.meta.url).href, import.meta.url);
+const { installDom } = await import('./support/mini-dom.mjs');
+installDom();
+
+const { KikxQuestionFrame } = await import('../../src/client/components/kikx-question-frame.mjs');
+
+const WALL = `Correcting the scope of the release-route question, and folding in the second one.
+WHAT CHANGED SINCE I ASKED. A very long second line that keeps going and going and going and going and going and going and going and going and going and going past the limit.
+THE DECISION I NEED. pick a b c d.`;
+
+function question(overrides = {}) {
+  return {
+    id: 'q1',
+    sessionID: 's1',
+    type: 'Question',
+    content: {
+      question: {
+        id: 'q1',
+        status: 'open',
+        askedAt: Date.now() - 1_000,
+        closedAt: 0,
+        settleAfter: 0,
+        origin: { text: 'Zav' },
+        text: WALL,
+        ...overrides,
+      },
+    },
+  };
+}
+
+function render(q = question()) {
+  const element = new KikxQuestionFrame();
+  element.updateFrame(q, {});
+  return element;
+}
+
+test('Question shows a collapsed Summary — the first line, truncated — not the wall', () => {
+  const element = render();
+  const summary = element.querySelector('.kikx-update__summary');
+  assert.ok(summary, 'a summary line renders');
+  const text = summary.textContent;
+  assert.ok(text.startsWith('Correcting the scope of the release-route question'),
+    `summary = the first line, got: ${text}`);
+  assert.ok(text.length <= 165, `summary is short (got ${text.length} chars)`);
+  assert.equal(element.querySelector('.kikx-question__text')?.textContent === WALL, false,
+    'the full wall never sits directly in the card');
+});
+
+test('Details holds the full question in a CLOSED <details>', () => {
+  const element = render();
+  const details = element.querySelector('details');
+  assert.ok(details, 'an expandable details element exists');
+  assert.equal(details.hasAttribute('open'), false, 'collapsed by default');
+  assert.ok(details.querySelector('summary'), 'has its Details tab');
+  const body = details.querySelector('p');
+  assert.ok(body && body.textContent === WALL, 'the FULL text lives inside details');
+});
+
+test('the answer form stays visible without expanding (typing is never hidden)', () => {
+  const element = render();
+  assert.ok(element.querySelector('textarea'), 'the answer box renders');
+  assert.ok(element.querySelector('form'), 'still a form');
+});
