@@ -555,11 +555,20 @@ export async function dismissQuestionAnswer(app, questionID, options = {}) {
 
   // Same optimistic close as a real answer, and for the same reason: a dismissal
   // that takes a round trip to acknowledge reads as a click that did nothing.
-  let closedAt = Date.now();
-  applyLocalDismiss(questionsState, questionID, {
-    closedAt,
-    settleAfter: SETTLE_WINDOW_MS,
-  });
+  //
+  // Only for a row that was actually open. A row that was already terminal has
+  // nothing to close, and dismissing it optimistically used to overwrite an
+  // existing `answered` settlement with `dismissed` — then leave it there when
+  // the POST failed, because the revert is deliberately skipped for rows that
+  // were not open. A failed network call must not rewrite history the user can
+  // see. (Red spec: question-close-paths, "already terminal is not reopened".)
+  let closedAt = target?.wasOpen ? Date.now() : 0;
+  if (target?.wasOpen) {
+    applyLocalDismiss(questionsState, questionID, {
+      closedAt,
+      settleAfter: SETTLE_WINDOW_MS,
+    });
+  }
   repaintQuestionShell(app);
   // Same staleness class as answering: dismissal shrinks the open-unread set
   // the rail chip counts — repaint the chip in place, never rebuild the shell.
@@ -575,7 +584,7 @@ export async function dismissQuestionAnswer(app, questionID, options = {}) {
 
     let payload = result?.data || result || {};
     let answeredAt = Number(payload.question?.answeredAt || payload.question?.updatedAt) || 0;
-    if (answeredAt > 0) {
+    if (answeredAt > 0 && target?.wasOpen) {
       applyLocalDismiss(questionsState, questionID, {
         closedAt: answeredAt,
         settleAfter: SETTLE_WINDOW_MS,
