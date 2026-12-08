@@ -323,6 +323,16 @@ export async function waitForScrollviewSettled(page, options = {}) {
 }
 
 export async function startStagehandUIServer(options = {}) {
+  // Fixture plugins on disk are unsigned by design. The production default is
+  // `required`, which fails closed with no configured keys and therefore refuses
+  // every one of them, so the surface under test never registers and the spec
+  // times out waiting for it (plugin-view-focus hit exactly this). Loader-driven
+  // test servers run under the development mode, as .env.dev does; a spec that
+  // pins an explicit mode — plugin-signature-required-playwright does — stays
+  // authoritative because this only fills an unset value.
+  if (options.pluginPaths && !process.env.KIKX_PLUGIN_SIGNATURE_MODE)
+    process.env.KIKX_PLUGIN_SIGNATURE_MODE = 'unsafe';
+
   let agents = Array.isArray(options.agents) ? options.agents : [];
   let teams = Array.isArray(options.teams) ? options.teams : [];
   let providers = Array.isArray(options.providers) ? options.providers : [];
