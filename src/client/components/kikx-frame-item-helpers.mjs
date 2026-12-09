@@ -208,10 +208,10 @@ export function frameHeaderStatus(frame, compact, state = {}) {
     return declaredFrameHeaderStatus(frame, state) ?? compactFrameHeader(frame);
   }
 
-  // Question frames carry the owner-chosen caption + glyph (rework #2,
-  // 2026-12-08) — like every other type they must show a caption and icon.
+  // Owner correction (annotated screenshot, 2026-12-09): this caption reads
+  // "Question" — it IS a question, not a user message.
   if (frame?.type === 'Question')
-    return { label: 'User Message', icon: 'question' };
+    return { label: 'Question', icon: 'question' };
 
   if (!isMessage)
     return declaredFrameHeaderStatus(frame, state);

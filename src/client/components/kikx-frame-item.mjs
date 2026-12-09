@@ -689,11 +689,6 @@ export class KikxFrameItem extends HTMLElement {
     if (child && typeof child.renderTitleBar === 'function')
       return child.renderTitleBar();
 
-    // Question keeps its in-content close until its own migration (next
-    // slice) — never give it the default mark-read action.
-    if (frame.type === 'Question')
-      return null;
-
     // Plain AgentMessage (no component): the base factory, dispatched from
     // the item so it bubbles to the app's read listener.
     return MessageFrameElement.createDismissControl(frame, (detail) => {

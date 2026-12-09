@@ -84,3 +84,16 @@ test('the answer form stays visible without expanding (typing is never hidden)',
   assert.ok(element.querySelector('textarea'), 'the answer box renders');
   assert.ok(element.querySelector('form'), 'still a form');
 });
+
+test('the Question close control lives in the HOST TITLEBAR far right — not the body (owner annotation 2026-12-09)', () => {
+  const element = render();
+  // OOP split: the component provides its titlebar node like every other class.
+  assert.equal(typeof element.renderTitleBar, 'function',
+    'the Question class implements renderTitleBar (Template Method — how was this missed)');
+  const bar = element.renderTitleBar();
+  assert.ok(bar, 'renderTitleBar yields the close control');
+  const bodyMeta = element.querySelector('.kikx-question-frame__meta');
+  assert.ok(bodyMeta, 'the body meta row still exists (author · age · priority)');
+  assert.equal(bodyMeta.querySelector('.kikx-question-card__dismiss-close'), null,
+    'the round close is NO LONGER inside the card body — the host mounts it in the titlebar');
+});

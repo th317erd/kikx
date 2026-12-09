@@ -554,7 +554,7 @@ function clickControl(node) {
   node.dispatchEvent({ type: 'click', preventDefault() {}, stopPropagation() {} });
 }
 
-test('an open frame renders both dismiss affordances the Inbox card has', () => {
+test('the labelled Dismiss stays in the body; the round close goes to the HOST titlebar (owner annotation 2026-12-09)', () => {
   let el = mount(frameWith());
   let spy = appDismissSpy();
   el.appState = { app: spy.app };
@@ -562,8 +562,11 @@ test('an open frame renders both dismiss affordances the Inbox card has', () => 
   let text = byClass(el, 'kikx-question-card__dismiss');
   let close = byClass(el, 'kikx-question-card__dismiss-close');
 
-  assert.equal(text.length, 1, 'the labelled Dismiss button');
-  assert.equal(close.length, 1, 'the round close button');
+  assert.equal(text.length, 1, 'the labelled Dismiss button stays with the form');
+  assert.equal(close.length, 0, 'the round close is NOT in the body — the host mounts it');
+  const bar = el.renderTitleBar();
+  assert.ok(bar, 'renderTitleBar hands the round close to the host titlebar');
+  assert.ok(String(bar.className || '').includes('dismiss-close'), 'and it is the round close');
 });
 
 test('a terminal question in a frame offers no dismiss controls', () => {
@@ -572,8 +575,8 @@ test('a terminal question in a frame offers no dismiss controls', () => {
 
     assert.equal(byClass(el, 'kikx-question-card__dismiss').length, 0,
       `a ${status} question has nothing left to dismiss`);
-    assert.equal(byClass(el, 'kikx-question-card__dismiss-close').length, 0,
-      `a ${status} question must not offer the round close either`);
+    assert.equal(el.renderTitleBar(), null,
+      `a ${status} question offers no round close to the titlebar either`);
   }
 });
 
@@ -595,7 +598,7 @@ test('the round close dismisses the same way as the text button', () => {
   let spy = appDismissSpy();
   el.appState = { app: spy.app };
 
-  clickControl(byClass(el, 'kikx-question-card__dismiss-close')[0]);
+  clickControl(el.renderTitleBar());
 
   assert.deepEqual(spy.dismissed, [ 'q_1' ]);
   assert.equal(spy.answered.length, 0);

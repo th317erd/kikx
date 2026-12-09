@@ -389,3 +389,11 @@
   color: #2ea043;
   border-color: #2ea043;
 }
+
+/* Bulked up per owner annotation 2026-12-09: the question glyph must be
+   noticeable at titlebar size. */
+.kikx-frame__compact-icon[data-icon="question"] svg {
+  width: 1.4em;
+  height: 1.4em;
+  font-weight: 700;
+}

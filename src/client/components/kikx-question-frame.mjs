@@ -193,6 +193,12 @@ export class KikxQuestionFrame extends HTMLElement {
     return p.class(vocab.answered)(note);
   }
 
+  /** Template Method step: the host mounts this in the striped TITLEBAR,
+   * far right, after the caption (owner annotation 2026-12-09). */
+  renderTitleBar() {
+    return this._closeControl || null;
+  }
+
   _render() {
     this.textContent = '';
 
@@ -412,6 +418,11 @@ export class KikxQuestionFrame extends HTMLElement {
     fullText.textContent = qtext;
     detailsNode.appendChild(fullText);
 
+    // OOP split (owner annotation 2026-12-09): the close control is NOT body
+    // content — the class hands it to the HOST titlebar via renderTitleBar,
+    // exactly like every other message class under the Template Method.
+    this._closeControl = closeControl;
+
     let node = form.class(vocab.form)
       .onSubmit((event) => {
         event.preventDefault?.();
@@ -424,11 +435,10 @@ export class KikxQuestionFrame extends HTMLElement {
           question.priority === 'high'
             ? span.class(vocab.priority)('high')
             : null,
-          // The round close sits at the end of the meta row, exactly as it does
-          // on the Inbox card: the question can be dismissed without scrolling
-          // down to the answer box. Only an open question offers it — a terminal
-          // one has nothing left to dismiss.
-          closeControl,
+          // Thread frames hand the close to the HOST titlebar via
+          // renderTitleBar (owner annotation 2026-12-09); the INBOX row has no
+          // host titlebar — its header row IS the titlebar-equivalent slot.
+          this._inboxChrome ? closeControl : null,
         ),
         summaryRow,
         detailsNode,
