@@ -284,7 +284,12 @@ test('a typed message flips from neutral to received in the browser when the age
     await page.waitForFunction(() => document.querySelector('kikx-app')?._startupSettled === true, { timeout: 20000 });
 
     // ---- the real send path: composer -> POST /api/v1/sessions/:id/messages --
-    await page.click('textarea[name="message"]');
+    // Query and focus inside ONE page turn: page.click() resolves the node and
+    // then clicks it, and the shell repaints between those two steps under load,
+    // which throws "Node is detached from document" (trapped in a full-estate
+    // canary, 1.2s in, after the rest of this lane had gone green).
+    await page.waitForSelector('textarea[name="message"]', { timeout: 20000 });
+    await page.evaluate(() => { document.querySelector('textarea[name="message"]')?.focus(); });
     await page.keyboard.type(TYPED_TEXT);
     await page.keyboard.press('Enter');
 
