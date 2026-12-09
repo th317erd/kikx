@@ -299,3 +299,34 @@ test('calling the tool without a summary is rejected', async () => {
     'no summary, no question',
   );
 });
+
+// Owner defect (live, 2026-12-09): summaries narrate the ASKING ("I will
+// ask the user whether…") instead of summarizing the QUESTION itself, so
+// the collapsed card line tells the reader nothing. The schema must say
+// what to write — and the tool must refuse narration so the agent corrects.
+
+test('the summary schema teaches WHAT to summarize and forbids narrating the ask', () => {
+  const summary = AskUserTool.inputSchema.properties.questions.items.properties.summary;
+  const text = `${summary.description}`;
+  assert.match(text, /question itself|the question|subject/i,
+    'description must say: summarize the question, not the act');
+  assert.match(text, /never narrate|not narrate|no ["“]?I (will|am)|don'?t narrate/i,
+    'description must explicitly ban "I will ask…" narration');
+  assert.match(text, /example|e\.g\.|like/i,
+    'a good/bad example belongs in the prompt — that is what models respond to');
+});
+
+test('a summary that NARRATES the ask is rejected with corrective guidance', async () => {
+  let aeordb = createClient();
+  let questionsStore = createStore(aeordb, []);
+  let tool = createTool({ aeordb, questionsStore });
+
+  await assert.rejects(
+    () => tool.execute({
+      questions: [ { text: 'Land the five patches?', summary: 'I will ask the user whether to land the patches' } ],
+      mode: 'wait',
+    }),
+    /summar(i|y)|question itself|narrat/i,
+    'narration must be refused with a message naming the fix',
+  );
+});

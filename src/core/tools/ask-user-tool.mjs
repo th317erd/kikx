@@ -49,7 +49,7 @@ export class AskUserTool extends PluginInterface {
               type: 'string',
               minLength: 1,
               maxLength: 160,
-              description: 'REQUIRED, SHORT (max 160 chars), one line, written by YOU: the collapsed line the transcript shows in place of the full question. The wall of text lives behind Details — the summary is what the reader sees first.',
+              description: 'REQUIRED, SHORT (max 160 chars): a one-line summary of THE QUESTION ITSELF — its subject and the decision needed — because this line replaces the full text in the collapsed transcript card. Never narrate the asking: no "I will ask…", "I am asking…", "let me ask…" — the reader already sees the card, so write the content, not the act. Example good: "Land the five release patches now, or hold for review?" Example bad: "I will ask about the release patches."',
             },
             priority: {
               type: 'string',
@@ -196,6 +196,11 @@ export class AskUserTool extends PluginInterface {
         throw new Error('questions[].summary is required: provide a SHORT one-line summary of the question (max 160 chars)');
       if (summary.length > 160)
         throw new Error(`questions[].summary must be SHORT (max 160 chars, got ${summary.length})`);
+      // Owner defect (live, 2026-12-09): models narrate the ASKING instead of
+      // summarizing the question. Refused at the boundary so the agent
+      // corrects itself — same principle as compiling free script text.
+      if (/^(i['’]?\s*(will|am|would like to|need to|want to|shall)\b|let me\b|going to ask\b)|\bi['’]?m asking\b|\bi am asking\b|\bi will ask\b|\basking the user\b/i.test(summary))
+        throw new Error('questions[].summary must summarize the QUESTION ITSELF, not narrate the asking (no "I will ask…" phrasing) — state the subject and decision directly, e.g. "Land the five release patches now, or hold for review?"');
       entry.summary = summary;
     }
 
