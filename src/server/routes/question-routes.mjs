@@ -205,11 +205,15 @@ export async function handleQuestionRoutes({ request, response, url, context }) 
       if (error?.status === 409) {
         let revised = await revise();
 
-        // `revised:false` means the question is terminal for a real reason: a
-        // person already answered, it was dismissed, or delivery failed. That
-        // is the original 409, unchanged.
+        // `revised:false` here means the question is genuinely no longer
+        // answerable. Since rule 4 (2026-12-08) that is NOT "somebody already
+        // answered" — posting again is always allowed, whatever the previous
+        // answer's source (src/core/questions/question-answering.mjs refuses only
+        // a DELETED question). What remains is a soft-deleted question, or an
+        // answer the store rejected for another invariant; either way the client
+        // must not be told it is retrying a settled question.
         if (!revised?.revised)
-          throw httpError(409, 'Question already answered');
+          throw httpError(409, 'Question is no longer answerable');
 
         writeJSON(response, 200, {
           data: {
