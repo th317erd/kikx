@@ -201,8 +201,37 @@ test('Puppeteer mobile: a drag at the bottom is never fought by the live follow'
       await swipe(650, 120, { steps: 20, stepMs: 10 });
       await new Promise((resolve) => setTimeout(resolve, 120));
     }
-    await waitFor(async () => (await followState()) === true && (await scrollTop()) !== null,
-      'the reader to enter follow mode at the bottom');
+    // On timeout, say WHY. "timed out waiting for follow mode" was accurate but
+    // useless: it cannot distinguish a narrowed read (filters/query still settling)
+    // from the view landing on a page that is not the last one, and those need
+    // different fixes. Capture the inputs the client's decision at
+    // kikx-chat-scrollview.mjs:116 is made from — `follow: target === last &&
+    // !_viewIsNarrowed()` — at the moment of failure.
+    try {
+      await waitFor(async () => (await followState()) === true && (await scrollTop()) !== null,
+        'the reader to enter follow mode at the bottom');
+    } catch (error) {
+      const diagnostic = await page.evaluate(() => {
+        const list = document.querySelector('.kikx-frame-list');
+        const view = list?.closest('aeor-scrollview') || null;
+        const app = document.querySelector('kikx-app');
+        const filters = app?._state?.frameFilters || app?._state?.filters || null;
+        return {
+          follow: view?.follow ?? null,
+          totalPages: view?._totalPages ?? null,
+          currentPage: view?._pendingPage?.index ?? view?._currentPage ?? null,
+          pageSize: view?.pageSize ?? null,
+          windowStart: view?.windowStart ?? null,
+          query: app?._state?.query ?? app?._state?.frameQuery ?? null,
+          filters,
+          scrollTop: list?.scrollTop ?? null,
+          scrollHeight: list?.scrollHeight ?? null,
+          clientHeight: list?.clientHeight ?? null,
+          distanceFromBottom: list ? Math.max(0, list.scrollHeight - list.clientHeight) - list.scrollTop : null,
+        };
+      });
+      throw new Error(`${error.message}\nfollow-mode diagnostic: ${JSON.stringify(diagnostic)}`);
+    }
     await resetProbe();
     const bottomAtStart = await scrollTop();
     const distanceFromBottom = await page.evaluate(() => {
