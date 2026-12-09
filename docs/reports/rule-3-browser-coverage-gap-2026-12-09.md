@@ -1,11 +1,22 @@
 ---
 title: Rule 3 is not proven in a browser — coverage gap
-status: active (gap identified, next step specified)
+status: current (gap CLOSED 2026-12-09: browser proof added and proven load-bearing)
 doc_type: report
 audience: [developers, maintainers]
 ---
 
 # Rule 3 has no browser-level proof
+
+> **Closed 2026-12-09.** The gap described below is fixed:
+> `spec/ui/playwright/question-graceful-close-playwright.mjs` now drives the exact case
+> — a `question.answered` delivered as a live runtime event while the user types into that
+> same question — and asserts the row settles *and the typed text survives*. The seam was
+> confirmed with a probe first (emitting through the fixture runtime reaches connected SSE
+> clients via the real gateway: the card went `open` → `answered`), and the spec was proven
+> load-bearing by restoring the pre-fix behaviour temporarily: it fails on
+> "a close must not eat the draft the user was typing into that same question", and passes
+> with the fix. The history below is kept as written.
+
 
 Rule 3 ("no Question may vanish instantly") is proven at two levels and missing at the third.
 
