@@ -1,0 +1,49 @@
+---
+title: Rule 3 is not proven in a browser — coverage gap
+status: active (gap identified, next step specified)
+doc_type: report
+audience: [developers, maintainers]
+---
+
+# Rule 3 has no browser-level proof
+
+Rule 3 ("no Question may vanish instantly") is proven at two levels and missing at the third.
+
+## What exists
+
+| level | spec | what it proves |
+| --- | --- | --- |
+| client model | `spec/client/question-graceful-close-spec.mjs` | a terminal event settles the row with a deadline; the draft survives until retirement |
+| client model | `spec/client/question-close-paths-spec.mjs` | the X and the bottom Dismiss settle at the same window; drafts die at retirement |
+| browser | `spec/ui/playwright/answer-feedback-playwright.mjs` | the *click* is acknowledged before the held POST returns; the row is `settled` and the box survives as `Resubmit` |
+| browser | `spec/ui/playwright/inbox-draft-preservation-playwright.mjs` | a draft survives answering a **different** question |
+
+## The hole
+
+Nothing in a real browser proves the case the rule was written for: a `question.answered` event arriving
+**from elsewhere** (another tab, an agent revoking, a dismissal) while the user is typing into that very
+question. The existing browser draft spec deliberately types into `q-draft-a` while answering
+`q-draft-b`, so a regression that cleared the *same* question's draft on a terminal event would pass
+every browser gate.
+
+## Why it is missing
+
+The Playwright fixture serves questions through **route interception** (`**/api/v1/questions**`), which
+is a snapshot, not a live channel. There is no way for a spec to say "now deliver a live event".
+
+There *is* a seam to build on: the fixture's runtime exposes `emitEvent(type, payload)`
+(`spec/ui/stagehand/stagehand-test-utils.mjs:829`), which emits on the runtime's own emitter, and the
+real server's `RuntimeEventGateway` (`src/server/runtime-event-gateway.mjs`) is what fans events out to
+connected SSE clients. The fixture already uses `emitEvent('frame.added', …)` in its frame merge path
+(`:607`), so frame events demonstrably travel to the browser — the question path has simply never been
+driven that way.
+
+## Next step (in order)
+
+1. Confirm the wiring end to end: in a scratch spec, `fixture.frameRuntime.emitEvent('question.answered', { question: { id, status: 'answered' } })` and assert the Inbox card's `data-question-status` changes without any route interception. If it does not, find which subscriber the gateway needs and wire the fixture's runtime to it.
+2. Write the spec: serve one open question, type into **that** question, emit the terminal event, assert the row is still present with `data-question-settled="true"` **and the typed text is still in the box**, then let the window expire and assert both go.
+3. Prove it fails against a deliberately broken source (revert the retire-time draft clearing for the run) — otherwise it is a test that cannot fail.
+
+Step 3 is the part that matters: the client-model specs already assert the behaviour, so a browser test
+that passes for the same reason adds nothing. It earns its place only if it catches the regression the
+model specs would miss.

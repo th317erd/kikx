@@ -267,3 +267,4 @@ Historical, evidence, and superseded plans:
 - [SSE reconnect catch-up — live-browser verification, 2026-12-01](./reports/2026-12-01-sse-reconnect-live-verification.md)
 - [Question rework — final record, 2026-12-08](./reports/question-rework-final-2026-12-08.md)
 - [Startup follow-mode race, 2026-12-09](./reports/startup-follow-mode-race-2026-12-09.md)
+- [Rule 3 browser coverage gap, 2026-12-09](./reports/rule-3-browser-coverage-gap-2026-12-09.md)
