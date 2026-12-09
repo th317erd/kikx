@@ -102,7 +102,7 @@ Owner chose **Option A**: `Inbox` is a sibling facet beside `Question`
 | `commands` | facet | Commands | on | `f_commands` | existing |
 | `compaction` | facet | Compaction | on | `f_compaction` | existing |
 | `deleted` | hidden (instance) | Hidden | off | `f_deleted` | existing (widen-only; soft-delete — `hidden:true`) |
-| **`read`** | **read (inbox)** | **Hidden/Read** | **off** | **`f_read`** | **NEW** — its OWN property/filter (owner reversal): backed by **`acknowledged_at`** (a date — answers *that* it was acknowledged and *when*), set **only by Acknowledge/Respond** (both actions qualify); messages **ALWAYS SHOW in the session** — acknowledgment gates Inbox-feed inclusion only; deliberately NOT the `hidden` property. ("/Read" suffix = historical user-benefit copy.) |
+| **`read`** | **read (inbox)** | **Hidden/Read** | **off** | **`f_read`** | **NEW** — its OWN property/filter (owner reversal): backed by **`read_at`** (a date — answers *that* it was acknowledged and *when*), set **only by Acknowledge/Respond** (both actions qualify); messages **ALWAYS SHOW in the session** — acknowledgment gates Inbox-feed inclusion only; deliberately NOT the `hidden` property. ("/Read" suffix = historical user-benefit copy.) |
 | **`subsessions`** | **widen (instance)** | **Include sub-sessions** | **off** (resting); **ON in the Inbox preset** | **`f_subsessions`** | **NEW (pivot, owner 2026-12-05)** — widens `scope` to the session's descendants via the canonical downward walk ∩ the viewer's allowed set; scope-shaping, not item state. Distinct from the existing `session` facet ("Child Sessions" = spawn/reference frames — different meaning, left alone). |
 | **`scope`** | **scope** | Session scope | `all` | **`s=<uuid>`** (confirmed §15) | **NEW** — value key; master/solo/gates never touch it; part of the refetch signature |
 | **`q`** | **query** | Search | `''` | `q` | existing state (`sessionSearch`), promoted to a first-class kind |
@@ -203,9 +203,9 @@ fills in at S8. **Read is its own property (owner):** `read_at`
 never by rendering — and never stored as `hidden`: these messages always
 show in the session; acknowledgment only governs Inbox-feed inclusion.
 **Questions migrate too (owner yes):** answering a question sets
-`acknowledged_at` as well, and the questions store's unread trigger moves to
+`read_at` as well, and the questions store's unread trigger moves to
 the same rule — **rendering never marks read**; the badge's "unread" becomes
-`acknowledged_at`-derived across the whole Inbox (spec 21 covers questions). **Soft-deleted sessions:** excluded from the Inbox universe
+`read_at`-derived across the whole Inbox (spec 21 covers questions). **Soft-deleted sessions:** excluded from the Inbox universe
 by default (hidden sessions stay hidden); revisit only inside the S2
 wire-shape decision.
 
@@ -512,12 +512,15 @@ survivors, leaving keys gone.
     before then.**
 20. Off-surface keys: not wire-sent, not signature-included, retained in the
     bag; a Transition clears a foreign key only when declared (§5.5).
-21. `acknowledged_at` is set ONLY by Acknowledge or Respond — both actions
-    qualify, rendering never; `read` derives from it; it is never stored as
-    `hidden` (the session always shows the message). Assert: timestamp
+21. `read_at` is set ONLY by a qualifying action — the round title-bar control
+    (`POST /api/v1/frames/:id/read`) or answering a Question; rendering never.
+    (`acknowledged_at` is written alongside as a deprecated mirror for
+    pre-rename readers.) `read` derives from it; it is never stored as `hidden`
+    (the session always shows the message). Assert: timestamp
     appears/advances on action, absent otherwise. **Questions included:**
-    answering sets `acknowledged_at`; viewing/rendering never does (migrated
-    unread trigger).
+    answering sets it; viewing/rendering never does (migrated unread trigger).
+    *The earlier wording named an Acknowledge/Respond pair, removed by the
+    2026-12-08 ruling.*
 22. A jump clears `type` → destination default set; every other unlisted key
     byte-identical (deep-compare).
 23. Wire: absent `type` parameter = default = all types; present = inclusion
@@ -566,7 +569,7 @@ Entry spikes (owner-approved) gate their slices; S1 starts immediately:
 - **S7** Badge seam; Inbox row folds in (spec 14).
 - **S8** The Update message feature itself: frame type, origin routing
   (spec 12), renderer, `Acknowledged`/`Respond` state machine (sets
-  `acknowledged_at` on either action — spec 21) — lands on top of
+  `read_at` on either action — spec 21) — lands on top of
   S1–S7 with no new surfaces.
 
 ## 15. Confirmed — owner said yes to all four (2026-12-05)
@@ -713,6 +716,21 @@ Carried from the feature discussion; blocking only at S8:
   and 8 predate this plan's scope and are not recorded anywhere in this
   repository, so this entry cites only the rules it can source. §17 does not
   restate them rather than paraphrase them from memory.
+
+- **2026-12-09 (Slice B — the read field is named for what it is)** — the write
+  contract landed as `acknowledged_at` in the S8 slice and was then renamed to
+  `read_at`, with `acknowledged_at` kept alongside as a deprecated mirror so
+  pre-rename readers keep working (`src/core/frames/frame-acknowledge.mjs:5-8`).
+  The route is `POST /api/v1/frames/:id/read`; the questions equivalent is
+  `POST /api/v1/questions/:id/read`. Nothing about the semantics changed: a
+  qualifying action stamps it, rendering never does, `read` derives from it, and
+  a Question answer stamps it too.
+  Documentation drift this left behind has been corrected in place: this plan's
+  §3 kind table, the questions-migration paragraph, spec 21's seed, and the
+  sentence about which action stamps it all still said `acknowledged_at` and
+  named an "Acknowledge or Respond" pair that the 2026-12-08 ruling removed.
+  Historical changelog lines below are left as written; they record what the
+  field was called when it landed.
 
 ## 18. Done — 2026-12-06 (wake-driven campaign complete)
 
