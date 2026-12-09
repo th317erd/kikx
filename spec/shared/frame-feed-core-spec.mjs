@@ -83,6 +83,37 @@ test('read gate: acknowledged items leave the default feed and return with f_rea
   assert.ok(wideTexts.includes('still going'), 'the widen row adds, never swaps');
 });
 
+test('Slice C viewing deadline: FRESHLY read items linger in the default feed; stale ones drop (owner rule 7)', () => {
+  const now = 1_700_000_000_000;
+  const fresh = row(`${SESSION_A}0000000000000090-AgentProgress-p4.json`, 9000, {
+    type: 'AgentProgress', read_at: now - 10_000, content: { text: 'freshly read' },
+  });
+  const stale = row(`${SESSION_A}00000000000000A0-AgentProgress-p5.json`, 10_000, {
+    type: 'AgentProgress', read_at: now - 120_000, content: { text: 'stale read' },
+  });
+  const staleLegacy = row(`${SESSION_A}00000000000000B0-AgentProgress-p6.json`, 11_000, {
+    type: 'AgentProgress', acknowledged_at: now - 120_000, content: { text: 'stale legacy read' },
+  });
+
+  const dflt = selectFrameFeedPage([ fresh, stale, staleLegacy ], {
+    ...parseFeedParams(new URLSearchParams('')), limit: 100, now,
+  });
+  const texts = dflt.frames.map((frame) => frame.content?.text);
+  assert.ok(texts.includes('freshly read'),
+    'read 10s ago is inside the viewing deadline — it LINGERS (never an instant yank on click)');
+  assert.ok(!texts.includes('stale read'),
+    'read 120s ago is past the deadline — it drops from the DEFAULT feed only');
+  assert.ok(!texts.includes('stale legacy read'),
+    'the deprecated acknowledged_at stamp ages by the same rule (back-compat)');
+
+  const widened = selectFrameFeedPage([ fresh, stale, staleLegacy ], {
+    ...parseFeedParams(new URLSearchParams('f_read=1')), limit: 100, now,
+  });
+  const wideTexts = widened.frames.map((frame) => frame.content?.text);
+  assert.ok(wideTexts.includes('stale read'), 'f_read=1 still widens to everything');
+  assert.ok(wideTexts.includes('stale legacy read'), 'legacy stamps widen too');
+});
+
 test('read gate never leaks into the transcript predicate', () => {
   const update = ACK_ROWS[0].body;
   assert.equal(

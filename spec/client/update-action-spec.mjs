@@ -104,3 +104,42 @@ test('missing ids are refused without a POST', async () => {
   assert.equal(await applyUpdateAction(app, { frameID: 'f_up', intent: 'acknowledge' }), false);
   assert.equal(app._posts.length, 0, 'nothing posted');
 });
+
+test('Slice C: a successful read schedules ONE delayed refresh at the viewing deadline — never at click time (owner rule 7)', async () => {
+  const { app } = createApp();
+  const refreshed = [];
+  app._refreshInboxFeed = (frameID) => refreshed.push(frameID);
+
+  await applyUpdateAction(app, {
+    frameID: 'f_up', sessionID: 'ses_origin', intent: 'read',
+  }, { readDeadlineMs: 20 });
+
+  assert.deepEqual(refreshed, [],
+    'nothing refetches synchronously — the owner forbids an immediate filtered-refetch on click');
+
+  await new Promise((resolve) => setTimeout(resolve, 45));
+  assert.deepEqual(refreshed, [ 'f_up' ],
+    'the frame leaves the filtered view only when its deadline runs out');
+
+  // A re-read re-arms ONE timer for that frame — never a pile-up.
+  await applyUpdateAction(app, {
+    frameID: 'f_up', sessionID: 'ses_origin', intent: 'read',
+  }, { readDeadlineMs: 20 });
+  await new Promise((resolve) => setTimeout(resolve, 45));
+  assert.deepEqual(refreshed, [ 'f_up', 'f_up' ],
+    'a second read schedules exactly one more refresh (old timer replaced)');
+});
+
+test('a FAILED read schedules no deadline refresh at all', async () => {
+  const { app } = createApp();
+  app._postJSON = async () => { throw new Error('offline'); };
+  const refreshed = [];
+  app._refreshInboxFeed = (frameID) => refreshed.push(frameID);
+
+  await applyUpdateAction(app, {
+    frameID: 'f_up', sessionID: 'ses_origin', intent: 'read',
+  }, { readDeadlineMs: 20 });
+
+  await new Promise((resolve) => setTimeout(resolve, 45));
+  assert.deepEqual(refreshed, [], 'no stamp means no read deadline to schedule');
+});

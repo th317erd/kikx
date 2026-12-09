@@ -1,6 +1,7 @@
 'use strict';
 
 import { upsertFrame, upsertSession } from '../state/kikx-state.mjs';
+import { READ_VIEW_DEADLINE_MS } from '../../shared/frame-feed-core.mjs';
 import { shouldSubmitComposerKey } from './composer-keyboard.mjs';
 import { handleEmojiPickerKeydown, updateEmojiPickerFromComposer } from './composer-emoji.mjs';
 import { ensureAutoScrollAfterSend } from './kikx-frame-scroll-lock.mjs';
@@ -186,7 +187,7 @@ export function quoteFrameIntoComposer(app, detail = {}) {
 // instant Dismiss marks the frame read — rule 5, never removes the message).
 // The quote/respond path is gone with the buttons; the Reply Quick-Action
 // owns replying. A failed stamp is best-effort: there is nothing else to eat.
-export async function applyUpdateAction(app, detail = {}) {
+export async function applyUpdateAction(app, detail = {}, options = {}) {
   let frameID = typeof detail.frameID === 'string' ? detail.frameID.trim() : '';
   let originSessionID = typeof detail.sessionID === 'string' ? detail.sessionID.trim() : '';
   let sessionID = originSessionID || app?._state?.selectedSessionID || '';
@@ -194,13 +195,61 @@ export async function applyUpdateAction(app, detail = {}) {
     return false;
 
   let url = `/api/v1/sessions/${encodeURIComponent(sessionID)}/frames/${encodeURIComponent(frameID)}/read`;
+  let stamped = false;
   try {
     await app._postJSON?.(url, {});
+    stamped = true;
   } catch (_error) {
     // Best-effort: a failed stamp must not eat the person's reply.
   }
 
+  // Owner rule 7 (Slice C): the filtered view refreshes ONLY when the viewing
+  // deadline runs out — never a synchronous refetch at click time — and each
+  // frame owns exactly one armed timer (re-armed, never piled up). A failed
+  // stamp schedules nothing.
+  if (stamped)
+    scheduleReadDeadlineRefresh(app, frameID, options);
+
   return true;
+}
+
+/**
+ * Arm (or re-arm) the single viewing-deadline refresh for a frame.
+ * `readDeadlineMs` is injectable for specs; production uses the shared
+ * READ_VIEW_DEADLINE_MS. The deadline action = `app._refreshInboxFeed(frameID)`
+ * (optional seam) plus a bubbling `kikx-read-deadline` event for surfaces that
+ * bind their own refresh.
+ */
+export function scheduleReadDeadlineRefresh(app, frameID, options = {}) {
+  if (!app || typeof frameID !== 'string' || frameID === '')
+    return null;
+
+  const deadlineMs = Number.isFinite(options.readDeadlineMs) && options.readDeadlineMs >= 0
+    ? options.readDeadlineMs
+    : READ_VIEW_DEADLINE_MS;
+
+  const timers = app._readDeadlineTimers instanceof Map
+    ? app._readDeadlineTimers
+    : (app._readDeadlineTimers = new Map());
+
+  const prior = timers.get(frameID);
+  if (prior != null)
+    clearTimeout(prior);
+
+  const timer = setTimeout(() => {
+    timers.delete(frameID);
+    try {
+      app._refreshInboxFeed?.(frameID);
+    } catch { /* the deadline refresh is best-effort, like the stamp itself */ }
+    try {
+      app.dispatchEvent?.(new CustomEvent('kikx-read-deadline', {
+        detail: { frameID }, bubbles: true, composed: true,
+      }));
+    } catch { /* some app stubs dispatch no events */ }
+  }, deadlineMs);
+
+  timers.set(frameID, timer);
+  return timer;
 }
 
 async function insertQuoteBlock(app, frameID, frameText, sessionID) {

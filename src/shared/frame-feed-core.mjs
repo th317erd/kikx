@@ -107,21 +107,35 @@ function admitsType(row, options) {
 // pre-rename frames admitting identically — checked as a fallback);
 // Question frames carry the question's timestamp inside
 // content (copied there by question-frame-patch on answer).
-function rowAcknowledged(row) {
+// Owner rule 7 (Slice C, 2026-12-08): a read item LINGERS in the default
+// Inbox feed for the viewing deadline, then drops from the FILTERED view only
+// (session transcripts always show; f_read=1 always widens). Delayed by
+// clock, never by an immediate refetch on click.
+export const READ_VIEW_DEADLINE_MS = 60_000;
+
+function rowReadStamp(row) {
   const body = row?.body;
   if (!body || typeof body !== 'object')
-    return false;
+    return 0;
   const stamp = body.read_at ?? body.acknowledged_at;
   if (stamp != null && stamp !== 0)
-    return true;
+    return Number(stamp) || 0;
   const question = body.content?.question;
-  return Boolean(question?.acknowledgedAt);
+  return Number(question?.acknowledgedAt) || 0;
+}
+
+function rowAcknowledged(row) {
+  return rowReadStamp(row) > 0;
 }
 
 function admitsAcknowledged(row, options) {
   if (options.filters?.read === true)
     return true;
-  return !rowAcknowledged(row);
+  const stamp = rowReadStamp(row);
+  if (stamp <= 0)
+    return true;
+  const now = Number.isFinite(options.now) ? options.now : Date.now();
+  return stamp + READ_VIEW_DEADLINE_MS > now;
 }
 
 export function selectFrameFeedPage(rows, options = {}) {
