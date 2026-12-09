@@ -1,6 +1,6 @@
 ---
 title: Startup follow-mode race
-status: active (defect reproduced, not fixed)
+status: current (unreproduced since 2026-12-09; retained as a canary, no product change made)
 doc_type: report
 audience: [developers, maintainers]
 ---
@@ -9,6 +9,21 @@ audience: [developers, maintainers]
 
 Open defect, found by a full-estate canary. Not fixed: the intended behaviour needs an
 owner ruling, and the fix must be verified against a reproduction rather than guessed.
+
+## Outcome (2026-12-09 00:55)
+
+**Not reproduced since the click-race fixes; no product change was made.** The conditional at
+`kikx-chat-scrollview.mjs:116` is unchanged, because nothing currently demonstrates that it is
+wrong. Evidence: 8 consecutive clean lane runs, two full `ui:puppeteer` lanes run concurrently
+(double the browsers) both 68/68, and six parallel copies of this spec 6/6 — after it had fired in
+2 of 6 runs. The most likely explanation is contention: the failing runs were also throwing
+`Node is detached from document`, and a failing test holds its browser longer.
+
+What remains useful is the instrument, not a fix: the spec now reports the inputs the follow
+decision was made from when the wait times out, so a future sighting names its own cause. If it
+returns with `follow:false` and `target===last`, the narrowed read is the culprit; if `target!==last`,
+it is late page totals. Only then is a product change justified, and it will need an owner ruling
+on intended behaviour (recorded at the end of this document).
 
 ## Symptom
 
