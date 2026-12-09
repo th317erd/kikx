@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import test from 'node:test';
+import test, { after } from 'node:test';
 
 import { LocalCommandExecutionService } from '../../../src/core/tools/local-command-execution-service.mjs';
 import { buildCompletionResult } from '../../../src/core/tools/process-manager-results.mjs';
@@ -20,9 +20,20 @@ import { readCombined, readFileRange, readWholeFile } from '../../../src/core/to
 
 const MB = 1024 * 1024;
 
-function tempDir(prefix) {
-  return fsp.mkdtemp(path.join(os.tmpdir(), prefix));
+// Leak fix (system-stability report, 2026-12-08): every scratch dir is
+// tracked and force-removed after the run, not only in each test's finally —
+// a killed/timed-out test otherwise orphaned up to 512 MB in tmpfs.
+const SCRATCH = [];
+
+async function tempDir(prefix) {
+  const dir = await fsp.mkdtemp(path.join(os.tmpdir(), prefix));
+  SCRATCH.push(dir);
+  return dir;
 }
+
+after(async () => {
+  await Promise.all(SCRATCH.splice(0).map((dir) => fsp.rm(dir, { recursive: true, force: true })));
+});
 
 // A sparse file: the size is real to stat/read, but no blocks are allocated, so
 // creating a 512 MB file is instant and costs no disk. Reading it whole would

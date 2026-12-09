@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import test from 'node:test';
+import test, { after } from 'node:test';
 import vm from 'node:vm';
 
 import { PluginRegistry } from '../../src/core/plugins/index.mjs';
@@ -240,7 +240,7 @@ test('todo tools mutate only the calling agent todo list', async () => {
 });
 
 test('ReadFileTool reads local files through the file access service', async () => {
-  let dir = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-read-file-'));
+  let dir = await scratch('kikx-read-file-');
   let filePath = path.join(dir, 'sample.txt');
   await fs.writeFile(filePath, 'hello world\n', 'utf8');
 
@@ -266,7 +266,7 @@ test('ReadFileTool reads local files through the file access service', async () 
 });
 
 test('ReadFileTool uses the agent session cwd for relative paths', async () => {
-  let dir = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-read-file-cwd-'));
+  let dir = await scratch('kikx-read-file-cwd-');
   let serverBase = path.join(dir, 'server-base');
   let workspace = path.join(dir, 'workspace');
   await fs.mkdir(serverBase);
@@ -302,7 +302,7 @@ test('ReadFileTool uses the agent session cwd for relative paths', async () => {
 });
 
 test('ReadFileTool reads 1-based inclusive line ranges', async () => {
-  let dir = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-read-lines-'));
+  let dir = await scratch('kikx-read-lines-');
   let filePath = path.join(dir, 'sample.txt');
   await fs.writeFile(filePath, 'one\ntwo\nthree\nfour\n', 'utf8');
 
@@ -333,7 +333,7 @@ test('ReadFileTool reads 1-based inclusive line ranges', async () => {
 });
 
 test('ReadFileTool reads 0-based exclusive character ranges', async () => {
-  let dir = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-read-chars-'));
+  let dir = await scratch('kikx-read-chars-');
   await fs.writeFile(path.join(dir, 'sample.txt'), 'abcde🙂f', 'utf8');
 
   let tool = new ReadFileTool({
@@ -361,7 +361,7 @@ test('ReadFileTool reads 0-based exclusive character ranges', async () => {
 });
 
 test('ReadFileTool rejects ambiguous ranges', async () => {
-  let dir = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-read-bad-range-'));
+  let dir = await scratch('kikx-read-bad-range-');
   await fs.writeFile(path.join(dir, 'sample.txt'), 'hello', 'utf8');
   let tool = new ReadFileTool({
     services: {
@@ -380,7 +380,7 @@ test('ReadFileTool rejects ambiguous ranges', async () => {
 });
 
 test('WriteFileTool writes local files through the file access service', async () => {
-  let dir = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-write-file-'));
+  let dir = await scratch('kikx-write-file-');
   let filePath = path.join(dir, 'nested', 'sample.txt');
   let tool = new WriteFileTool({
     services: {
@@ -406,7 +406,7 @@ test('WriteFileTool writes local files through the file access service', async (
 });
 
 test('WriteFileTool uses the agent session cwd for relative paths', async () => {
-  let dir = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-write-file-cwd-'));
+  let dir = await scratch('kikx-write-file-cwd-');
   let serverBase = path.join(dir, 'server-base');
   let workspace = path.join(dir, 'workspace');
   await fs.mkdir(serverBase);
@@ -447,7 +447,7 @@ test('WriteFileTool uses the agent session cwd for relative paths', async () => 
 });
 
 test('WriteFileTool appends and create mode refuses existing files', async () => {
-  let dir = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-write-append-'));
+  let dir = await scratch('kikx-write-append-');
   let filePath = path.join(dir, 'sample.txt');
   await fs.writeFile(filePath, 'one\n', 'utf8');
 
@@ -488,7 +488,7 @@ test('WriteFileTool appends and create mode refuses existing files', async () =>
 });
 
 test('WriteFileTool supports empty and base64 content', async () => {
-  let dir = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-write-base64-'));
+  let dir = await scratch('kikx-write-base64-');
   let tool = new WriteFileTool({
     services: {
       fileAccess: new LocalFileAccessService({ cwd: dir }),
@@ -522,7 +522,7 @@ test('WriteFileTool requires consolidated file access service', async () => {
 });
 
 test('LocalCommandExecutionService runs commands through a login shell', async () => {
-  let dir = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-exec-'));
+  let dir = await scratch('kikx-exec-');
   let home = path.join(dir, 'home');
   await fs.mkdir(home);
   await fs.writeFile(path.join(home, '.bash_profile'), 'export KIKX_EXEC_PROFILE_VALUE=from-profile\n', 'utf8');
@@ -550,7 +550,7 @@ test('LocalCommandExecutionService runs commands through a login shell', async (
 });
 
 test('LocalCommandExecutionService captures stderr and non-zero exit codes without throwing', async () => {
-  let dir = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-exec-stderr-'));
+  let dir = await scratch('kikx-exec-stderr-');
   let home = path.join(dir, 'home');
   await fs.mkdir(home);
   let service = new LocalCommandExecutionService({
@@ -576,7 +576,7 @@ test('LocalCommandExecutionService keeps RVM-style login shell hooks working aft
   if (!fsSyncExists('/bin/bash'))
     return;
 
-  let dir = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-exec-rvm-nounset-'));
+  let dir = await scratch('kikx-exec-rvm-nounset-');
   let home = path.join(dir, 'home');
   let nested = path.join(dir, 'nested');
   await fs.mkdir(home);
@@ -621,7 +621,7 @@ trap '__rvm_teardown_final' EXIT
 });
 
 test('LocalCommandExecutionService times out and reports killed command state', async () => {
-  let dir = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-exec-timeout-'));
+  let dir = await scratch('kikx-exec-timeout-');
   let home = path.join(dir, 'home');
   await fs.mkdir(home);
   let service = new LocalCommandExecutionService({
@@ -648,7 +648,7 @@ test('LocalCommandExecutionService completes nohup and disown commands that inhe
   if (!fsSyncExists('/bin/bash'))
     return;
 
-  let dir = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-exec-detached-'));
+  let dir = await scratch('kikx-exec-detached-');
   let home = path.join(dir, 'home');
   let pidPath = path.join(dir, 'background.pid');
   await fs.mkdir(home);
@@ -2320,7 +2320,7 @@ function createFakeToolOutputDB() {
 }
 
 async function createProcessHarness({ graceMs = 0, inlineLimitBytes, exitStdioGraceMs } = {}) {
-  let dir = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-process-harness-'));
+  let dir = await scratch('kikx-process-harness-');
   let tempRoot = path.join(dir, 'processes');
   let home = path.join(dir, 'home');
   await fs.mkdir(home);
@@ -2653,4 +2653,20 @@ test('Agent tools create and edit agents through the agent manager', async () =>
     () => new AgentUpdateTool(context).execute({ agent: 'agent_1' }),
     /at least one field/,
   );
+});
+
+// Leak fix (system-stability report, 2026-12-08): 15 mkdtemp scratch dirs
+// per run were never removed — ~87 kikx-* dirs per lane across 110+ runs.
+// Every scratch() is tracked here and force-removed after the run; the lane
+// runner's 6-hour sweeper stays as the belt for killed processes.
+const SCRATCH = [];
+
+async function scratch(prefix) {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
+  SCRATCH.push(dir);
+  return dir;
+}
+
+after(async () => {
+  await Promise.all(SCRATCH.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })));
 });
