@@ -313,3 +313,59 @@ test('a late dispatch after downtime re-arms in the FUTURE (no missed-interval c
     `re-arm must be strictly in the future after downtime, got ${pending[0].scheduledAt} vs now ${harness.clocks.micros()}`,
   );
 });
+
+test('REGRESSION: daily re-arm lands on the NEXT wall-clock boundary (µs clock vs ms rule math)', async () => {
+  // The production storm pin. frameRuntime.clock() is MICROSECONDS; if the
+  // plugin feeds it raw into nextOccurrence (milliseconds), the re-arm comes
+  // back µs-scale — toScheduledAt passes µs through untouched, so the next
+  // occurrence lands seconds-to-minutes ahead instead of a day ahead, and the
+  // timer re-fires in a storm (live: firedCount 0→59 in ~86s, Miri mute/unmute
+  // every ~90s). The one-sided "strictly in the future" assertions above all
+  // pass under that bug; this test pins the exact boundary and fails.
+  let harness = await createHarness();
+
+  const rule = normalizeRecurringRule({
+    type: 'daily',
+    time: { hh: 12, mm: 0 },
+    timezone: 'UTC',
+  });
+  const { nextOccurrence } = await import('../../../src/core/scheduling/recurring-rule.mjs');
+  const firstAt = nextOccurrence(rule, harness.clocks.millis());
+  assert.ok(firstAt > harness.clocks.millis(), 'test setup: a future daily boundary exists');
+
+  await armRecurringTimer({
+    frameRuntime: harness.runtime,
+    sessionID: SESSION_ID,
+    targetAgentID: AGENT_ID,
+    spec: {
+      timerID: TIMER_ID,
+      prompt: 'Daily pin',
+      rule,
+      timezone: 'UTC',
+      endAt: null,
+      limit: null,
+      firedCount: 0,
+      occurrence: firstAt,
+    },
+    now: harness.clocks.micros(), // µs, exactly like production frameRuntime.clock()
+  });
+
+  harness.clocks.advance(firstAt - harness.clocks.millis());
+  assert.equal((await harness.runtime.processScheduledFrames()).length, 1, 'the daily occurrence fires');
+
+  let pending = pendingEntries(harness).filter((entry) => entry.frame?.continuation?.timerID === TIMER_ID);
+  assert.equal(pending.length, 1, 'exactly one re-armed occurrence');
+
+  const rearmedOccurrence = pending[0].frame.continuation.occurrence;
+  assert.equal(
+    rearmedOccurrence,
+    firstAt + 86_400_000,
+    `a UTC-daily timer must re-arm exactly 24h later; got +${rearmedOccurrence - firstAt}ms `
+    + `(µs-scale value ${(rearmedOccurrence / 1e12).toFixed(1)}s ahead = unit trap)`,
+  );
+  assert.equal(
+    pending[0].scheduledAt,
+    (firstAt + 86_400_000) * 1000,
+    'scheduledAt must be the ms occurrence converted to µs',
+  );
+});

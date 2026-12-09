@@ -66,7 +66,22 @@ export class RecurringTimerFramePlugin extends BaseFramePlugin {
     }
 
     const cont = frame.continuation || {};
-    const frameNow = Number(frameRuntime.clock?.() ?? Date.now());
+
+    // UNITS - the same trap schedule-tools guards: frameRuntime.clock() is
+    // MICROSECONDS while every rule computation (nextOccurrence, shouldRecur,
+    // continuation.occurrence) is milliseconds. Feeding us in raw makes
+    // nextOccurrence return a us-scale value that sits only seconds-to-minutes
+    // ahead in us terms; toScheduledAt passes us through untouched, so the
+    // 'next day' re-arm actually fires almost immediately - a re-fire storm
+    // (live evidence: daily 21:30 mute, firedCount 0->59 in ~86s).
+    const toMs = (value) => {
+      const n = Number(value);
+      if (!Number.isFinite(n))
+        return null;
+      return n >= 1e14 ? Math.trunc(n / 1000) : n;
+    };
+
+    const frameNow = toMs(frameRuntime.clock?.() ?? Date.now()) ?? toMs(Date.now());
 
     // Base the next lookup on max(occurrence, now): the queue dispatches due
     // frames immediately on boot after downtime, and an occurrence whose whole
@@ -74,8 +89,11 @@ export class RecurringTimerFramePlugin extends BaseFramePlugin {
     // tight catch-up loop, one wake per missed interval). The late wake itself
     // still happens — the queue already dispatched this frame; we only skip
     // stacking the missed ones.
-    const occurrence = Number(cont.occurrence);
-    const base = Number.isFinite(occurrence) ? Math.max(occurrence, frameNow) : frameNow;
+    // 'occurrence' was armed in ms, but a frame written by a pre-fix build may
+    // carry a us-scale occurrence - toMs normalizes both so comparison and
+    // lookup share milliseconds.
+    const occurrence = toMs(cont.occurrence);
+    const base = occurrence != null ? Math.max(occurrence, frameNow) : frameNow;
 
     const nextAt = nextOccurrence(cont.rule, base, cont.timezone || null);
     const firedCount = Number(cont.firedCount ?? 0) + 1;
