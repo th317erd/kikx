@@ -34,7 +34,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import test from 'node:test';
+import test, { after } from 'node:test';
 
 import { handlePluginRoutes } from '../../src/server/routes/plugin-routes.mjs';
 import { PLUGIN_ADMIN_ACTIONS } from '../../src/server/routes/plugin-admin-policy.mjs';
@@ -171,7 +171,7 @@ function assertStillLoaded(stack, label) {
 // ---- the gate --------------------------------------------------------------
 
 test('unload refuses an unauthenticated caller and leaves the plugin running', async () => {
-  let root = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-unload-route-'));
+  let root = await scratch('kikx-unload-route-');
   let stack = makeStack();
   await loadProbe(stack, root);
 
@@ -194,7 +194,7 @@ test('unload refuses an unauthenticated caller and leaves the plugin running', a
 });
 
 test('unload refuses when no account store is wired instead of allowing it', async () => {
-  let root = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-unload-route-'));
+  let root = await scratch('kikx-unload-route-');
   let stack = makeStack();
   await loadProbe(stack, root);
 
@@ -227,7 +227,7 @@ test('unload is a declared admin action, so it cannot be gated by an invented pe
 // ---- the behaviour ---------------------------------------------------------
 
 test('unload stops a live plugin: registration, mount and subscription all go', async () => {
-  let root = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-unload-route-'));
+  let root = await scratch('kikx-unload-route-');
   let stack = makeStack();
   await loadProbe(stack, root);
 
@@ -259,7 +259,7 @@ test('unload stops a live plugin: registration, mount and subscription all go', 
 });
 
 test('unload reports the directory it freed, without leaking an absolute path', async () => {
-  let root = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-unload-route-'));
+  let root = await scratch('kikx-unload-route-');
   let stack = makeStack();
   await loadProbe(stack, root);
 
@@ -281,7 +281,7 @@ test('unload reports the directory it freed, without leaking an absolute path', 
 });
 
 test('unload of an unknown name is a 404 and does not disturb a loaded plugin', async () => {
-  let root = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-unload-route-'));
+  let root = await scratch('kikx-unload-route-');
   let stack = makeStack();
   await loadProbe(stack, root);
 
@@ -304,7 +304,7 @@ test('unload of an unknown name is a 404 and does not disturb a loaded plugin', 
 });
 
 test('unload without a name is a 400 and does not unload anything', async () => {
-  let root = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-unload-route-'));
+  let root = await scratch('kikx-unload-route-');
   let stack = makeStack();
   await loadProbe(stack, root);
 
@@ -357,7 +357,7 @@ test('with no plugin router the request is not a plugin admin request at all', a
 // ---- the whole cycle, on one process ---------------------------------------
 
 test('install, unload and install again work in sequence on one running process', async () => {
-  let root = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-unload-route-'));
+  let root = await scratch('kikx-unload-route-');
   let stack = makeStack();
   let dir = await writePlugin(root, PLUGIN);
   let services = {
@@ -391,4 +391,18 @@ test('install, unload and install again work in sequence on one running process'
   assert.equal(reinstall.response.statusCode, 201, JSON.stringify(reinstall.json));
   assertStillLoaded(stack, 'after reinstall');
   assert.deepEqual(stack.bus.list().map((s) => s.pluginId), [ PLUGIN ], 'subscription re-established, not duplicated');
+});
+
+// Leak fix (system-stability campaign 2026-12-08/09): tracked scratch dirs,
+// force-removed after the run — these specs left 7 per run unconditionally.
+const SCRATCH = [];
+
+async function scratch(prefix) {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
+  SCRATCH.push(dir);
+  return dir;
+}
+
+after(async () => {
+  await Promise.all(SCRATCH.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })));
 });

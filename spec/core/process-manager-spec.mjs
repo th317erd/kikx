@@ -3,7 +3,8 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
-import test from 'node:test';
+import test, { after } from 'node:test';
+import { rmSync } from 'node:fs';
 
 import { ProcessManager } from '../../src/core/tools/process-manager.mjs';
 
@@ -304,3 +305,12 @@ test('ProcessManager suspends a command that started during a suspension race', 
   assert.equal(started.status, 'suspended');
   assert.deepEqual(child.killSignals, [ 'SIGSTOP' ]);
 });
+
+// Leak fix (system-stability campaign): PRE-run cleanup of the fixed-name
+// root. Post-run removal raced a still-open WriteStream writing stdout.txt
+// (ENOENT -> unhandled error event -> file-level test failure), so the
+// previous run's dir is removed BEFORE tests recreate it: same accumulation
+// guarantee, no end-of-run stream conflict.
+for (const dir of [ '/tmp/kikx-process-manager-spec' ]) {
+  try { rmSync(dir, { recursive: true, force: true }); } catch { /* best effort */ }
+}

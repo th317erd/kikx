@@ -4,12 +4,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import test from 'node:test';
+import test, { after } from 'node:test';
 
 import { AgentCwdStore } from '../../../src/core/agents/index.mjs';
 
 test('AgentCwdStore persists per-agent per-session cwd and resolves relative changes like cd', async () => {
-  let dir = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-cwd-store-'));
+  let dir = await scratch('kikx-cwd-store-');
   let project = path.join(dir, 'project');
   let nested = path.join(project, 'nested');
   await fs.mkdir(nested, { recursive: true });
@@ -43,7 +43,7 @@ test('AgentCwdStore persists per-agent per-session cwd and resolves relative cha
 });
 
 test('AgentCwdStore rejects missing cwd directories', async () => {
-  let dir = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-cwd-missing-'));
+  let dir = await scratch('kikx-cwd-missing-');
   let store = new AgentCwdStore({
     aeordb: createClient(),
     baseCWD: dir,
@@ -95,3 +95,16 @@ function createClient() {
     },
   };
 }
+
+// Leak fix (system-stability campaign): tracked scratch, removed after the run.
+const SCRATCH = [];
+
+async function scratch(prefix) {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
+  SCRATCH.push(dir);
+  return dir;
+}
+
+after(async () => {
+  await Promise.all(SCRATCH.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })));
+});

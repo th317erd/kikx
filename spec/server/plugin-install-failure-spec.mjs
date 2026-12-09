@@ -28,7 +28,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import test from 'node:test';
+import test, { after } from 'node:test';
 
 import { handlePluginRoutes } from '../../src/server/routes/plugin-routes.mjs';
 import { loadPlugins } from '../../src/core/plugins/plugin-loader.mjs';
@@ -137,7 +137,7 @@ async function install(harness, target) {
 }
 
 test('an install whose migrations fail does not leave the plugin loaded', async () => {
-  let root = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-install-'));
+  let root = await scratch('kikx-install-');
   let harness = makeHarness({ migrationsRun: async () => { throw new Error('migration exploded'); } });
   let dir = await writeInstalledPlugin(root, 'migration-probe');
 
@@ -161,7 +161,7 @@ test('an install whose migrations fail does not leave the plugin loaded', async 
 });
 
 test('a failed install is still reported in the inventory errors', async () => {
-  let root = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-install-'));
+  let root = await scratch('kikx-install-');
   let harness = makeHarness({ migrationsRun: async () => { throw new Error('migration exploded'); } });
   let dir = await writeInstalledPlugin(root, 'migration-reported');
 
@@ -176,7 +176,7 @@ test('a failed install is still reported in the inventory errors', async () => {
 });
 
 test('a migration failure does not unload plugins that were already loaded', async () => {
-  let root = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-install-'));
+  let root = await scratch('kikx-install-');
   let harness = makeHarness();
   let healthy = await writeInstalledPlugin(root, 'already-loaded');
   let doomed = await writeInstalledPlugin(root, 'newly-installed');
@@ -209,7 +209,7 @@ test('a migration failure does not unload plugins that were already loaded', asy
 });
 
 test('a successful install reports what it added', async () => {
-  let root = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-install-'));
+  let root = await scratch('kikx-install-');
   let harness = makeHarness({ migrationsRun: async () => ({ skipped: false, applied: ['001-widget.sql'] }) });
   let dir = await writeInstalledPlugin(root, 'install-ok');
 
@@ -220,4 +220,18 @@ test('a successful install reports what it added', async () => {
   let payload = JSON.parse(response.body);
   assert.deepEqual(payload.data.added, ['install-ok']);
   assert.ok(harness.registry._pluginRegistrations?.has('install-ok'));
+});
+
+// Leak fix (system-stability campaign 2026-12-08/09): tracked scratch dirs,
+// force-removed after the run — these specs left 4 per run unconditionally.
+const SCRATCH = [];
+
+async function scratch(prefix) {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
+  SCRATCH.push(dir);
+  return dir;
+}
+
+after(async () => {
+  await Promise.all(SCRATCH.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })));
 });

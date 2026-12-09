@@ -16,7 +16,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import test from 'node:test';
+import test, { after } from 'node:test';
 
 import { handlePluginRoutes } from '../../src/server/routes/plugin-routes.mjs';
 import { PluginRegistry } from '../../src/core/plugins/index.mjs';
@@ -172,7 +172,7 @@ async function getInventory({ harness, store, tags }) {
 }
 
 function tmpRoots(t) {
-  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'kikx-npmcwd-'));
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'kikx-npmcwd-')); NPM_SCRATCH.push(cwd);
   const npmDir = path.join(cwd, 'npm-landing');
   t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
   return { cwd, npmDir };
@@ -328,4 +328,10 @@ test('a path install records provenance {type:path} too (plan 5-S3, 10.4)', asyn
   const sourceTag = tags.rows.get('plugin/path-probe/source');
   assert.ok(sourceTag, 'path installs record provenance as well');
   assert.deepEqual(JSON.parse(sourceTag.value), { type: 'path', ref: dir, registry: null });
+});
+
+// Leak fix (system-stability campaign): sync scratch, tracked + removed.
+const NPM_SCRATCH = [];
+after(() => {
+  for (const dir of NPM_SCRATCH.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });

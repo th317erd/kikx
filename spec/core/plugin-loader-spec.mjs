@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import test from 'node:test';
+import test, { after } from 'node:test';
 
 import { loadPlugins, unloadPlugin } from '../../src/core/plugins/plugin-loader.mjs';
 import { registerCoreClasses } from '../../src/core/plugins/core-classes.mjs';
@@ -14,7 +14,7 @@ import { PluginRegistry } from '../../src/core/plugins/index.mjs';
 import { CommandRegistry } from '../../src/core/commands/index.mjs';
 
 test('loadPlugins supports external setup(provide) agent provider registration', async () => {
-  let root = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-plugin-loader-'));
+  let root = await scratch('kikx-plugin-loader-');
   await fs.writeFile(path.join(root, 'package.json'), JSON.stringify({ main: 'index.mjs' }));
   await fs.writeFile(path.join(root, 'index.mjs'), `
     export function setup(provide) {
@@ -54,7 +54,7 @@ test('loadPlugins supports external setup(provide) agent provider registration',
 });
 
 test('loadPlugins exposes command registration to external plugins', async () => {
-  let root = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-command-plugin-'));
+  let root = await scratch('kikx-command-plugin-');
   await fs.writeFile(path.join(root, 'index.mjs'), `
     export function setup(provide) {
       provide(({ registerCommand }) => {
@@ -84,7 +84,7 @@ test('loadPlugins exposes command registration to external plugins', async () =>
 });
 
 test('loadPlugins exposes client component registration to external plugins', async () => {
-  let root = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-component-plugin-'));
+  let root = await scratch('kikx-component-plugin-');
   await fs.writeFile(path.join(root, 'index.mjs'), `
     export function setup(provide) {
       provide(({ registerFrameComponent, registerToolComponent }) => {
@@ -113,7 +113,7 @@ test('loadPlugins exposes client component registration to external plugins', as
 });
 
 test('loadPlugins exposes agent-config-form registration and records plugin path by provider ID', async () => {
-  let root = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-config-form-plugin-'));
+  let root = await scratch('kikx-config-form-plugin-');
   await fs.writeFile(path.join(root, 'package.json'), JSON.stringify({ main: 'index.mjs' }));
   await fs.writeFile(path.join(root, 'index.mjs'), `
     export const pluginName = 'config-form-plugin';
@@ -144,7 +144,7 @@ test('loadPlugins exposes agent-config-form registration and records plugin path
 });
 
 test('a plugin can override a core class and unloadPlugin restores it', async () => {
-  let root = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-plugin-override-'));
+  let root = await scratch('kikx-plugin-override-');
   await fs.writeFile(path.join(root, 'package.json'), JSON.stringify({ main: 'index.mjs' }));
   await fs.writeFile(path.join(root, 'index.mjs'), `
     export const pluginName = 'override-plugin';
@@ -183,7 +183,7 @@ test('coreClasses registers the override-worthy core classes', async () => {
 });
 
 test('loadPlugins treats a directory of plugin directories as one ingestion site', async () => {
-  let root = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-plugin-container-'));
+  let root = await scratch('kikx-plugin-container-');
   for (let [ name, agentType ] of [ [ 'alpha', 'container-alpha' ], [ 'beta', 'container-beta' ] ]) {
     let dir = path.join(root, name);
     await fs.mkdir(dir, { recursive: true });
@@ -211,4 +211,18 @@ test('loadPlugins treats a directory of plugin directories as one ingestion site
   assert.equal(loaded.length, 2);
   assert.equal(registry.getAgentProvider('container-alpha')?.displayName, 'alpha');
   assert.equal(registry.getAgentProvider('container-beta')?.displayName, 'beta');
+});
+
+// Leak fix (system-stability campaign 2026-12-08/09): tracked scratch dirs,
+// force-removed after the run — these specs left 6 per run unconditionally.
+const SCRATCH = [];
+
+async function scratch(prefix) {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
+  SCRATCH.push(dir);
+  return dir;
+}
+
+after(async () => {
+  await Promise.all(SCRATCH.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })));
 });

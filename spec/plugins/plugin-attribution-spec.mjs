@@ -23,7 +23,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import test from 'node:test';
+import test, { after } from 'node:test';
 
 import { loadPlugins, unloadPlugin } from '../../src/core/plugins/plugin-loader.mjs';
 import { PluginRegistry } from '../../src/core/plugins/index.mjs';
@@ -74,7 +74,7 @@ function makeRegistry() {
 }
 
 async function loaded() {
-  let root = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-attribution-'));
+  let root = await scratch('kikx-attribution-');
   let registry = makeRegistry();
   await writePlugin(root);
   await loadPlugins({ pluginPaths: path.join(root, PLUGIN), registry, logger: silent });
@@ -131,4 +131,18 @@ test('unloadPlugin removes every component the plugin registered', async () => {
     'an unattributed tool component survives unload and stays reachable');
   assert.equal(registry._frameIndexes.has('attribution-index'), false,
     'an unattributed frame index survives unload and stays reachable');
+});
+
+// Leak fix (system-stability campaign 2026-12-08/09): tracked scratch dirs,
+// force-removed after the run — these specs left 1 per run unconditionally.
+const SCRATCH = [];
+
+async function scratch(prefix) {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
+  SCRATCH.push(dir);
+  return dir;
+}
+
+after(async () => {
+  await Promise.all(SCRATCH.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })));
 });

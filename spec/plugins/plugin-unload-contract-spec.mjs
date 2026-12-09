@@ -31,7 +31,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import test from 'node:test';
+import test, { after } from 'node:test';
 
 import { loadPlugins, unloadPlugin } from '../../src/core/plugins/plugin-loader.mjs';
 import { PluginRegistry } from '../../src/core/plugins/index.mjs';
@@ -122,7 +122,7 @@ function ledgerState(registry, router, bus) {
 }
 
 test('one unload releases the ownership ledger and the class stack together', async () => {
-  let root = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-unload-contract-'));
+  let root = await scratch('kikx-unload-contract-');
   let { registry, router, bus } = makeRegistry();
 
   // A core-owned class below the plugin's, so the pop must restore it rather than delete
@@ -159,7 +159,7 @@ test('one unload releases the ownership ledger and the class stack together', as
 });
 
 test('a partially failed load releases both mechanisms for what it did register', async () => {
-  let root = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-unload-contract-'));
+  let root = await scratch('kikx-unload-contract-');
   let { registry, router, bus } = makeRegistry();
 
   class BaseService { static marker = 'base'; }
@@ -202,7 +202,7 @@ test('a partially failed load releases both mechanisms for what it did register'
 });
 
 test('a class override registered after construction reports restart-required', async () => {
-  let root = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-unload-contract-'));
+  let root = await scratch('kikx-unload-contract-');
   let { registry } = makeRegistry();
   registerCoreClasses(registry);
 
@@ -235,7 +235,7 @@ test('a class override registered after construction reports restart-required', 
 });
 
 test('an instance built from a plugin override reports restart-required once that plugin unloads', async () => {
-  let root = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-unload-contract-'));
+  let root = await scratch('kikx-unload-contract-');
   let { registry } = makeRegistry();
   registerCoreClasses(registry);
 
@@ -271,7 +271,7 @@ test('an instance built from a plugin override reports restart-required once tha
 });
 
 test('restart-required clears when the stack is restored to what the instance was built from', async () => {
-  let root = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-unload-contract-'));
+  let root = await scratch('kikx-unload-contract-');
   let { registry } = makeRegistry();
   registerCoreClasses(registry);
 
@@ -297,4 +297,18 @@ test('restart-required clears when the stack is restored to what the instance wa
   // FrameRuntime, so the staleness was only ever the override window and it has healed.
   // Without this the flag would latch and become noise operators learn to ignore.
   assert.deepEqual(registry.listRestartRequired(), [], 'matching the instance again must clear the report');
+});
+
+// Leak fix (system-stability campaign 2026-12-08/09): tracked scratch dirs,
+// force-removed after the run — these specs left 5 per run unconditionally.
+const SCRATCH = [];
+
+async function scratch(prefix) {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
+  SCRATCH.push(dir);
+  return dir;
+}
+
+after(async () => {
+  await Promise.all(SCRATCH.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })));
 });

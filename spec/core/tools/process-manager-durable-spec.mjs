@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import test from 'node:test';
+import test, { after } from 'node:test';
 
 import { ProcessManager } from '../../../src/core/tools/process-manager.mjs';
 import { ProcessStore } from '../../../src/core/tools/process-manager-store.mjs';
@@ -126,7 +126,7 @@ function seedRecord(overrides = {}) {
 test('ProcessStore round-trips a process record and its captured stdio', async () => {
   let aeordb = createClient();
   let store = new ProcessStore({ aeordb, clock: () => '2026-06-10T00:00:00.000Z' });
-  let dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'kikx-process-store-spec-'));
+  let dir = await scratch('kikx-process-store-spec-');
   let stdoutPath = path.join(dir, 'stdout.txt');
   let stderrPath = path.join(dir, 'stderr.txt');
   await fsp.writeFile(stdoutPath, 'hello');
@@ -153,7 +153,7 @@ test('ProcessStore round-trips a process record and its captured stdio', async (
 test('durable stdio survives a reboot that clears the volatile capture directory', async () => {
   let aeordb = createClient();
   let store = new ProcessStore({ aeordb });
-  let dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'kikx-process-reboot-spec-'));
+  let dir = await scratch('kikx-process-reboot-spec-');
   let stdoutPath = path.join(dir, 'stdout.txt');
   let stderrPath = path.join(dir, 'stderr.txt');
   await fsp.writeFile(stdoutPath, 'before reboot');
@@ -171,7 +171,7 @@ test('durable stdio survives a reboot that clears the volatile capture directory
 test('ProcessManager.rehydrate marks a shutdown-time running process interrupted and resolves it', async () => {
   let aeordb = createClient();
   let processStore = new ProcessStore({ aeordb });
-  let dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'kikx-process-rehydrate-spec-'));
+  let dir = await scratch('kikx-process-rehydrate-spec-');
   let stdoutPath = path.join(dir, 'stdout.txt');
   await fsp.writeFile(stdoutPath, 'partial');
 
@@ -315,7 +315,7 @@ test('an interrupted process yields exactly one reloaded, dispatched wake', asyn
 
   // Seed a persisted running process, as a crash mid-exec would leave it.
   let processStore = new ProcessStore({ aeordb });
-  let dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'kikx-process-e2e-spec-'));
+  let dir = await scratch('kikx-process-e2e-spec-');
   let stdoutPath = path.join(dir, 'stdout.txt');
   await fsp.writeFile(stdoutPath, 'ran halfway');
   let live = seedRecord({
@@ -354,4 +354,18 @@ test('an interrupted process yields exactly one reloaded, dispatched wake', asyn
   // and now-consumed process.
   let again = await manager.recoverPendingWakes();
   assert.equal(again.recovered, 0);
+});
+
+// Leak fix (system-stability campaign 2026-12-08/09): tracked scratch dirs,
+// force-removed after the run — these specs left 4 per run unconditionally.
+const SCRATCH = [];
+
+async function scratch(prefix) {
+  const dir = await fsp.mkdtemp(path.join(os.tmpdir(), prefix));
+  SCRATCH.push(dir);
+  return dir;
+}
+
+after(async () => {
+  await Promise.all(SCRATCH.splice(0).map((dir) => fsp.rm(dir, { recursive: true, force: true })));
 });

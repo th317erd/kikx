@@ -19,7 +19,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import test from 'node:test';
+import test, { after } from 'node:test';
 
 import { loadPlugins, unloadPlugin } from '../../src/core/plugins/plugin-loader.mjs';
 import { PluginRegistry } from '../../src/core/plugins/index.mjs';
@@ -97,7 +97,7 @@ function makeRegistry() {
 }
 
 test('unloadPlugin removes the HTTP mount', async () => {
-  let root = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-unload-'));
+  let root = await scratch('kikx-unload-');
   let { registry, router } = makeRegistry();
   await writePlugin(root, 'unload-probe');
   await loadPlugins({ pluginPaths: path.join(root, 'unload-probe'), registry, logger: silent });
@@ -108,7 +108,7 @@ test('unloadPlugin removes the HTTP mount', async () => {
 });
 
 test('unloadPlugin removes the event subscription', async () => {
-  let root = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-unload-'));
+  let root = await scratch('kikx-unload-');
   let { registry, bus } = makeRegistry();
   await writePlugin(root, 'unload-probe');
   await loadPlugins({ pluginPaths: path.join(root, 'unload-probe'), registry, logger: silent });
@@ -119,7 +119,7 @@ test('unloadPlugin removes the event subscription', async () => {
 });
 
 test('unloadPlugin removes the migration registration', async () => {
-  let root = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-unload-'));
+  let root = await scratch('kikx-unload-');
   let { registry, migrations } = makeRegistry();
   await writePlugin(root, 'unload-probe');
   await loadPlugins({ pluginPaths: path.join(root, 'unload-probe'), registry, logger: silent });
@@ -130,7 +130,7 @@ test('unloadPlugin removes the migration registration', async () => {
 });
 
 test('unloadPlugin releases the scoped database handle and closes it', async () => {
-  let root = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-unload-'));
+  let root = await scratch('kikx-unload-');
   let { registry } = makeRegistry();
   await writePlugin(root, 'unload-probe');
   await loadPlugins({ pluginPaths: path.join(root, 'unload-probe'), registry, logger: silent });
@@ -145,7 +145,7 @@ test('unloadPlugin releases the scoped database handle and closes it', async () 
 });
 
 test('unloadPlugin releases the authority instance', async () => {
-  let root = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-unload-'));
+  let root = await scratch('kikx-unload-');
   let { registry } = makeRegistry();
   await writePlugin(root, 'unload-probe');
   await loadPlugins({ pluginPaths: path.join(root, 'unload-probe'), registry, logger: silent });
@@ -157,7 +157,7 @@ test('unloadPlugin releases the authority instance', async () => {
 });
 
 test('unloadPlugin removes tools, agent types, selectors, tags, frame indexes and plugin path', async () => {
-  let root = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-unload-'));
+  let root = await scratch('kikx-unload-');
   let { registry } = makeRegistry();
   await writePlugin(root, 'unload-probe');
   await loadPlugins({ pluginPaths: path.join(root, 'unload-probe'), registry, logger: silent });
@@ -180,7 +180,7 @@ test('unloadPlugin removes tools, agent types, selectors, tags, frame indexes an
 });
 
 test('unloading one plugin leaves another plugin and core registrations intact', async () => {
-  let root = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-unload-'));
+  let root = await scratch('kikx-unload-');
   let { registry, router, bus } = makeRegistry();
 
   await writePlugin(root, 'unload-keep');
@@ -216,7 +216,7 @@ test('unloadPlugin reports false for a plugin that was never loaded', async () =
 });
 
 test('unloadPlugin is not fatal for a plugin with no teardown and no resources', async () => {
-  let root = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-unload-'));
+  let root = await scratch('kikx-unload-');
   let dir = path.join(root, 'unload-bare');
   await fs.mkdir(dir, { recursive: true });
   await fs.writeFile(path.join(dir, 'index.mjs'), `
@@ -230,4 +230,18 @@ test('unloadPlugin is not fatal for a plugin with no teardown and no resources',
   assert.equal(await unloadPlugin(registry, 'unload-bare', { logger: silent }), true);
   assert.deepEqual(router.listMounts(), []);
   assert.deepEqual(bus.list(), []);
+});
+
+// Leak fix (system-stability campaign 2026-12-08/09): tracked scratch dirs,
+// force-removed after the run — these specs left 8 per run unconditionally.
+const SCRATCH = [];
+
+async function scratch(prefix) {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
+  SCRATCH.push(dir);
+  return dir;
+}
+
+after(async () => {
+  await Promise.all(SCRATCH.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })));
 });

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import test from 'node:test';
+import test, { after } from 'node:test';
 
 import { ReadFileTool, WriteFileTool } from '../../../src/core/tools/index.mjs';
 import { LocalFileAccessService } from '../../../src/core/tools/local-file-access-service.mjs';
@@ -198,9 +198,15 @@ function createWriteTool(cwd) {
   return new WriteFileTool({ services: { fileAccess: new LocalFileAccessService({ cwd }) } });
 }
 
+const SCRATCH = [];
 async function mkdtemp(prefix) {
-  return await fs.mkdtemp(path.join(os.tmpdir(), prefix));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
+  SCRATCH.push(dir);
+  return dir;
 }
+after(async () => {
+  await Promise.all(SCRATCH.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })));
+});
 
 async function exists(filePath) {
   try {

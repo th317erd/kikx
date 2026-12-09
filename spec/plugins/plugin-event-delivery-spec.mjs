@@ -32,7 +32,7 @@ import { EventEmitter } from 'node:events';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import test from 'node:test';
+import test, { after } from 'node:test';
 
 import { loadPlugins, unloadPlugin } from '../../src/core/plugins/plugin-loader.mjs';
 import { PluginRegistry } from '../../src/core/plugins/index.mjs';
@@ -97,7 +97,7 @@ async function writePlugin(root, { dir = 'probe', name, sessions = [ 'session-a'
 }
 
 test('a scoped subscription receives events for a named session and nothing else', async () => {
-  let root = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-events-'));
+  let root = await scratch('kikx-events-');
   let harness = makeHarness();
   let runtime = new EventEmitter();
   harness.bus.attach(runtime);
@@ -115,7 +115,7 @@ test('a scoped subscription receives events for a named session and nothing else
 });
 
 test('an unscoped subscription receives nothing, even for its own session', async () => {
-  let root = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-events-'));
+  let root = await scratch('kikx-events-');
   let harness = makeHarness();
   let runtime = new EventEmitter();
   harness.bus.attach(runtime);
@@ -131,7 +131,7 @@ test('an unscoped subscription receives nothing, even for its own session', asyn
 });
 
 test('a reload of the same directory delivers each event exactly once', async () => {
-  let root = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-events-'));
+  let root = await scratch('kikx-events-');
   let harness = makeHarness();
   let runtime = new EventEmitter();
   harness.bus.attach(runtime);
@@ -165,7 +165,7 @@ test('a reload of the same directory delivers each event exactly once', async ()
 });
 
 test('unload stops delivery', async () => {
-  let root = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-events-'));
+  let root = await scratch('kikx-events-');
   let harness = makeHarness();
   let runtime = new EventEmitter();
   harness.bus.attach(runtime);
@@ -185,7 +185,7 @@ test('unload stops delivery', async () => {
 });
 
 test('one plugin cannot hear another plugin\'s session', async () => {
-  let root = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-events-'));
+  let root = await scratch('kikx-events-');
   let harness = makeHarness();
   let runtime = new EventEmitter();
   harness.bus.attach(runtime);
@@ -209,7 +209,7 @@ test('one plugin cannot hear another plugin\'s session', async () => {
 });
 
 test('a throwing handler is isolated and does not stop other plugins', async () => {
-  let root = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-events-'));
+  let root = await scratch('kikx-events-');
   let harness = makeHarness();
   let runtime = new EventEmitter();
   harness.bus.attach(runtime);
@@ -253,4 +253,18 @@ test('a throwing handler is isolated and does not stop other plugins', async () 
   // The well-behaved plugin is still served. A plugin's failure is its own; it must not
   // become another plugin's outage.
   assert.deepEqual(deliveries(), [ 'commit:session-a' ]);
+});
+
+// Leak fix (system-stability campaign 2026-12-08/09): tracked scratch dirs,
+// force-removed after the run — these specs left 6 per run unconditionally.
+const SCRATCH = [];
+
+async function scratch(prefix) {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
+  SCRATCH.push(dir);
+  return dir;
+}
+
+after(async () => {
+  await Promise.all(SCRATCH.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })));
 });

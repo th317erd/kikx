@@ -36,7 +36,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import test from 'node:test';
+import test, { after } from 'node:test';
 
 import { loadPlugins } from '../../src/core/plugins/plugin-loader.mjs';
 import { PluginRegistry } from '../../src/core/plugins/index.mjs';
@@ -162,7 +162,7 @@ function assertNothingLeft({ registry, router, bus, migrations }, name) {
 }
 
 test('a setup that throws after registering leaves nothing behind', async () => {
-  let root = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-fail-'));
+  let root = await scratch('kikx-fail-');
   let harness = makeRegistry();
   let dir = await writeFailingPlugin(root, { name: 'failing-probe' });
 
@@ -179,7 +179,7 @@ test('a setup that throws after registering leaves nothing behind', async () => 
 });
 
 test('an onInit that throws after registering rolls back the same way', async () => {
-  let root = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-fail-'));
+  let root = await scratch('kikx-fail-');
   let harness = makeRegistry();
   let dir = await writeFailingPlugin(root, { name: 'failing-init', throwIn: 'onInit' });
 
@@ -192,7 +192,7 @@ test('an onInit that throws after registering rolls back the same way', async ()
 });
 
 test('a failed load does not disturb a healthy plugin loaded before it', async () => {
-  let root = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-fail-'));
+  let root = await scratch('kikx-fail-');
   let goodDir = await writeHealthyPlugin(root, 'healthy-probe');
   let badDir = await writeFailingPlugin(root, { name: 'failing-probe' });
 
@@ -213,7 +213,7 @@ test('a failed load does not disturb a healthy plugin loaded before it', async (
 });
 
 test('the failed plugin is absent, never half-present', async () => {
-  let root = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-fail-'));
+  let root = await scratch('kikx-fail-');
   let harness = makeRegistry();
   let dir = await writeFailingPlugin(root, { name: 'failing-probe' });
 
@@ -232,7 +232,7 @@ test('the failed plugin is absent, never half-present', async () => {
 });
 
 test('two plugins declaring the same name: the second is refused and the first survives intact', async () => {
-  let root = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-fail-'));
+  let root = await scratch('kikx-fail-');
 
   // Two distinct directories, both claiming pluginName "duplicate-probe".
   for (let [ dir, tool ] of [ [ 'first-site', 'first-tool' ], [ 'second-site', 'second-tool' ] ]) {
@@ -272,4 +272,18 @@ test('two plugins declaring the same name: the second is refused and the first s
   // Locations only: this message is served to a caller, so it must not leak an absolute
   // path from the operator's filesystem.
   assert.equal(errors[0].message.includes(root), false, 'the refusal must not disclose absolute paths');
+});
+
+// Leak fix (system-stability campaign 2026-12-08/09): tracked scratch dirs,
+// force-removed after the run — these specs left 5 per run unconditionally.
+const SCRATCH = [];
+
+async function scratch(prefix) {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
+  SCRATCH.push(dir);
+  return dir;
+}
+
+after(async () => {
+  await Promise.all(SCRATCH.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })));
 });

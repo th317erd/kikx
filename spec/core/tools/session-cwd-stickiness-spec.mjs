@@ -17,7 +17,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import test from 'node:test';
+import test, { after } from 'node:test';
 
 import { AgentCwdStore } from '../../../src/core/agents/index.mjs';
 import { resolveFileToolParams } from '../../../src/core/tools/file-tool-cwd.mjs';
@@ -158,7 +158,7 @@ function createFileService(base) {
 }
 
 async function createLayout() {
-  let root = await fs.mkdtemp(path.join(os.tmpdir(), 'kikx-session-cwd-'));
+  let root = await scratch('kikx-session-cwd-');
   let base = path.join(root, 'base');
   let project = path.join(root, 'project');
   await fs.mkdir(base, { recursive: true });
@@ -193,3 +193,17 @@ function createDatabase() {
     },
   };
 }
+
+// Leak fix (system-stability campaign 2026-12-08/09): tracked scratch dirs,
+// force-removed after the run — these specs left 1 per run unconditionally.
+const SCRATCH = [];
+
+async function scratch(prefix) {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
+  SCRATCH.push(dir);
+  return dir;
+}
+
+after(async () => {
+  await Promise.all(SCRATCH.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })));
+});
