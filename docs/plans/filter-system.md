@@ -4,17 +4,22 @@ status: current
 doc_type: plan
 audience: [developers, maintainers, operators]
 applies_to: development-v3
-last_verified: 2026-12-05
+last_verified: 2026-12-09
 ---
 
 # Filter system — one global bag, scoped universes, Inbox facet
 
-> **DESIGN STAGE (2026-12-05): agreed in review, not yet implemented.** This
+> **IMPLEMENTED (S1–S8, 2026-12-05/06) — sign-off artifact, kept current.**
+> This
 > document is the sign-off artifact for the filter redesign that grew out of
 > the Inbox/Update-message feature discussion. The owner's instruction: land it
 > now even if we update it as we recurse. §15 records the owner's four
-> confirmations (2026-12-05); §16 holds parked/future items. Everything else
-> reflects explicit owner rulings.
+> confirmations (2026-12-05); §16 holds parked/future items; §17 is the
+> changelog (including the 2026-12-08/09 owner redesign amendments). Everything
+> else reflects explicit owner rulings.
+>
+> ~~DESIGN STAGE (2026-12-05): agreed in review, not yet implemented.~~
+> Superseded by the landed slices — see §17.
 
 ## 1. Context
 
@@ -761,8 +766,41 @@ untouched.
   refill) closed across two repos: kikx `845a257a` + vendor
   aeor-web-components `9661ad8` (write-only preserve latch — the
   ghost-maker).
-- Parked/standing (see `.pi/HANDOFF.md`): counts latency, Zav's records,
-  stash@{0}, toast-copy wording, quote-while-elsewhere-selected, page/
-  offset position memory (§16 future).
+- Parked/standing (see `.pi/HANDOFF.md`): quote-while-elsewhere-selected;
+  page/offset position memory (§16 future). Resolved since: counts latency
+  (SQL pushdown shipped, live 145ms), Zav's records (indexed + bannered),
+  stash@{0} (both dropped with evidence), toast-copy wording (owner
+  delegated 2026-12-09 — **"Filters reset to the Inbox view" + Undo is
+  final**, pinned by the live e2e).
 
-Campaign mission: FULFILLED. Wake timer stopped with this landing.
+Campaign mission: FULFILLED.
+
+### 17.1 Owner redesign + Question rework (2026-12-08/09)
+
+The 8-rule message redesign and the four-part Question rework landed after
+the original campaign, red-first throughout:
+
+- **Rules 1/2/4/5/6** — Reply textarea + Acknowledged/Respond removed; instant
+  round Dismiss on end-turn/update only; `read_at` green-check state
+  (`a69fbff7`); P0 per-session filter blobs + browser proof (`7d12bf6b`,
+  `e07aedd3`).
+- **Render split (Template Method)** — `MessageFrameElement` with
+  `renderTitleBar/renderBody/renderFooter`; Dismiss lives in the host title
+  bar at the far right, AgentMessage included, UserMessage excluded
+  (`810cf036`, `e09c7a2c`).
+- **Question Q1/Q2** — collapsed bot Summary + closed-by-arrival Details
+  (`954bddcb`); caption "User Message" + question-mark icon (`5e48435b`).
+- **Rule 3 (graceful close)** — no Question ever vanishes instantly: terminal
+  events without a timestamp get the 60s receipt window; drafts die at
+  retirement, never at the close (`72e034b4`).
+- **Rule 4 (always re-postable)** — box in every state, Answer→Resubmit,
+  prefilled from ANY source; server accepts re-posts and prefixes the agent
+  prompt with the fixed "The user has updated their response to the
+  following question:" (`72e034b4`, `54fe00ba`).
+- **Bot-provided summary** — ask-user `summary` REQUIRED, 1–160 chars,
+  enforced at execute(); client renders verbatim (`d624c091`).
+- **Slice B** — `POST .../frames/:id/read`, field `read_at` (+ deprecated
+  `acknowledged_at` mirror) (`3d316fd9`).
+- **Slice C (viewing deadline)** — default Inbox feed admits unread + read
+  younger than 60s; one re-armable timer per frame; never a refetch at click
+  time (`27063b97`).
