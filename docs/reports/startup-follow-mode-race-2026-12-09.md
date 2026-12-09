@@ -59,6 +59,25 @@ yet applied, page totals not yet known, a narrowed read before the default prese
 make `follow` false for that render, and nothing afterwards re-arms it, so the reader sits at the
 bottom without following.
 
+## Evidence update (2026-12-09 00:50) — it may have been load, not a scroll bug
+
+Since the last click-race fix (`60498039`, composer send path), the follow-mode timeout has
+**not occurred in roughly ten lane runs**, and it did not appear under deliberately doubled load:
+
+- 8 consecutive lane runs after the diagnostic was added: 8/8 clean.
+- Two full `ui:puppeteer` lanes run **concurrently** (double the browsers, ~78s each): both 68/68.
+- Six copies of this spec run in parallel: 6/6 pass.
+
+Before those fixes it fired in 2 of 6 runs. The failing runs it appeared in were runs that had also
+been producing `Node is detached from document` failures — each failing test holds its browser
+longer, which raises contention for the shared Chromium/GPU budget. That makes "startup got slower
+than 15s under load" a plausible explanation for the timeouts, and it would mean the conditional at
+`kikx-chat-scrollview.mjs:116` is fine and the 15s ceiling was simply too tight for a degraded run.
+
+This is not proof. The honest status is: **unreproduced since the click fixes, no longer observed**.
+The diagnostic stays armed, so if it returns the failure will name the input that caused it rather
+than merely announcing a timeout.
+
 ## What would confirm it
 
 The spec already samples `follow`. Instrument the same run to also capture, at each render:
