@@ -63,7 +63,7 @@ its own filter; kinds work **independently** of each other.
 | Kind | What it answers | Values | Written by |
 | --- | --- | --- | --- |
 | **`type`** (plural inclusion) | WHICH messages are served — absent types are not served ("hide all others" is implicit) | a set of concrete types; **absent param = default = ALL types** (current behavior); per-surface default set on the descriptor | rows toggle category groups of the set; **a jump CLEARS `type` → destination default** (owner) |
-| **`read`** (Inbox widen) | Include acknowledged items in the Inbox feed — independent of `type` | **`acknowledged_at` timestamp** (null = not acknowledged); derived `read ⇔ acknowledged_at` is set; set **only by Acknowledge or Respond** (rendering never) — answers *that* AND *when* (owner) | user only; presets never touch |
+| **`read`** (Inbox widen) | Include acknowledged items in the Inbox feed — independent of `type` | **`read_at` timestamp** (null = unread); derived `read ⇔ read_at` is set. `acknowledged_at` is written alongside as a deprecated mirror for pre-rename readers (`src/core/frames/frame-acknowledge.mjs:5-8`). Set by the round title-bar control (`POST /api/v1/frames/:id/read`) and by answering a Question — **not** by an Acknowledge/Respond pair, which the 2026-12-08 ruling removed (rendering never) — answers *that* AND *when* (owner) | user only; presets never touch |
 | **`subsessions`** (widen) | Expand `scope` to the session's descendants — label **"Include sub-sessions"** (owner naming) | boolean; **resting default OFF** (plain session = current only, owner); **the Inbox PRESET sets it ON** (§7) — wire rides the `f_*` gate convention (`f_subsessions`) so both doorways parse it with zero new code; modifies WHICH SESSIONS serve, never item state | user only; presets declare it (§7.5) |
 | **`hidden`** (widen) | Include `hidden:true` (soft-deleted) items — session/grid instance `deleted`, label "Hidden" | boolean | user only; presets never touch |
 | **`scope`** | Which session: `all` or a UUID | value | navigation transitions only |
@@ -73,9 +73,9 @@ its own filter; kinds work **independently** of each other.
 part of the session and **must ALWAYS SHOW there** — so read-ness deliberately
 do **not** ride the `hidden` property (that stays soft-delete-only). `read`
 governs Inbox-feed inclusion only — and **questions migrate onto it too
-(owner yes):** answering a question sets `acknowledged_at`, the questions
+(owner yes):** answering a question sets `read_at`, the questions
 store's unread trigger moves to "rendering never marks read", and the badge's
-unread becomes `acknowledged_at`-derived Inbox-wide.
+unread becomes `read_at`-derived Inbox-wide.
 
 Outside the bag (unchanged): **presentation toggles** (`Raw`/`Debug` —
 never transport) and **badges** — a badge counts world state (unread
@@ -197,7 +197,7 @@ answered, not settled/expired); Inbox updates use the acknowledged/cleared
 state machine from S8 (whose "Respond also clears?" decision is parked in
 §16). Until S8 lands, `defaultTypes` serves questions only (the update type
 simply doesn't exist yet) — the status seam ships in S2, the update vocabulary
-fills in at S8. **Acknowledgment is its own property (owner):** `acknowledged_at`
+fills in at S8. **Read is its own property (owner):** `read_at`
 (timestamp — one field says *that* it was acknowledged and *when*; boolean
 `read` derives from it being set) — set only by **Acknowledge or Respond** —
 never by rendering — and never stored as `hidden`: these messages always
