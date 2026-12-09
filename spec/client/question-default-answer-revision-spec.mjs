@@ -37,6 +37,7 @@ installDom();
 
 const { KikxQuestionFrame } = await import('../../src/client/components/kikx-question-frame.mjs');
 const {
+  AGENT_ANSWER_SOURCE,
   DEFAULT_ANSWER_SOURCE,
   isRevisableDefaultAnswer,
   normalizeQuestionSummary,
@@ -283,6 +284,27 @@ test('the box SHOWS the last answer (any source) so it can be edited and re-post
   let box = byTag(el, 'textarea')[0];
   assert.equal(box.value, DEFAULT_TEXT,
     'the last answer — default, agent, or user — pre-fills the box; change = edit and Resubmit');
+});
+
+test('every answer source pre-fills the box: default, agent and user (rule 4)', () => {
+  // The clause is "prefills the last answer from ANY source". Only `default` had a
+  // value assertion; `user` was checked for the box's presence but not its
+  // contents, and `agent` did not appear at all. A source that silently failed to
+  // prefill would push the user into retyping an answer the product already holds.
+  let cases = [
+    [ DEFAULT_ANSWER_SOURCE, 'declined to say' ],
+    [ AGENT_ANSWER_SOURCE, 'The agent answered this one.' ],
+    [ USER_ANSWER_SOURCE, REAL_TEXT ],
+  ];
+
+  for (let [ source, answer ] of cases) {
+    let el = mount(frameWith({ status: 'answered', answer, answerSource: source }));
+    let box = byTag(el, 'textarea')[0];
+    assert.equal(box.value, answer, `the ${source}-sourced answer pre-fills the box`);
+    let submit = byClass(el, 'kikx-question-frame__submit')[0];
+    assert.ok(submit, `the ${source} case still offers a re-post control`);
+    assert.match(textOf(submit), /Resubmit/i, `the ${source} case labels it Resubmit`);
+  }
 });
 
 // --- the cases that must NOT become editable ------------------------------
