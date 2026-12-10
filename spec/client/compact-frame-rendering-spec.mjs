@@ -46,7 +46,7 @@ customElements.define('kikx-shell-tool-use', RecordingShellTool);
 customElements.define('kikx-compaction-frame', RecordingCompaction);
 customElements.define('kikx-session-card', StubSessionCard);
 
-await import('../../src/client/components/kikx-frame-item.mjs');
+const { KikxFrameItem } = await import('../../src/client/components/kikx-frame-item.mjs');
 
 function frameItem() {
   return document.createElement('kikx-frame-item');
@@ -92,6 +92,95 @@ function collapseCompact(item) {
   details.dispatchEvent(new Event('toggle'));
   return details;
 }
+
+// Owner ruling (annotated screenshot, ask 3 of 4): a frame may expand ONLY on
+// (1) a message-titlebar click, (2) the Expand quick-action, (3) the Details
+// marker. A compact frame's <summary> is the row's status TEXT, and a browser
+// toggles a <details> from a press anywhere inside its <summary> as a DEFAULT
+// ACTION -- a handler cannot decline a default action by returning early, only
+// by cancelling the event.
+//
+// This presses REAL nodes in the rendered compact row and reads the real
+// `defaultPrevented` flag, rather than calling the predicate that decides
+// whether to cancel. A test of the predicate passed with the cancel call
+// deleted, so it proved nothing; this one fails in that case.
+function pressFrom(item, node, { detail = 1 } = {}) {
+  // `detail` is load-bearing, not decoration. A real MOUSE press reports
+  // `detail >= 1`; a KEYBOARD activation (Enter/Space on a focused summary)
+  // reports `detail === 0` and targets the summary itself rather than a child.
+  // `new Event('click')` defaults to 0, so a helper that omitted this modelled a
+  // keypress while every call site claimed to model a click -- and the guard
+  // under test cancels exactly one of those. Measured in Chromium, not assumed.
+  // The fixture exposes `Event`, not `MouseEvent`, so `detail` is assigned
+  // directly -- it is the property the rule reads, and the value is what makes
+  // the press a mouse press (>=1) or a keyboard activation (0).
+  let event = new Event('click', { bubbles: true, cancelable: true });
+  Object.defineProperty(event, 'detail', { configurable: true, value: detail });
+  Object.defineProperty(event, 'target', { configurable: true, value: node });
+  item._onCompactClick(event);
+  return event;
+}
+
+test('only the titlebar, the Expand quick-action and the Details marker may expand a compact frame', () => {
+  let item = frameItem();
+  item.updateFrame({
+    id: 'read-press',
+    type: 'ReadFileToolFrame',
+    content: {
+      toolName: 'read-file',
+      phase: 'result',
+      status: 'success',
+      input: { path: '/tmp/notes.txt' },
+    },
+  }, toolState('read-file', 'kikx-read-file-use'));
+
+  let details = compactDetails(item);
+  let summary = details.querySelector('summary');
+  assert.ok(summary, 'the compact row is a native summary');
+  assert.equal(Boolean(details.open), false, 'the row starts closed');
+
+  // (1) The row's status TEXT: the browser would toggle the summary here, so the
+  // handler must cancel it. This is the fourth way in that the owner ruled out.
+  let description = summary.querySelector('.kikx-frame__compact-description');
+  assert.ok(description, 'the row text is present');
+  let textPress = pressFrom(item, description);
+  assert.equal(textPress.defaultPrevented, true,
+    'a press on the row text must be cancelled, or the status line becomes a fourth way to expand');
+  assert.equal(Boolean(details.open), false, 'a press on the row text must not expand the frame');
+
+  // (3) The Details marker lives inside the same <summary> and works BY the
+  // default action, so it must NOT be cancelled -- cancelling it would delete
+  // one of the three sanctioned triggers.
+  let marker = summary.querySelector('.kikx-details-control');
+  assert.ok(marker, 'the compact row carries a Details marker');
+  let markerPress = pressFrom(item, marker);
+  assert.equal(markerPress.defaultPrevented, false,
+    'the Details marker must not be cancelled: the browser default action is how it expands');
+
+  // (2) The titlebar is the sanctioned header click. It toggles explicitly.
+  let meta = item.querySelector('.kikx-frame__meta');
+  assert.ok(meta, 'the frame carries a titlebar');
+  let headerPress = pressFrom(item, meta);
+  assert.equal(headerPress.defaultPrevented, false, 'a titlebar press is a sanctioned trigger');
+  assert.equal(Boolean(details.open), true, 'a titlebar press expands the frame');
+
+  // KEYBOARD. Measured in Chromium: Enter or Space on a focused summary emits a
+  // click whose target IS the summary (not one of its children) and whose
+  // `detail` is 0. On a non-minimized frame the summary is the ONLY focusable
+  // toggle, so a guard that cancelled this would leave every compact frame
+  // unexpandable without a mouse. The first version of this guard did exactly
+  // that; this assertion is what catches it coming back.
+  let textOnSummary = pressFrom(item, summary, { detail: 0 });
+  assert.equal(textOnSummary.defaultPrevented, false,
+    'keyboard activation of the summary must not be cancelled: it is the only focusable way in');
+
+  // The body is message content: never a toggle, and nothing to cancel.
+  let body = details.querySelector('.kikx-frame__compact-body');
+  assert.ok(body, 'the disclosure has a body');
+  let bodyPress = pressFrom(item, body);
+  assert.equal(bodyPress.defaultPrevented, false, 'the body inherits no toggle, so nothing is cancelled');
+  assert.equal(Boolean(details.open), true, 'a press in the body leaves the frame as it was');
+});
 
 test('a successful read-file frame renders one compact line with the existing tool card in its body', () => {
   let item = frameItem();

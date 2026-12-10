@@ -124,6 +124,56 @@ function hasControl(summary) {
     : false;
 }
 
+/**
+ * Does this press need cancelling to keep the owner's rule that a frame expands
+ * ONLY from (1) its titlebar, (2) the Expand quick-action, or (3) the Details
+ * marker?
+ *
+ * WHY A CANCEL IS NEEDED AT ALL. A <summary> toggles its <details> from a press
+ * anywhere inside it, as a browser DEFAULT ACTION. Returning early from a
+ * handler does not decline a default action; only cancelling the event does. So
+ * the row's status text was a fourth way to expand a frame until this existed.
+ *
+ * WHY KEYBOARD IS EXEMPT, measured in Chromium rather than assumed: pressing
+ * Enter or Space on a focused summary emits a click whose `target` IS the
+ * summary (not one of its children) and whose `detail` is 0. Walking up from
+ * that target reaches `insideSummary`, so a rule that cancelled it would make
+ * every compact frame unexpandable from the keyboard -- and on a non-minimized
+ * frame the summary is the ONLY focusable toggle, because the titlebar takes
+ * `role="button"`/`tabindex` just in the minimized state. A mouse press, by
+ * contrast, always reports `detail >= 1` and targets the child that was hit.
+ * `detail === 0` is therefore the discriminator between "the reader pressed a
+ * control" and "the reader used the control".
+ *
+ * Returns true when the caller must call `preventDefault()`.
+ */
+export function pressNeedsToggleCancel(target, detail) {
+  if (detail === 0)
+    return false;                      // keyboard activation is a sanctioned way in
+  if (!target)
+    return false;
+
+  let insideSummary = false;
+  // Walks `parentNode` by hand rather than calling `closest()`, following
+  // `isInsideSessionNameEditor` (session-name-edit.mjs:218). That precedent
+  // exists because an earlier containment guard built on an optional `closest`
+  // silently took the "not inside" branch in a DOM lacking the method and
+  // COMMITTED a half-typed rename. A guard whose failure mode is "allow the
+  // thing the owner ruled out" must not depend on a method that may be absent.
+  for (let current = target; current; current = current.parentNode || null) {
+    if (current.nodeType !== 1)
+      continue;
+    // Either marker form works BY the default action, so cancelling it would
+    // delete one of the three sanctioned triggers.
+    if (current.classList?.contains?.(DETAILS_CONTROL_CLASS)
+      || current.classList?.contains?.(DETAILS_MARKER_CLASS))
+      return false;
+    if (String(current.localName || '').toLowerCase() === 'summary')
+      insideSummary = true;
+  }
+  return insideSummary;
+}
+
 export class ExpandableFrameElement extends HTMLElement {
   constructor() {
     super();

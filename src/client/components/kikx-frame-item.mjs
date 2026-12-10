@@ -20,6 +20,7 @@ import {
 import { resolveFrameComponentDescriptor } from './frame-component-registry.mjs';
 import { sessionReferenceFromFrame } from './kikx-sub-session-frame.mjs';
 import { buildCompactFrameDisclosure, updateCompactSummary } from './compact-frame-view.mjs';
+import { pressNeedsToggleCancel } from './expandable-frame-element.mjs';
 import {
   compactFrameHeader,
   frameMoodBand,
@@ -151,8 +152,16 @@ export class KikxFrameItem extends HTMLElement {
       headerTarget = event.target === this._metaElement
         || !!this._metaElement?.contains?.(event.target);
     }
-    if (!headerTarget)
+    if (!headerTarget) {
+      // Returning early is NOT enough here: a <summary> toggles its <details>
+      // from any press inside it as a browser DEFAULT ACTION, and a handler can
+      // only refuse a default action by cancelling it. The rule for which
+      // presses to cancel lives in the base type, next to the marker it has to
+      // exempt -- see `pressNeedsToggleCancel` in expandable-frame-element.mjs.
+      pressNeedsToggleCancel(event.target, event.detail)
+        && event.preventDefault?.();
       return;
+    }
 
     // Clicking inside expanded content is selection/scroll interaction, not a
     // request to collapse the row. In particular, the horizontal scrollbar on
