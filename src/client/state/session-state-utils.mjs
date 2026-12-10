@@ -238,9 +238,41 @@ export function upsertSessionState(state, session) {
   };
 }
 
+// Stranded-streaming repair (mission 2026-12-10): mirrors the connection
+// watchdog's freshness rule (runtime-events-connection STALE_LIVE_FRAME_MS).
+// An AgentMessage left at content.status 'streaming' past the window is a
+// strand — its agent died mid-turn and the finalize never landed — so reads
+// normalize it to the system's own terminal value 'complete'
+// (agent-route/frame-content.mjs) and the UI stops lying.
+const STRAND_REPAIR_MS = 120_000;
+
+function strandStampMs(frame) {
+  const value = Number(frame?.updatedAt || frame?.createdAt || 0);
+  if (!Number.isFinite(value) || value <= 0)
+    return 0;
+  return value > 1e14 ? Math.floor(value / 1000) : value;   // aeordb microsecond clocks
+}
+
+function repairStrandedStreams(frames) {
+  if (!Array.isArray(frames))
+    return frames;
+  const now = Date.now();
+  let changed = false;
+  const out = frames.map((frame) => {
+    if (frame?.type !== 'AgentMessage' || frame?.content?.status !== 'streaming')
+      return frame;
+    const at = strandStampMs(frame);
+    if (at <= 0 || now - at <= STRAND_REPAIR_MS)
+      return frame;   // unstamped or genuinely fresh: untouched
+    changed = true;
+    return { ...frame, content: { ...frame.content, status: 'complete' } };
+  });
+  return changed ? out : frames;
+}
+
 export function setSessionFramesState(state, sessionID, frames, paging = null) {
   let snapshot = createSessionStateSnapshot(state);
-  let messages = projectFrameMessages(frames);
+  let messages = projectFrameMessages(repairStrandedStreams(frames));
   // When the window is detached from the tail (the user scrolled up and older
   // pages were trimmed), live appends must not evict the region being read: drop
   // the newest overflow instead. The tail is refetched when they return to the
