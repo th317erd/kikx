@@ -1,6 +1,7 @@
 'use strict';
 
 import { FrameEngine } from '../frames/frame-engine.mjs';
+import { finalizeStrandedStreamingFrames } from '../frames/strand-finalize.mjs';
 import { installRuntimeMethods } from './frame-runtime-mixins.mjs';
 import { sessionSuspensionMethods } from './frame-runtime-session-suspension.mjs';
 import { resolveService } from './frame-runtime-normalize.mjs';
@@ -93,6 +94,12 @@ const sessionMethods = {
         this.syncSessionManifestFromEngine(entry, { persist: true });
         entry.framesLoaded = true;
         entry.framesLoadedLimit = frameLimit;
+        // Re-arm the strand repair: a wider window may now include a
+        // stranded streaming AgentMessage the first scan never saw
+        // (strand-finalize, mission 2026-12-10). One scan per hydration;
+        // repeat calls without a hydrate stay free.
+        entry.strandsFinalized = false;
+        await finalizeStrandedStreamingFrames(entry);
       }
       return this.touchSession(sessionID) || entry;
     }
@@ -145,6 +152,14 @@ const sessionMethods = {
       await this.hydrateSessionSuspension(entry, loadedFrames);
     if (options.loadFrames !== false)
       this.syncSessionManifestFromEngine(entry, { persist: true });
+    if (options.loadFrames !== false) {
+      // First load: heal stranded streaming AgentMessages before anyone reads
+      // the window (the client repairs on read too — this makes the STORED
+      // truth match, so targeting's finalize detector sees honest data).
+      // Never throws; a repair must not fail an entry load.
+      entry.strandsFinalized = false;
+      await finalizeStrandedStreamingFrames(entry);
+    }
     return entry;
   },
 
