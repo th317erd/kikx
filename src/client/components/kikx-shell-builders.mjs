@@ -506,7 +506,73 @@ export function buildBreadcrumbTitle(app, title, sessionID) {
     .onClick(() => app._beginSessionNameEdit(sessionID, title))(title);
 }
 
+// ---- Phase-2 thread reconciler (render-mutate honesty audit, 2026-12-10) ----
+// §9.3.13 keeps the FRAME and moves fresh leaves in — which rebuilt the WHOLE
+// thread (section, viewport, frame items, composer, thinking rack) every
+// paint, killing the composer/viewport/question identity contracts (batch-6
+// todos) and re-mounting the scrollview (double page requests, per
+// kikx-chat-view's own note). The section is now built ONCE per app+session:
+// same session + same view-shape returns the stored section and refreshes the
+// chat view through its OWN reuse path (view.update -> syncFrames -> keyed
+// item reconcile). Structural flips (empty/error/filtered/none) rebuild —
+// allowed transitions, exactly like the popup's structure-signature gate.
+// Store lives on the app (not a WeakMap) so a harness page-reset can drop it
+// with `delete app._threadSectionStore`.
+function threadViewState(app) {
+  if (!app._state.selectedSessionID)
+    return { kind: 'none' };
+  let allFrames = getSelectedFrames(app._state);
+  let frames = threadRenderFrames(allFrames, {
+    includeHidden: app._state.frameFilters?.deleted === true,
+  }).filter((frame) => frame && !frame.deleted);
+  if (frames.length === 0) {
+    let loadError = app._state.frameLoadErrorsBySessionID?.[app._state.selectedSessionID]
+      || (app._state.statusKind === 'error' ? app._state.status : null);
+    if (loadError)
+      return { kind: 'error', frames, allFrames, loadError };
+    if (hasAnyFrames(allFrames))
+      return { kind: 'filtered', frames, allFrames };
+    return { kind: 'empty', frames, allFrames };
+  }
+  return { kind: 'view', frames, allFrames };
+}
+
 export function buildThreadSection(app, sessionID) {
+  let view = threadViewState(app);
+  let prior = app._threadSectionStore;
+  if (view.kind === 'view'
+    && prior && prior.sessionID === sessionID && prior.kind === 'view' && prior.view) {
+    // Same shape as createChatViewElement's windowStart dance: an explicit
+    // window jump wins this paint, otherwise keep the view's current anchor.
+    let startFrameID = app._frameWindowStartFrameID;
+    let startIndex = startFrameID ? view.frames.findIndex((frame) => frame?.id === startFrameID) : -1;
+    app._frameWindowStartFrameID = null;
+    prior.view.update({
+      frames: view.frames,
+      appState: app._state,
+      windowStart: startIndex >= 0 ? startIndex : undefined,
+    });
+    return prior.section;
+  }
+  let section = buildThreadSectionFresh(app, sessionID, view);
+  // buildThreadSectionFresh returns the DSL CHAIN (the shell auto-builds
+  // nested builders on append — the "previous mixed return type" noted at
+  // clearFrameFiltersAction). The store needs the REALIZED node, otherwise
+  // every gate hit hands the shell a proxy that rebuilds fresh DOM per paint
+  // while the store points at a builder (found via String(nodeType) throwing,
+  // batch-6 composer identity red, 2026-12-10).
+  if (section && section.nodeType !== 1 && typeof section.build === 'function')
+    section = section.build(document);
+  app._threadSectionStore = {
+    sessionID,
+    kind: view.kind,
+    section,
+    view: view.kind === 'view' ? section.querySelector('kikx-chat-view') : null,
+  };
+  return section;
+}
+
+function buildThreadSectionFresh(app, sessionID, view) {
   let hasSelectedSession = Boolean(sessionID);
 
   // Pinned to the lower-left (participant space): per-agent "thinking" panels,
@@ -609,53 +675,48 @@ function clearFrameFiltersAction(app) {
     .onClick(() => app._clearFrameFilters?.())('Show all frames');
 }
 
-export function buildFrameThread(app) {
-  if (!app._state.selectedSessionID) {
+export function buildFrameThread(app, view = null) {
+  let state = view || threadViewState(app);
+
+  if (state.kind === 'none') {
     return div.class('kikx-thread__empty')(
       p('Create a session to start.'),
       button.type('button').class('kikx-inline-action').onClick(app._createSession)('+ New Session'),
     ).build(document);
   }
 
-  let allFrames = getSelectedFrames(app._state);
-  let frames = threadRenderFrames(allFrames, {
-    includeHidden: app._state.frameFilters?.deleted === true,
-  })
-    .filter((frame) => frame && !frame.deleted);
-  if (frames.length === 0) {
+  if (state.kind === 'view')
+    return createChatViewElement(app, state.frames);
+
+  if (state.kind === 'error') {
     // A failed load leaves no frames behind, so this state used to fall through
     // to "No messages yet" and tell the user the session was empty when in fact
     // it could not be read at all. The statusline is easy to miss, so say it
     // here and offer a real way out.
-    let loadError = app._state.frameLoadErrorsBySessionID?.[app._state.selectedSessionID]
-      || (app._state.statusKind === 'error' ? app._state.status : null);
-    if (loadError) {
-      return div.class('kikx-thread__empty kikx-thread__empty--error')(
-        p('This session could not be loaded: ' + (loadError || 'unknown error')),
-        p.class('kikx-thread__empty-hint')('Nothing was lost - the frames are still stored. Showing all frames loads whatever did read successfully.'),
-        clearFrameFiltersAction(app),
-      ).build(document);
-    }
+    let loadError = state.loadError;
+    return div.class('kikx-thread__empty kikx-thread__empty--error')(
+      p('This session could not be loaded: ' + (loadError || 'unknown error')),
+      p.class('kikx-thread__empty-hint')('Nothing was lost - the frames are still stored. Showing all frames loads whatever did read successfully.'),
+      clearFrameFiltersAction(app),
+    ).build(document);
+  }
 
+  if (state.kind === 'filtered') {
     // Frames exist but every filter is off: say so, rather than claiming the
     // session is empty. A real control, not a sentence pointing at the header
     // popup - prose is not an affordance, and this state previously offered the
     // user nothing to press.
-    if (hasAnyFrames(allFrames)) {
-      return div.class('kikx-thread__empty kikx-thread__empty--filtered')(
-        p('No frames match the current filters.'),
-        p.class('kikx-thread__empty-hint')('Every frame in this session is currently filtered out.'),
-        clearFrameFiltersAction(app),
-      ).build(document);
-    }
-
-    return div.class('kikx-thread__empty')(
-      p('No messages yet.'),
-      p.class('kikx-thread__empty-hint')("Type /invite 'name of party' to invite an agent, or other party"),
+    return div.class('kikx-thread__empty kikx-thread__empty--filtered')(
+      p('No frames match the current filters.'),
+      p.class('kikx-thread__empty-hint')('Every frame in this session is currently filtered out.'),
+      clearFrameFiltersAction(app),
     ).build(document);
   }
 
-  return createChatViewElement(app, frames);
+  return div.class('kikx-thread__empty')(
+    p('No messages yet.'),
+    p.class('kikx-thread__empty-hint')("Type /invite 'name of party' to invite an agent, or other party"),
+  ).build(document);
 }
 
 export function createChatViewElement(app, frames, mode = 'full') {

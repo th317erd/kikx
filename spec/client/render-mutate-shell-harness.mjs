@@ -47,6 +47,31 @@ export async function makeShellHarness({ frames = [], questions = [], view = nul
   // Fresh page per harness: a prior harness' shell/error-surface siblings must
   // not leak into THIS app's chain captures (the real app boots once).
   for (const child of Array.from(mount.childNodes)) child.remove();
+  // The thread reconciler stores its built section on the app; a page reset
+  // must drop it with the DOM (cross-harness leakage otherwise).
+  delete mount._threadSectionStore;
+  // Browser parity for the chat view's shared path (kikx-chat-view
+  // _canUseShared needs ResizeObserver + the aeor-scrollview definition;
+  // without both, every paint took the teardown rebuild and the batch-6
+  // identity contracts could never pass): no-op observers + rAF + the REAL
+  // vendored component (same root the server serves /vendor/ from — the
+  // spec/ui/scrollview-testbed copy is a reduced stand-in without
+  // scrollToPage and would fail loudly here).
+  if (typeof globalThis.ResizeObserver !== 'function') {
+    globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+  }
+  if (typeof globalThis.requestAnimationFrame !== 'function') {
+    globalThis.requestAnimationFrame = (callback) => setTimeout(callback, 0);
+    globalThis.cancelAnimationFrame = (handle) => clearTimeout(handle);
+  }
+  const vendorRoot = process.env.AEOR_WEB_COMPONENTS_DIR_PATH || '/home/wyatt/Projects/aeor-web-components';
+  try {
+    await import(`file://${vendorRoot}/components/aeor-scrollview.js`);
+  } catch (error) {
+    // Loud, never silently green: without the real component the shared path
+    // stays off and the batch-6 identity contracts below fail.
+    console.error(`[shell-harness] aeor-scrollview unavailable at ${vendorRoot}: ${error.message}`);
+  }
   // app MUST be the mount NODE itself, not a facade: transplantShellSkeleton's
   // gate is `prevShell.parentNode !== app` (§9.3.13) — a plain-object facade
   // made that check fail forever, so EVERY render took the no-transplant

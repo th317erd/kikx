@@ -65,12 +65,11 @@ test('batch6: composer TYPED TEXT survives a full render (value-capture doctrine
   assert.equal(after.value, 'half-typed message', 'typed text survives the paint');
 });
 
-test('batch6-TODO: composer NODE survives a full render', {
-  todo: '§9.3.13 fresh-leaf doctrine rebuilds the composer host every paint; extend the preserved chain or build-once+patch kikx-composer (owner no-teardown doctrine). Was vacuously green until the 2026-12-10 harness app=body fix.',
-}, async () => {
+test('batch6: composer NODE survives a full render', async () => {
   const h = await makeShellHarness({ frames: [agentMessage('f1'), agentMessage('f2')] });
   await h.render();
   const nodeBefore = findComposer(h);
+  assert.ok(nodeBefore, 'precondition: the composer textarea rendered');
   await h.render();
   assert.ok(findComposer(h) === nodeBefore, 'the composer node must be the SAME element');
 });
@@ -104,12 +103,11 @@ test('batch6: frame-list SCROLL survives the paint (capture -> restore seam)', a
   assert.equal(after.scrollTop, 1234, 'restore puts the offset back on the fresh viewport');
 });
 
-test('batch6-TODO: frame-list NODE survives a full render', {
-  todo: 'viewport is a leaf under preserved main; needs chain extension or scrollview build-once. Vacuous-green until 2026-12-10.',
-}, async () => {
+test('batch6: frame-list NODE survives a full render', async () => {
   const h = await makeShellHarness({ frames: [agentMessage('f1')] });
   await h.render();
   const nodeBefore = h.query('.kikx-frame-list') || h.query('.aeor-scrollview__viewport');
+  assert.ok(nodeBefore, 'precondition: the frame list rendered');
   await h.render();
   const after = h.query('.kikx-frame-list') || h.query('.aeor-scrollview__viewport');
   assert.ok(after === nodeBefore, 'the list viewport must be the SAME element');
@@ -145,12 +143,11 @@ test('batch6: an OPEN question Details stays open across a full render (owner bu
   assert.equal(afterDetails.open, true, 'the Details the user opened is still open after the paint');
 });
 
-test('batch6-TODO: question card NODE survives a full render', {
-  todo: 'kikx-question-frame host is a leaf; build-once+patch landed for updateFrame but not for full-paint host swaps. Vacuous-green until 2026-12-10.',
-}, async () => {
+test('batch6: question card NODE survives a full render', async () => {
   const h = await makeShellHarness({ frames: [agentMessage('f1'), questionFrame('qf1')] });
   await h.render();
   const cardBefore = h.query('kikx-question-frame');
+  assert.ok(cardBefore, 'precondition: the question rendered');
   await h.render();
   assert.ok(h.query('kikx-question-frame') === cardBefore, 'the question component must be the SAME element');
 });
