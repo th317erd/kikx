@@ -1,6 +1,7 @@
 'use strict';
 
 import { MessageFrameElement } from './message-frame-element.mjs';
+import { createDetailsMarker } from './expandable-frame-element.mjs';
 
 // The Update message card (filter-system §1, redesigned by owner ruling
 // 2026-12-06): the coordinator's progress and end-turn calls ("IMPORTANT"
@@ -77,9 +78,15 @@ export class KikxUpdateFrame extends MessageFrameElement {
     // the SUMMARY is a deliberate press on the marker, while a press on the BODY
     // still does nothing -- the frame item's click guard returns early for body
     // targets, and the browser only toggles a disclosure from its own summary.
-    this._detailsMarker = document.createElement('summary');
-    this._detailsMarker.className = 'kikx-update__details-marker';
-    this._detailsMarker.textContent = 'Details';
+    // The marker comes from the base type, not from a private copy of it
+    // (owner OOP ruling: 'We should have an ExpandableFrame type that other
+    // frames inherit from'). This card was the last frame still hand-rolling
+    // its own summary: it carried only `kikx-update__details-marker`, a class
+    // no other frame uses, so a change to the shared marker could silently
+    // skip it. The frame-scoped class is kept IN ADDITION for this card's
+    // open-state colour rule, which is a styling concern, not the way in.
+    this._detailsMarker = createDetailsMarker(document);
+    this._detailsMarker.classList.add('kikx-update__details-marker');
 
     this._body = document.createElement('p');
     this._body.className = 'kikx-update__body';
