@@ -32,6 +32,8 @@ export class KikxOverflowPopup extends HTMLElement {
     this._appState = null;
     this._sessionID = null;
     this._actions = [];
+    this._root = null;
+    this._actionsSig = '';
     this._button = null;
     this._panel = null;
     this._outsideHandler = null;
@@ -63,6 +65,14 @@ export class KikxOverflowPopup extends HTMLElement {
     if (!this._app || !this._appState)
       return;
 
+    // Targeted updates (render-mutate campaign 2026-12-10): build ONCE, then
+    // patch — an open menu, its nodes and the open flag survive a repaint.
+    // Panel CONTENT still rebuilds on open by design (lazy note below).
+    if (this._root) {
+      this._patchRender();
+      return;
+    }
+
     let root = document.createElement('div');
     root.className = 'kikx-overflow';
 
@@ -89,6 +99,8 @@ export class KikxOverflowPopup extends HTMLElement {
     root.append(button, panel);
     this._button = button;
     this._panel = panel;
+    this._root = root;
+    this._actionsSig = this._actionsSignature();
     // Panel CONTENT is built lazily on open (_open below): a hidden duplicate
     // of every filter row would otherwise sit in the DOM from first paint
     // (doubling row counts for anything that queries them), the server-count
@@ -146,6 +158,29 @@ export class KikxOverflowPopup extends HTMLElement {
       this._close();
     else
       this._open({ focus: true });
+  }
+
+  _actionsSignature() {
+    return this._actions.map((action) => `${action.id}:${action.label}`).join('|');
+  }
+
+  // In-place repaint: never replaceChildren.
+  _patchRender() {
+    this._root.className = 'kikx-overflow';
+
+    // Action set changed while OPEN → refill the panel in place of content;
+    // when closed, _open already rebuilds content from app state.
+    const sig = this._actionsSignature();
+    if (sig !== this._actionsSig) {
+      this._actionsSig = sig;
+      if (this._panel && !this._panel.hidden)
+        this._renderPanel();
+    }
+
+    // Open state follows the app flag exactly as a rebuild would.
+    const wantOpen = this._app._overflowPopupOpen === true;
+    if (wantOpen && this._panel?.hidden) this._open({ focus: false });
+    else if (!wantOpen && !this._panel?.hidden) this._close();
   }
 
   _open({ focus = true } = {}) {
