@@ -463,7 +463,8 @@
    Deliberately NOT the bright gold used for a frame's collapsed summary line:
    the marker is an affordance, not content, and it must not compete with the
    summary the agent wrote. */
-.kikx-update__details-marker {
+.kikx-update__details-marker,
+.kikx-details-marker {
   display: inline-block;
   margin-top: 6px;
   color: #8b96a3;
@@ -477,20 +478,47 @@
 
 /* Chromium/Safari and Firefox each need their own marker reset; the vendor
    pseudo-element is not interchangeable, so both are required. */
-.kikx-update__details-marker::-webkit-details-marker {
+.kikx-update__details-marker::-webkit-details-marker,
+.kikx-details-marker::-webkit-details-marker {
   display: none;
 }
 
-.kikx-update__details-marker::marker {
+.kikx-update__details-marker::marker,
+.kikx-details-marker::marker {
   content: '';
 }
 
 .kikx-update__details-marker:hover,
-.kikx-update__details-marker:focus-visible {
+.kikx-update__details-marker:focus-visible,
+.kikx-details-marker:hover,
+.kikx-details-marker:focus-visible {
   color: #c9cfda;
 }
 
 .kikx-update__details[open] > .kikx-update__details-marker {
+  color: #c9cfda;
+}
+
+/*
+   The control that a compact/tool summary gains beside its own content. It is
+   a span, not a summary -- a disclosure may only own one -- and it is placed in
+   a named grid area so appending it cannot disturb the row's existing layout.
+   Only a compact summary declares grid areas; inside the flex summaries it is
+   an ordinary end-of-line item. */
+.kikx-details-control {
+  grid-area: marker;
+  justify-self: end;
+  margin-left: 8px;
+  color: #8b96a3;
+  font-size: calc(11px * 1.25);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.kikx-frame__compact > summary:hover .kikx-details-control,
+.kikx-frame__compact[open] > summary .kikx-details-control {
   color: #c9cfda;
 }
 

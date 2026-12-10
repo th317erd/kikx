@@ -12,6 +12,7 @@
 // client load via the bare `await import()` in frame-component-registry.mjs.
 
 import { elements } from '../lib/aeor-ui.mjs';
+import { ExpandableFrameElement, createDetailsMarker } from './expandable-frame-element.mjs';
 import {
   canSubmitAnswer,
   DEFAULT_ANSWER_SOURCE,
@@ -76,7 +77,7 @@ export {
   vocabularyFor,
 } from './kikx-question-surface.mjs';
 
-export class KikxQuestionFrame extends HTMLElement {
+export class KikxQuestionFrame extends ExpandableFrameElement {
   constructor() {
     super();
     this._frame = null;
@@ -423,8 +424,9 @@ export class KikxQuestionFrame extends HTMLElement {
     );
     let detailsNode = document.createElement('details');
     detailsNode.className = 'kikx-update__details';
-    let detailsTab = document.createElement('summary');
-    detailsTab.textContent = 'Details';
+    // The way in comes from the base type, not a private copy, so this card
+    // cannot drift from every other expandable frame's marker.
+    let detailsTab = createDetailsMarker(document);
     detailsNode.appendChild(detailsTab);
     let fullText = document.createElement('p');
     fullText.className = vocab.text;
@@ -476,6 +478,10 @@ export class KikxQuestionFrame extends HTMLElement {
     this._submitNode = node.querySelector(`.${vocab.submit}`);
     this._inputNode = answerInput;
     this.appendChild(node);
+
+    // The full question text sits behind a <details>; the base guarantees that
+    // disclosure carries a visible way in (owner rule, 2026-12-10).
+    this.ensureDisclosureMarkers();
 
     // A dismissal is an answer with `silent: true`, never the `/dismiss` route
     // (that one is the asking agent withdrawing). The app owns the call; the

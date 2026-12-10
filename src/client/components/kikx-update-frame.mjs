@@ -118,6 +118,11 @@ export class KikxUpdateFrame extends MessageFrameElement {
       ? content.full
       : text;
     setText(this._body, full);
+
+    // Owner rule: the way in is always visible. The summary above is the
+    // card's own Details marker; the base asserts it and would create one if
+    // a future edit dropped it.
+    this.ensureDisclosureMarkers();
   }
 }
 

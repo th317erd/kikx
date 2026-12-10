@@ -1,6 +1,7 @@
 'use strict';
 
 import { isMarkdownRawMode, renderMarkdownToElement } from '../lib/markdown-renderer.mjs';
+import { ExpandableFrameElement } from './expandable-frame-element.mjs';
 
 const PROMPT_SUMMARY = 'View sent prompt';
 const PROMPT_UNAVAILABLE = 'Sent prompt unavailable';
@@ -10,7 +11,7 @@ const PROMPT_MISSING_TEXT = 'No sent prompt was captured for this message.';
 // pull a module it only needs one constant from.
 const DELIVERY_RECEIVED_LABEL = 'Received by the agent';
 
-export class KikxUserMessageFrame extends HTMLElement {
+export class KikxUserMessageFrame extends ExpandableFrameElement {
   constructor() {
     super();
     this._frame = null;
@@ -77,6 +78,10 @@ export class KikxUserMessageFrame extends HTMLElement {
 
     root.append(this._textElement, this._details);
     this.append(root);
+
+    // The prompt summary is self-labelled ("View sent prompt"), so the base
+    // records it as already-afforded rather than stacking a second word on it.
+    this.ensureDisclosureMarkers();
   }
 
   _renderText() {
