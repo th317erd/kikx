@@ -422,14 +422,27 @@ export async function loadFrames(app, sessionID, options = {}) {
     return result.data;
   }
 
+  let merged;
   if (options.merge === true) {
+    merged = true;
     mergeSessionFrameWindow(sessionID, frames, app._state, paging);
   } else {
-    setSessionFrames(sessionID, frames, app._state, paging);
+    // Owner bug #1 (root-caused 2026-12-09): a PLAIN reload used
+    // setSessionFrames = full window replace + full _render. Every
+    // SSE/filter/reconcile refresh therefore dumped the list before the new
+    // paint ("Loading page…", flash, repeat). A session that ALREADY has
+    // frames is a REFRESH: merge keyed so untouched keys — and the user's
+    // scroll anchor — survive. A new/empty session is a genuine swap.
+    const existing = app?._state?.framesBySessionID?.[sessionID];
+    merged = Array.isArray(existing) && existing.length > 0;
+    if (merged)
+      mergeSessionFrameWindow(sessionID, frames, app._state, paging);
+    else
+      setSessionFrames(sessionID, frames, app._state, paging);
   }
 
   if (options.render !== false) {
-    if (options.merge === true)
+    if (merged)
       app._syncFrameThread(sessionID);
     else
       app._render();
