@@ -34,6 +34,7 @@ export class KikxUpdateFrame extends MessageFrameElement {
     this._structureReady = false;
     this._summary = null;
     this._details = null;
+    this._detailsMarker = null;
     this._body = null;
   }
 
@@ -60,14 +61,29 @@ export class KikxUpdateFrame extends MessageFrameElement {
     this._summary.className = 'kikx-update__summary';
     header.append(this._summary);
 
-    // No <summary> inside: a native details would flip on its own click, and
-    // message-body clicks must never expand the row (owner rule).
     this._details = document.createElement('details');
     this._details.className = 'kikx-update__details';
 
+    // Owner ruling 2026-12-10: ANY expandable frame must always carry a visible
+    // Details marker, and that marker must be one of exactly three ways to
+    // expand a frame (titlebar click, the Expand quick-action, and this marker).
+    // This card used to have NO summary at all, and the stylesheet hid the
+    // native marker, so an Update frame showed no sign it could be opened unless
+    // you already knew about the side rail. That is the "missed on quite a
+    // number of them" the owner found.
+    //
+    // The comment that used to stand here claimed a summary would let body
+    // clicks expand the row. That conflated two different presses: a press on
+    // the SUMMARY is a deliberate press on the marker, while a press on the BODY
+    // still does nothing -- the frame item's click guard returns early for body
+    // targets, and the browser only toggles a disclosure from its own summary.
+    this._detailsMarker = document.createElement('summary');
+    this._detailsMarker.className = 'kikx-update__details-marker';
+    this._detailsMarker.textContent = 'Details';
+
     this._body = document.createElement('p');
     this._body.className = 'kikx-update__body';
-    this._details.append(this._body);
+    this._details.append(this._detailsMarker, this._body);
 
     // The dismiss control lives in the HOST title bar via renderTitleBar
     // (base class) — never inside the body (owner placement rule).
