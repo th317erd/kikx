@@ -6,7 +6,9 @@ const { div, span, strong, p, pre, code, details, summary } = elements;
 
 import { highlightBashInto } from '../syntax-highlight.mjs';
 import { readFileRangeLabel } from '../tool-frame-summary.mjs';
+import { realizeNode, replaceInto, placeIfChanged, swapText, sameShape } from './tool-use-patch.mjs';
 const DEFAULT_OUTPUT_READ_BYTES = 128 * 1024;
+
 
 export class ToolUse extends HTMLElement {
   constructor() {
@@ -93,19 +95,65 @@ export class ToolUse extends HTMLElement {
   }
 
   render() {
+    // Targeted updates (render-mutate campaign 2026-12-10): build the card
+    // ONCE per structure signature, then PATCH slots in place — node identity,
+    // an open Details, and any in-progress interaction survive updateFrame.
+    const sig = `${this.constructor.name}|${this.isResultFrame}|${this.toolName}`;
+    if (this._inner && this._sig === sig) {
+      this._patch();
+      return;
+    }
+
     cleanupBindings(this);
     $(this).empty();
     this.className = `kikx-tool-card ${this.cardClassName}`;
+    this._sig = sig;
+    this._slots = {
+      header: div.class('kikx-tool-card__slot-header').build(document),
+      summary: div.class('kikx-tool-card__summary').build(document),
+      facts: div.class('kikx-tool-card__slot-facts').build(document),
+      specific: div.class('kikx-tool-card__slot-specific').build(document),
+      details: div.class('kikx-tool-card__slot-details').build(document),
+    };
 
-    this.appendChild(
-      div.class('kikx-tool-card__inner').context(this)(
-        this.renderHeader(),
-        div.class('kikx-tool-card__summary')(this.renderSummaryText()),
-        this.renderFacts(),
-        this.renderToolSpecificSections?.(),
-        this.isResultFrame ? this.renderResultDetails() : this.renderArgumentsDetails(),
-      ).build(document),
-    );
+    this._inner = div.class('kikx-tool-card__inner').context(this)(
+      this._slots.header,
+      this._slots.summary,
+      this._slots.facts,
+      this._slots.specific,
+      this._slots.details,
+    ).build(document);
+    this.appendChild(this._inner);
+    this._patch();
+  }
+
+  _patch() {
+    this.className = `kikx-tool-card ${this.cardClassName}`;
+    const slots = this._slots;
+
+    // Header: build once, then patch the three texts/classes IN PLACE.
+    const built = realizeNode(this.renderHeader());
+    const cur = slots.header.firstElementChild;
+    if (!cur) {
+      replaceInto(slots.header, built);
+    } else {
+      swapText(cur, built, '.kikx-tool-card__status', true);
+      swapText(cur, built, 'strong');
+      swapText(cur, built, '.kikx-tool-card__badge');
+    }
+
+    const summaryText = this.renderSummaryText();
+    if (slots.summary.textContent !== (summaryText ?? ''))
+      slots.summary.textContent = summaryText ?? '';
+
+    placeIfChanged(slots.facts, realizeNode(this.renderFacts?.()));
+    placeIfChanged(slots.specific, realizeNode(this.renderToolSpecificSections?.()));
+
+    const want = realizeNode(this.isResultFrame ? this.renderResultDetails() : this.renderArgumentsDetails());
+    const prev = slots.details.firstElementChild;
+    if (want && prev && sameShape(prev, want)) return;               // nothing changed
+    if (want && prev && prev.open === true && 'open' in want) want.open = true;  // keep expansion
+    placeIfChanged(slots.details, want);
   }
 
   get cardClassName() {
