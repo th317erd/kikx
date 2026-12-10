@@ -45,6 +45,7 @@ import {
 } from './kikx-answer-receipt.mjs';
 import { bindComposerSubmitKeys } from './composer-keyboard.mjs';
 import { describeQuestionOrigin } from '../state/question-attribution.mjs';
+import { renderQuestionPatch } from './kikx-question-frame-patch.mjs';
 
 const { div, li, span, p, form, textarea, button, ul } = elements;
 
@@ -200,9 +201,24 @@ export class KikxQuestionFrame extends HTMLElement {
   }
 
   _render() {
+    let question = this._question();
+
+    // Targeted updates (owner contract, render-mutate campaign 2026-12-10):
+    // once the card is built, every mutation PATCHES in place — node identity,
+    // an open Details, typed text and focus all survive. textContent=''
+    // (full teardown) is reserved for first build and the missing->present
+    // transition.
+    if (question && this._node) {
+      renderQuestionPatch(this, question, {
+        DEFAULT_ANSWER_SUBMIT,
+        DEFAULT_ANSWER_PLACEHOLDER,
+        ACKNOWLEDGED_BY_USER_PLACEHOLDER,
+      });
+      return;
+    }
+
     this.textContent = '';
 
-    let question = this._question();
     if (!question) {
       let fallback = document.createElement('p');
       fallback.className = this._vocab.missing;
@@ -462,6 +478,8 @@ export class KikxQuestionFrame extends HTMLElement {
 
     this._submitNode = node.querySelector(`.${vocab.submit}`);
     this._inputNode = answerInput;
+    this._node = node;
+    this._mountedCloseControl = this._inboxChrome ? closeControl : null;
     this.appendChild(node);
 
     // A dismissal is an answer with `silent: true`, never the `/dismiss` route
