@@ -47,6 +47,8 @@ export class KikxFrameFilterPopup extends HTMLElement {
     // map: _paint writes frameFilters[key] for everything in _rows, and a view
     // toggle in there would be reset to false on every repaint.
     this._viewRows = new Map();
+    this._root = null;
+    this._panelSig = '';
     this._outsideHandler = null;
     this._keyHandler = null;
   }
@@ -83,6 +85,15 @@ export class KikxFrameFilterPopup extends HTMLElement {
   _render() {
     if (!this._app || !this._appState)
       return;
+
+    // Targeted updates (render-mutate campaign 2026-12-10): build ONCE, then
+    // repaint in place — the same rule _repaintCounts already follows (a
+    // rebuild made mid-click rows vanish). Open state, rows, inputs and panel
+    // scroll all survive a shell repaint.
+    if (this._root) {
+      this._patchRender();
+      return;
+    }
 
     let root = document.createElement('div');
     root.className = this._embedded
@@ -121,6 +132,8 @@ export class KikxFrameFilterPopup extends HTMLElement {
     this._button = button;
     this._panel = panel;
     this._renderPanel();
+    this._root = root;
+    this._panelSig = this._surfaceSignature();
 
     if (this._embedded) {
       // No _open() will ever fire for this instance, so ask for the server-side
@@ -131,6 +144,42 @@ export class KikxFrameFilterPopup extends HTMLElement {
 
     if (this._app._frameFilterPopupOpen === true)
       this._open({ focus: false });
+  }
+
+  _surfaceSignature() {
+    const surface = activeSurfaceDescriptor({
+      sessionID: this._sessionID,
+      filterSurface: this._appState?.filterSurface || null,
+    });
+    return `${this._sessionID ? 'f' : 'g'}|${surface.rows.join(',')}|${surface.widen.join(',')}`;
+  }
+
+  // In-place repaint for later renders: never replaceChildren.
+  _patchRender() {
+    const root = this._root;
+    root.className = this._embedded
+      ? 'kikx-frame-filter kikx-frame-filter--embedded'
+      : 'kikx-frame-filter';
+
+    // Structure only when the offered row SET changes (session presence or
+    // filter surface): rows come and go with the descriptor, never per repaint.
+    const sig = this._surfaceSignature();
+    if (sig !== this._panelSig) {
+      this._panelSig = sig;
+      this._renderPanel();
+      this._repaintCounts();
+    } else {
+      this._paint();            // inputs follow frameFilters (existing helper)
+      this._repaintCounts();    // badges in place (existing helper)
+      this._requestCounts();    // session switch → one fetch, own signature
+    }
+
+    // Open state follows the app flag exactly as a rebuild would.
+    if (!this._embedded && this._panel) {
+      const wantOpen = this._app._frameFilterPopupOpen === true;
+      if (wantOpen && this._panel.hidden) this._open({ focus: false });
+      else if (!wantOpen && !this._panel.hidden) this._close();
+    }
   }
 
   _renderPanel() {
