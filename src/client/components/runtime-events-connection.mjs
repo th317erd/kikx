@@ -54,6 +54,28 @@ const STALE_DATA_MS = 45000;
 // Mirrors LIVE_FRAME_TYPES in state/thinking-state.mjs. Kept inline because
 // this module stays import-free so it can be unit tested in plain Node.
 const LIVE_FRAME_TYPES = new Set(['AgentThinking', 'AgentMessageDelta', 'BeginTyping', 'EndTyping']);
+
+// A frame STRANDED at a live type (agent died mid-stream, the finalize was
+// lost) is not evidence the subscription is starved — only a RECENTLY
+// UPDATING frame is. Root cause of the owner's ~58s reconnect/flash cycle
+// (measured 2026-12-09): nine AgentMessages stuck at content.status
+// 'streaming' kept hasLiveFrames() true forever, so the STALE_DATA branch
+// force-reconnected a healthy stream (heartbeats 55ms fresh) every cycle, and
+// each reconnect ran onRuntimeEventsOpen's full resync — the flash.
+const STALE_LIVE_FRAME_MS = 120_000;
+
+function frameUpdatedAtMs(frame) {
+  const value = Number(frame?.updatedAt || frame?.createdAt || 0);
+  if (!Number.isFinite(value) || value <= 0)
+    return 0;
+  // aeordb stamps microsecond clocks; normalize to epoch ms.
+  return value > 1e14 ? Math.floor(value / 1000) : value;
+}
+
+function isFreshLiveFrame(frame, now) {
+  const at = frameUpdatedAtMs(frame);
+  return at > 0 && now - at <= STALE_LIVE_FRAME_MS;
+}
 // The browser backs off on its own, but it never retries a CLOSED stream, so we
 // do -- and we must back off too, or a permanently closed stream (a proxy
 // returning 502 during a restart) becomes a 1 Hz retry loop.
@@ -250,7 +272,7 @@ export function checkRuntimeEventsConnection(app, now = Date.now()) {
   }
 
   if (source.readyState === OPEN
-    && hasLiveFrames(app)
+    && hasLiveFrames(app, now)
     && now - (app._runtimeEventsLastDataAt || app._runtimeEventsLastEventAt || now) >= STALE_DATA_MS) {
     // Alive (heartbeats) but starved of data while a frame is streaming: the
     // subscription is dead. Reconnecting re-runs the resync in
@@ -273,7 +295,7 @@ export function checkRuntimeEventsConnection(app, now = Date.now()) {
 
 /// True while any session holds a frame that is actively streaming, i.e. the
 /// only time the client can expect a steady flow of runtime events.
-function hasLiveFrames(app) {
+function hasLiveFrames(app, now = Date.now()) {
   let bySession = app?._state?.framesBySessionID;
   if (!bySession || typeof bySession !== 'object')
     return false;
@@ -285,9 +307,9 @@ function hasLiveFrames(app) {
       if (!frame || frame.hidden === true || frame.deleted === true)
         continue;
       if (LIVE_FRAME_TYPES.has(frame.type))
-        return true;
+        return isFreshLiveFrame(frame, now);
       if (frame.type === 'AgentMessage' && frame.content?.status === 'streaming')
-        return true;
+        return isFreshLiveFrame(frame, now);
     }
   }
   return false;

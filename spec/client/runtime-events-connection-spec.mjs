@@ -311,7 +311,7 @@ test('heartbeats refresh liveness but not the data clock', async () => {
 test('a live frame starved of data reconnects even while heartbeats arrive', async () => {
   await withFakeEventSource(async () => {
     let app = createApp();
-    app._state.framesBySessionID = { s1: [{ id: 'f1', type: 'AgentThinking' }] };
+    app._state.framesBySessionID = { s1: [{ id: 'f1', type: 'AgentThinking', updatedAt: Date.now() }] };
     connectRuntimeEvents(app);
     onRuntimeEventsOpen(app);
     app._eventSource.readyState = FakeEventSource.OPEN;
