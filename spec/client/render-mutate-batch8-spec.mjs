@@ -42,12 +42,11 @@ test('batch8: the header search TYPED QUERY survives a full render', async () =>
   assert.equal(after.value, 'half-typed query', 'the typed query survives the paint');
 });
 
-test('batch8-TODO: header search NODE survives a full render (caret contract)', {
-  todo: 'topbar/search = leaf outside the preserved chain; {render:false} protects updateFrame repaints, not full paints. Chain extension candidate. Vacuous-green until 2026-12-10.',
-}, async () => {
+test('batch8: header search NODE survives a full render (caret contract)', async () => {
   const h = await makeShellHarness({ frames: [messageFrame('f1')] });
   await h.render();
   const nodeBefore = h.query('.kikx-session-search__input');
+  assert.ok(nodeBefore, 'precondition: the header search input rendered');
   await h.render();
   assert.ok(h.query('.kikx-session-search__input') === nodeBefore, 'the search input must be the SAME element');
 });
@@ -72,16 +71,16 @@ test('batch8: an OPEN filter popup stays OPEN across full renders', async () => 
   assert.equal(after.isOpen, true, 'the OPEN state is not clobbered by the paint');
 });
 
-test('batch8-TODO: filter popup NODE survives a full render', {
-  todo: 'popup host rebuilt with its header leaf on full paint; build-once+patch covers updateFrame only. Vacuous-green until 2026-12-10.',
-}, async () => {
+test('batch8: filter popup NODE survives a full render', async () => {
   const h = await makeShellHarness({ frames: [messageFrame('f1')] });
   await h.render();
   const popup = h.query('kikx-frame-filter-popup');
-  const button = popup?.querySelector('.kikx-frame-filter__button');
+  assert.ok(popup, 'precondition: the filter popup rendered in the header');
+  const button = popup.querySelector('.kikx-frame-filter__button');
   if (button && typeof button.dispatchEvent === 'function')
     button.dispatchEvent(new CustomEvent('click', { bubbles: true }));
-  if (popup && !popup.isOpen && typeof popup._toggle === 'function') popup._toggle();
+  if (!popup.isOpen && typeof popup._toggle === 'function') popup._toggle();
+  assert.equal(popup.isOpen, true, 'precondition: panel open');
   const nodeBefore = popup;
   await h.render();
   assert.ok(h.query('kikx-frame-filter-popup') === nodeBefore, 'the popup element survives');

@@ -115,13 +115,12 @@ test('batch6-TODO: frame-list NODE survives a full render', {
   assert.ok(after === nodeBefore, 'the list viewport must be the SAME element');
 });
 
-test('batch6-TODO: statusbar NODE survives a full render', {
-  todo: 'statusbar = shell-level leaf, rebuilt each paint under §9.3.13; chain extension candidate. Vacuous-green until 2026-12-10.',
-}, async () => {
+test('batch6: statusbar NODE survives a full render', async () => {
   const h = await makeShellHarness({ frames: [agentMessage('f1')] });
   await h.render();
   const resolveBar = () => h.query('.kikx-statusbar__dot')?.parentNode || null;
   const nodeBefore = resolveBar();
+  assert.ok(nodeBefore, 'precondition: the statusbar rendered (via its dot child)');
   await h.render();
   assert.ok(resolveBar() === nodeBefore, 'the statusbar must be the SAME element');
 });

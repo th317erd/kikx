@@ -148,18 +148,23 @@ test('transplant: preserved nodes survive, leaves are replaced, ordering holds',
   assert.equal(captureShellChain(app).sidebar, previous.sidebar, 'sidebar identity kept');
   assert.equal(captureShellChain(app).header, previous.header, 'workspace header identity kept');
 
-  // Fresh leaves took their slots, in builder order (topbar before main).
+  // The merged bar is a SHELL-LEVEL KEEP as of the batch 6/8 chain extension
+  // (2026-12-10): it carries the search input's caret contract and the filter
+  // popup host, so its identity must survive; fresh leaves take their slots
+  // after it, in builder order (topbar before main).
   const shellChildren = previous.shell.childNodes;
-  assert.equal(shellChildren[0], fresh.topbar, 'topbar is the fresh leaf');
+  assert.equal(shellChildren[0], previous.topbar, 'the merged topbar keeps identity');
   assert.equal(shellChildren[1], previous.main, 'then the preserved main');
   const mainChildren = previous.main.childNodes;
   assert.equal(mainChildren[0], previous.sidebar, 'sidebar preserved inside main');
   assert.equal(mainChildren[1], fresh.workarea, 'work area is the fresh leaf');
   assert.equal(previous.sidebar.childNodes[1], fresh.clusters, 'clusters are fresh inside the preserved sidebar');
 
-  // Discard report: old leaves only — never the preserved chain.
+  // Discard report: old leaves only — never the preserved chain. The merged
+  // bar now counts as chain, and its spent FRESH scaffolding is what reports.
   const discardedSet = new Set(discarded);
-  assert.ok(discardedSet.has(previousBuilt.topbar), 'old topbar is discarded');
+  assert.ok(!discardedSet.has(previousBuilt.topbar), 'the preserved topbar is never discarded');
+  assert.ok(discardedSet.has(fresh.topbar), 'the spent fresh topbar reports for teardown');
   assert.ok(discardedSet.has(previousBuilt.workarea), 'old work area is discarded');
   assert.ok(discardedSet.has(previousBuilt.clusters), 'old clusters are discarded');
   assert.ok(!discardedSet.has(previous.shell) && !discardedSet.has(previous.main)
@@ -232,7 +237,8 @@ test('transplant grafts the FRAME when the column is gone (Shell Views container
     'the old column is gone');
   assert.ok(discarded.includes(previous.sidebar),
     'the old column reports for teardown');
-  assert.ok(discarded.includes(previousBuilt.topbar), 'old topbar still discarded');
+  assert.ok(!discarded.includes(previousBuilt.topbar),
+    'the merged bar is kept even in container mode (shell-level keep, 2026-12-10)');
   assert.ok(!discarded.includes(previous.shell) && !discarded.includes(previous.main),
     'the frame is never reported for teardown');
 });

@@ -60,12 +60,32 @@ function firstChildWhere(parent, predicate) {
   return null;
 }
 
+// Depth-first descendant search (used for markers that live INSIDE a node,
+// e.g. the statusbar's static dot class — the statusbar ROOT's class is
+// bindState-bound and not reliable at graft time).
+function firstDescendantWhere(root, predicate) {
+  if (!root) return null;
+  for (const child of elementChildren(root)) {
+    if (predicate(child)) return child;
+    const nested = firstDescendantWhere(child, predicate);
+    if (nested) return nested;
+  }
+  return null;
+}
+
+function chainExtras(shell) {
+  const topbar = firstChildWhere(shell, (node) => hasClass(node, 'kikx-topbar'));
+  const statusbar = firstChildWhere(shell, (node) =>
+    firstDescendantWhere(node, (child) => hasClass(child, 'kikx-statusbar__dot')) !== null);
+  return { topbar, statusbar };
+}
+
 function findChain(scope, shellPredicate) {
   const shell = firstChildWhere(scope, shellPredicate);
   const main = firstChildWhere(shell, (node) => hasClass(node, 'kikx-main'));
   const sidebar = firstChildWhere(main, (node) => nodeID(node) === 'kikx-sidebar-menu');
   const header = firstChildWhere(sidebar, (node) => hasClass(node, 'kikx-sessions__header'));
-  return { shell, main, sidebar, header };
+  return { shell, main, sidebar, header, ...chainExtras(shell) };
 }
 
 // The live chain: looked up among the app element's own children so a
@@ -78,11 +98,11 @@ export function captureShellChain(app) {
 // The freshly built tree's chain: the root itself is the shell.
 export function captureTreeChain(tree) {
   if (!tree || !hasClass(tree, 'kikx-shell'))
-    return { shell: null, main: null, sidebar: null, header: null };
+    return { shell: null, main: null, sidebar: null, header: null, topbar: null, statusbar: null };
   const main = firstChildWhere(tree, (node) => hasClass(node, 'kikx-main'));
   const sidebar = firstChildWhere(main, (node) => nodeID(node) === 'kikx-sidebar-menu');
   const header = firstChildWhere(sidebar, (node) => hasClass(node, 'kikx-sessions__header'));
-  return { shell: tree, main, sidebar, header };
+  return { shell: tree, main, sidebar, header, ...chainExtras(tree) };
 }
 
 function textOf(node) {
@@ -99,19 +119,30 @@ function textOf(node) {
 // nodes that lost their slot, so the caller can run cleanupBindings on them.
 export function transplantShellSkeleton({ app, tree, previous, next, onDiscard = () => {} }) {
   if (!app || !tree || !previous || !next) return false;
-  const { shell: prevShell, main: prevMain, sidebar: prevSidebar, header: prevHeader } = previous;
-  const { shell: nextShell, main: nextMain, sidebar: nextSidebar, header: nextHeader } = next;
+  const { shell: prevShell, main: prevMain, sidebar: prevSidebar, header: prevHeader, topbar: prevTopbar, statusbar: prevStatusbar } = previous;
+  const { shell: nextShell, main: nextMain, sidebar: nextSidebar, header: nextHeader, topbar: nextTopbar, statusbar: nextStatusbar } = next;
   // The FRAME (shell > main) is the invariant; the column (sidebar > header)
   // grafts only when BOTH sides have one — container mode has no column
-  // (Shell Views P1).
+  // (Shell Views P1). The merged bar and the statusbar are shell-level keeps:
+  // both sides must have them (the statusbar only exists when authed — both
+  // sides render under the same state within one paint, so this is safe).
   if (!prevShell || !prevMain || !nextShell || !nextMain) return false;
   // The preserved nodes must still be where we found them.
   if (prevShell.parentNode !== app) return false;
   const columnKept = Boolean(prevSidebar && prevHeader && nextSidebar && nextHeader);
+  const topbarKept = Boolean(prevTopbar && nextTopbar);
+  const statusbarKept = Boolean(prevStatusbar && nextStatusbar);
 
   // Old leaves = the direct children being replaced at each preserved level.
+  // Shell-level keeps (bar/statusbar) are NOT leaves being replaced — they get
+  // re-grafted below, so they must not be handed to onDiscard here.
+  const preservedShellChildren = new Set([
+    prevMain,
+    ...(topbarKept ? [ prevTopbar ] : []),
+    ...(statusbarKept ? [ prevStatusbar ] : []),
+  ]);
   const discardedRoots = [
-    ...elementChildren(prevShell).filter((node) => node !== prevMain),
+    ...elementChildren(prevShell).filter((node) => !preservedShellChildren.has(node)),
     ...(columnKept
       ? [
         ...elementChildren(prevMain).filter((node) => node !== prevSidebar),
@@ -150,6 +181,20 @@ export function transplantShellSkeleton({ app, tree, previous, next, onDiscard =
   nextMain.replaceWith(prevMain);
 
   prevShell.replaceChildren(...elementChildren(nextShell));
+
+  // Shell-level keeps: fresh scaffolding out, preserved node in its place —
+  // the same graft the column does, just at the shell level. The merged bar
+  // carries the search input (caret contract) and the filter popup host; the
+  // statusbar carries the connection dot — all three died on every paint
+  // before this (render-mutate batches 6/8, 2026-12-10).
+  if (topbarKept) {
+    nextTopbar.replaceWith(prevTopbar);
+    onDiscard(nextTopbar); // the scaffolding bar is spent
+  }
+  if (statusbarKept) {
+    nextStatusbar.replaceWith(prevStatusbar);
+    onDiscard(nextStatusbar); // the scaffolding statusbar is spent
+  }
 
   // Single mount: the assembled tree (preserved chain + fresh leaves)
   // connects once, matching the old flow's one appendChild.
