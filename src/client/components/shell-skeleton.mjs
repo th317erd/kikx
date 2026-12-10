@@ -132,6 +132,11 @@ export function transplantShellSkeleton({ app, tree, previous, next, onDiscard =
   const columnKept = Boolean(prevSidebar && prevHeader && nextSidebar && nextHeader);
   const topbarKept = Boolean(prevTopbar && nextTopbar);
   const statusbarKept = Boolean(prevStatusbar && nextStatusbar);
+  const isInside = (node, ancestor) => {
+    for (let n = node; n; n = n.parentNode)
+      if (n === ancestor) return true;
+    return false;
+  };
 
   // Old leaves = the direct children being replaced at each preserved level.
   // Shell-level keeps (bar/statusbar) are NOT leaves being replaced — they get
@@ -183,17 +188,55 @@ export function transplantShellSkeleton({ app, tree, previous, next, onDiscard =
   prevShell.replaceChildren(...elementChildren(nextShell));
 
   // Shell-level keeps: fresh scaffolding out, preserved node in its place —
-  // the same graft the column does, just at the shell level. The merged bar
-  // carries the search input (caret contract) and the filter popup host; the
-  // statusbar carries the connection dot — all three died on every paint
-  // before this (render-mutate batches 6/8, 2026-12-10).
+  // the same graft the column does, just at the shell level (merged bar =
+  // search caret contract + filter popup host; statusbar = connection dot).
+  //
+  // The KEPT NODE's children are REFRESHED from the fresh side: a whole-node
+  // keep froze the bar's content at first paint (settings mode never dropped
+  // search/Add Project, the exit control never appeared — settings-chrome,
+  // search-clear and view-polish went red, 2026-02-10). Only the
+  // caret-critical descendants are kept, and only when BOTH sides carry them
+  // — the sidebar header's rule; settings mode has neither, so they drop
+  // with their bindings.
   if (topbarKept) {
+    const prevSearch = firstDescendantWhere(prevTopbar, (node) => hasClass(node, 'kikx-topbar__search-group'));
+    const nextSearch = firstDescendantWhere(nextTopbar, (node) => hasClass(node, 'kikx-topbar__search-group'));
+    const prevPopup = firstDescendantWhere(prevTopbar, (node) => node.localName === 'kikx-frame-filter-popup');
+    const nextPopup = firstDescendantWhere(nextTopbar, (node) => node.localName === 'kikx-frame-filter-popup');
+    for (const child of elementChildren(prevTopbar)) {
+      if (child !== prevSearch && child !== prevPopup)
+        discardedRoots.push(child);          // old bar leaves, replaced below
+    }
+    if (!(prevSearch && nextSearch) && prevSearch)
+      discardedRoots.push(prevSearch);       // dropped with the fresh side (settings mode)
+    if (!(prevPopup && nextPopup) && prevPopup)
+      discardedRoots.push(prevPopup);
+    prevTopbar.replaceChildren(...elementChildren(nextTopbar));
+    // The popup nests INSIDE the search group: left alone it travels WITH the
+    // kept search group (prevPopup is already inside prevSearch) — swapping it
+    // first would park it in the fresh group that the search keep then
+    // discards (batch-8 red: popup vanished, 2026-12-10). Only an INDEPENDENT
+    // popup (not inside the search group) needs its own swap, done first while
+    // its fresh counterpart is still reachable in the kept bar.
+    const popupNested = prevSearch && isInside(prevPopup, prevSearch);
+    if (prevPopup && nextPopup && !popupNested && isInside(nextPopup, prevTopbar)) {
+      discardedRoots.push(nextPopup);
+      nextPopup.replaceWith(prevPopup);
+    }
+    if (prevSearch && nextSearch) {
+      discardedRoots.push(nextSearch);       // spent fresh scaffolding (its
+      // fresh popup subtree rides along and is cleaned with it)
+      nextSearch.replaceWith(prevSearch);
+    }
     nextTopbar.replaceWith(prevTopbar);
-    onDiscard(nextTopbar); // the scaffolding bar is spent
+    discardedRoots.push(nextTopbar);         // empty scaffolding bar is spent
   }
   if (statusbarKept) {
+    for (const child of elementChildren(prevStatusbar))
+      discardedRoots.push(child);            // old stats/labels, refreshed below
+    prevStatusbar.replaceChildren(...elementChildren(nextStatusbar));
     nextStatusbar.replaceWith(prevStatusbar);
-    onDiscard(nextStatusbar); // the scaffolding statusbar is spent
+    discardedRoots.push(nextStatusbar);      // empty scaffolding bar is spent
   }
 
   // Single mount: the assembled tree (preserved chain + fresh leaves)

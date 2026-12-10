@@ -1,6 +1,11 @@
 'use strict';
 
 import { createIcon } from '../lib/icons.mjs';
+// Picked from navigation-stack, NOT the kikx-state re-export: kikx-state's
+// graph pulls aeor-ui ('/vendor/.../elements.js'), which the popup's unit
+// specs load without the vendor loader (frame-filter-popup-spec crashed at
+// import, 2026-12-10).
+import { currentEntry } from '../state/navigation-stack.mjs';
 import { activeSurfaceDescriptor } from '../lib/frame-surfaces.mjs';
 import {
   FILTER_KEYS,
@@ -156,6 +161,27 @@ export class KikxFrameFilterPopup extends HTMLElement {
 
   // In-place repaint for later renders: never replaceChildren.
   _patchRender() {
+    // The shell graft (phase-1 keeps) preserves THIS element across paints,
+    // so the fresh configure({sessionID}) rides a node the graft discards —
+    // the kept popup could outlive its original session context and freeze its
+    // row SET to the wrong surface (sub-session collapse red: a kept popup
+    // stuck with only the sessionless 2-row layout, 2026-12-10). Refresh the
+    // context here, where every patch passes through, before the signature
+    // decides structure.
+    if (this._app?._state) {
+      this._appState = this._app._state;
+      const stack = this._app._state.navigationStack;
+      // No stack (unit fakes / minimal harnesses): keep the sessionID the
+      // explicit configure() gave us — refreshing from an absent stack would
+      // clobber it with null and drop the session rows.
+      if (Array.isArray(stack) && stack.length > 0) {
+        const entry = currentEntry(stack);
+        const sessionID = entry?.sessionID || null;
+        if (sessionID !== this._sessionID)
+          this._sessionID = sessionID;
+      }
+    }
+
     const root = this._root;
     root.className = this._embedded
       ? 'kikx-frame-filter kikx-frame-filter--embedded'

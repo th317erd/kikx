@@ -253,8 +253,15 @@ function reloadVisibleWindow(app, options = {}) {
     let restoreSearch = search && document.activeElement === search
       ? { start: search.selectionStart, end: search.selectionEnd, direction: search.selectionDirection }
       : null;
-    if (options.pinBottom === true)
+    if (options.pinBottom === true) {
       view.pinToLatestAfterContext?.();
+      // Locked-bottom sessions restore focus to the frame the user was ON
+      // "exactly still" (afterRender's design) and would undo the pin — the
+      // explicit-intent flag makes the align take its initial move to the
+      // tail instead (search-clear ended at f4320 instead of f5000,
+      // 2026-12-10). Consume-once: afterRender clears it.
+      app._forceScrollToBottomAfterRender = true;
+    }
     app._syncFrameThread?.(sessionID, { force: true, preserveScroll: true });
     // Re-scoping a page source normally leaves the header untouched, but a
     // mounted shell may repaint around the thread. Do not let a query change
@@ -444,7 +451,14 @@ export function applyWindowQuery(app, value) {
       return;
 
     app._frameLoadSignature = pending;
-    reloadVisibleWindow(app);
+    // Query changes land on the NEWEST frame. Before the thread reconciler
+    // (phase 2) every query change REMOUNTED the view, whose fresh page
+    // source defaulted to the tail — the pin was implicit and nobody queued
+    // it. The reused view preserves its window by design, so the clear/typing
+    // gesture must ask for the pin explicitly (search-clear-performance red:
+    // clearing search stranded the window at f4320 instead of f5000,
+    // 2026-12-10).
+    reloadVisibleWindow(app, { pinBottom: true });
   });
 }
 

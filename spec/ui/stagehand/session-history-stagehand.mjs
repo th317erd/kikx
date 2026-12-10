@@ -97,10 +97,15 @@ test('Stagehand opens a long session at the newest page and prepends older frame
     // render-window comment in kikx-chat-view). The old before-cursor
     // asserts encoded the retired item-count pagination — removed per owner
     // ruling, 2026-11-14.
+    // Jump to the top through the vendor's own page API — scrollToPage sets
+    // follow=false (:536), exactly what a real gesture would do, so the
+    // restored settle tick (vendor a043f4b) does not re-pin while the prepend
+    // lands. A synthetic scrollTop=0 carries no user intent: follow would stay
+    // true and the tick would rightly re-pin, hiding whether the PREPEND
+    // itself jumps the viewport — the contract this test guards.
     await page.evaluate(() => {
-      let list = document.querySelector('.kikx-frame-list');
-      list.scrollTop = 0;
-      list.dispatchEvent(new Event('scroll', { bubbles: true }));
+      document.querySelector('kikx-chat-view')._scrollview.element
+        .scrollToPage(0, { align: 'start', animate: false });
     });
 
     await page.waitForSelector('kikx-frame-item[data-frame-id="frame_1"]', { timeout: 10000 });

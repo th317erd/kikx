@@ -70,8 +70,16 @@ export function renderAppShell(app) {
   // helpers; this also covers a stack written directly by a view builder.
   syncSessionNameEdit(app);
   let renderSnapshot = app._captureRenderSnapshot();
-  if (!app._frameWindowStartFrameID && renderSnapshot.preserveWindowStartFrameID)
+  if (!app._frameWindowStartFrameID && renderSnapshot.preserveWindowStartFrameID) {
     app._frameWindowStartFrameID = renderSnapshot.preserveWindowStartFrameID;
+    // Marked: this refeed exists for FRESH mounts (a rebuild must not lose a
+    // mid-list reader's window). The thread reconciler's reused view keeps its
+    // own anchor through syncFrames — forwarding this as a forced window jump
+    // overrode the clear's bottom pin and stranded the view at f4320
+    // (search-clear-performance, 2026-12-10). The gate skips marked flags;
+    // explicit jumps (deep-link/scrub) are never marked.
+    app._frameWindowStartFrameIDPreserved = true;
+  }
   let previousChildren = Array.from(app.childNodes);
 
   // If the app currently has no error surface (the very first render, or a
@@ -542,11 +550,16 @@ export function buildThreadSection(app, sessionID) {
   let prior = app._threadSectionStore;
   if (view.kind === 'view'
     && prior && prior.sessionID === sessionID && prior.kind === 'view' && prior.view) {
-    // Same shape as createChatViewElement's windowStart dance: an explicit
-    // window jump wins this paint, otherwise keep the view's current anchor.
-    let startFrameID = app._frameWindowStartFrameID;
+    // An EXPLICIT jump (deep-link/message scrub) wins this paint; a
+    // preserve-refeed does not — the reused view already holds its window, and
+    // forcing it here replays a stale anchor over newer intent (the clear's
+    // bottom pin). createChatViewElement keeps honoring both: its mount would
+    // otherwise lose the mid-list position the refeed exists to save.
+    let preserved = app._frameWindowStartFrameIDPreserved === true;
+    let startFrameID = preserved ? null : app._frameWindowStartFrameID;
     let startIndex = startFrameID ? view.frames.findIndex((frame) => frame?.id === startFrameID) : -1;
     app._frameWindowStartFrameID = null;
+    app._frameWindowStartFrameIDPreserved = false;
     prior.view.update({
       frames: view.frames,
       appState: app._state,
@@ -726,6 +739,7 @@ export function createChatViewElement(app, frames, mode = 'full') {
   let startFrameID = app._frameWindowStartFrameID;
   let startIndex = startFrameID ? frames.findIndex((frame) => frame?.id === startFrameID) : -1;
   app._frameWindowStartFrameID = null;
+  app._frameWindowStartFrameIDPreserved = false;
   view.update({
     frames,
     appState: app._state,

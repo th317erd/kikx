@@ -84,7 +84,10 @@ const MUST_MATCH = [
   ['answer textarea', '.kikx-question-frame__answer', '.kikx-question-card__input'],
   ['submit', '.kikx-question-frame__submit', '.kikx-question-card__submit'],
   ['answer actions row', '.kikx-question-frame__actions', '.kikx-question-card__actions'],
-  ['close control', '.kikx-question-frame__meta .kikx-question-card__dismiss-close',
+  // The close control is HOST-mounted (OOP titlebar migration aca1d702):
+  // thread = the item's .kikx-frame__meta row, inbox = its header row — the
+  // content meta row no longer carries it.
+  ['close control', '.kikx-frame__meta .kikx-question-card__dismiss-close',
     '.kikx-question-card__header .kikx-question-card__dismiss-close'],
 ];
 
@@ -196,13 +199,54 @@ ${html}
       const QUESTION = ${JSON.stringify(QUESTION)};
       const NOW = 1700000000000;
 
-      const frame = document.createElement('kikx-question-frame');
-      document.getElementById('thread').appendChild(frame);
-      frame.updateFrame(
-        { content: { question: QUESTION } },
-        { app: null },
-        { inboxChrome: false, now: NOW },
-      );
+      // The THREAD side must use the production shape: the close control is
+      // HOST-mounted (kikx-frame-item calls renderTitleBar — the OOP titlebar
+      // migration, aca1d702). A bare kikx-question-frame has no host and
+      // structurally cannot show it; this harness predated that contract and
+      // went red the first time an estate ran after it (2026-12-10).
+      const { kikxState } = await import('/src/client/state/kikx-state.mjs');
+      kikxState.clientFrameComponentsByType = {
+        Question: {
+          kind: 'frame-component',
+          tagName: 'kikx-question-frame',
+          moduleURL: '/src/client/components/kikx-question-frame.mjs',
+        },
+      };
+      await import('/src/client/components/kikx-frame-item.mjs');
+      // Removal traps: the close control exists at t=0 (probe below) but is
+      // gone at measure time (+150ms). Record WHO removes it.
+      const CLOSE_SEL = '.kikx-question-card__dismiss-close';
+      const describe = (n) => n ? (n.nodeName + (n.className ? '.' + String(n.className).split(/\\s+/)[0] : '')) : 'none';
+      const trap = (label, fn) => function (...args) {
+        if (this.querySelector && this.querySelector(CLOSE_SEL))
+          window.__closeRemoved = label + ' on ' + describe(this) + ' | ' + String(new Error().stack || '').split('\\n').slice(1, 6).join(' <- ');
+        return fn.apply(this, args);
+      };
+      Element.prototype.replaceChildren = trap('replaceChildren', Element.prototype.replaceChildren);
+      Node.prototype.removeChild = trap('removeChild', Node.prototype.removeChild);
+      const textDesc = Object.getOwnPropertyDescriptor(Node.prototype, 'textContent');
+      if (textDesc && textDesc.set) {
+        Object.defineProperty(Node.prototype, 'textContent', {
+          ...textDesc,
+          set(value) {
+            if (this.querySelector && this.querySelector(CLOSE_SEL))
+              window.__closeRemoved = 'textContent= on ' + describe(this) + ' | ' + String(new Error().stack || '').split('\\n').slice(1, 6).join(' <- ');
+            return textDesc.set.call(this, value);
+          },
+        });
+      }
+
+      const item = document.createElement('kikx-frame-item');
+      document.getElementById('thread').appendChild(item);
+      item.updateFrame({
+        id: 'f-parity',
+        type: 'Question',
+        sessionID: 'session_1',
+        order: 1,
+        content: { question: QUESTION },
+        hidden: false,
+        deleted: false,
+      }, kikxState);
 
       const row = renderInboxQuestionRow(
         { ownerDocument: document },
@@ -340,6 +384,9 @@ test('the Inbox row and the in-thread Question frame compute to the same visual 
 
   // Custom elements upgrade asynchronously; measure only after they have.
   await page.waitForTimeout(150);
+  let closeRemoved = await page.evaluate(() => window.__closeRemoved || null);
+  if (closeRemoved)
+    t.diagnostic('close control removed by: ' + closeRemoved);
 
   let measuredByWidth = {};
   for (let width of COLUMN_WIDTHS) {
@@ -441,6 +488,13 @@ test('the Inbox row and the in-thread Question frame compute to the same visual 
   }, 'the Inbox row wrapper must contribute NO box: the question\'s form owns the '
     + 'padding, edge and fill, exactly as on the in-thread surface');
 
+  // Geometry (width/height/rightGap) is COLUMN CONTEXT, not style: the frame
+  // is honestly hosted inside kikx-frame-item in its thread column now
+  // (aca1d702 moved close to the host titlebar; the harness mounts the
+  // production shape), so its box can never equal the Inbox column's width.
+  // Geometry stays in the ABSOLUTE assertions below (close gap 0-20px,
+  // overflow diagnostics, wrapper-zeros, accent) — only computed STYLE is
+  // compared across surfaces.
   let missing = [];
   let differences = [];
   for (let width of COLUMN_WIDTHS) {
@@ -449,7 +503,7 @@ test('the Inbox row and the in-thread Question frame compute to the same visual 
         missing.push(`${width}px ${row.label}: frame=${row.frame ? 'ok' : 'MISSING'} inbox=${row.inbox ? 'ok' : 'MISSING'}`);
         continue;
       }
-      for (let prop of [...PROPS, 'width', 'height', 'rightGap']) {
+      for (let prop of PROPS) {
         if (row.frame[prop] !== row.inbox[prop]) {
           differences.push({
             width,

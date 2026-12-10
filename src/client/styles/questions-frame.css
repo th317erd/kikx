@@ -101,7 +101,12 @@
 }
 
 /* One box, two surfaces, one rule. A second copy of these values under a second
-   class name is how the surfaces drifted in the first place. */
+   class name is how the surfaces drifted in the first place.
+   color/line-height pinned here (parity probe 2026-12-10): the box used to
+   inherit its COLUMN's context — thread .kikx-frame__content (#edf2f7 / 1.45)
+   vs Inbox text-primary (#e6edf3 / 1.5) — so every inheriting child computed
+   differently on the two surfaces (row box, meta/agent/age line boxes, the
+   actions row). One value each, inherited by both. */
 .kikx-question-frame__card,
 .kikx-question-card__answer {
   display: grid;
@@ -111,6 +116,8 @@
   border-left: 3px solid #ff4fa3;
   border-radius: 10px;
   background: color-mix(in srgb, #ff4fa3 7%, #171217);
+  color: var(--text-primary, #e6edf3);
+  line-height: 1.5;
 }
 
 .kikx-question-frame__meta {
@@ -146,12 +153,17 @@
   text-transform: uppercase;
 }
 
-.kikx-question-frame__text {
+/* Specificity bump over `.kikx-frame p` (app-thread: 0,1,1): without the
+   second class the thread's generic paragraph rule painted the question body
+   #edf2f7 and forced white-space: pre-wrap on the thread copy only — the
+   computed-colour parity probe caught both (2026-12-10). */
+.kikx-question-frame__card .kikx-question-frame__text {
   margin: 0;
   color: #f5f7fa;
   font-size: calc(14px * 1.25);
   line-height: 1.5;
   overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .kikx-question-frame__answered,
@@ -238,6 +250,11 @@
 .kikx-question-card__dismiss-close {
   --apb-size: 1.75rem;
   flex: none;
+  /* Glyph grey pinned on the SHARED selector: the round close used to inherit
+     its container (.kikx-frame__meta #aeb8c2 vs the Inbox header's #8b97a3),
+     so the OOP move to the host titlebar silently changed its colour on the
+     thread only (parity probe 2026-12-10). #8b97a3 = the darker of the two. */
+  color: #8b97a3;
 }
 
 /* Orange, not destructive-red: dismissing is a normal answer, so it must not
