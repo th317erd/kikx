@@ -20,6 +20,7 @@ import {
   normalizeContextRefs,
   normalizeOptionalString,
   normalizePriority,
+  normalizeQuestionSummary,
   normalizeQuestionText,
   normalizeTimeoutMs,
   normalizeWakeSuppressed,
@@ -69,6 +70,12 @@ export function normalizeQuestionList(value) {
     // to persist the first time.
     return {
       text: normalizeQuestionText(entry.text),
+      // Owner rule (2026-12-08): the summary is bot-provided and SHORT; it is
+      // REQUIRED by the TOOL, not by this writer. This allow-list did not name
+      // `summary` at all, so `createQuestions` received `undefined` and stored
+      // `null` — the field the whole collapsed card is built on was destroyed on
+      // the way in. Optional here, never dropped, never silently shortened.
+      summary: normalizeQuestionSummary(entry.summary ?? entry.summaryText),
       priority: normalizePriority(entry.priority),
       defaultAnswer: normalizeOptionalString(entry.defaultAnswer ?? entry.default_answer) || null,
       timeoutMs: normalizeTimeoutMs(entry.timeoutMs ?? entry.timeout_ms
@@ -114,6 +121,11 @@ export function normalizeQuestionDoc(value) {
     focusAtAsk: normalizeOptionalString(value.focusAtAsk) || null,
     contextRefs: normalizeContextRefs(value.contextRefs),
     text: value.text.trim(),
+    // Round-trip, not re-validation: a doc already on disk may predate the
+    // rule, and `normalizeQuestionDoc` runs on every read. Rejecting a legacy
+    // doc here would turn 'not found' into an exception on the Inbox path;
+    // the client keeps its first-line fallback for exactly those rows.
+    summary: normalizeOptionalString(value.summary) || null,
     priority: normalizePriority(value.priority),
     answer: typeof value.answer === 'string' ? value.answer : null,
     defaultAnswer: normalizeOptionalString(value.defaultAnswer) || null,
@@ -164,6 +176,9 @@ export function summarizeQuestion(question) {
     sessionID: question.sessionID,
     agentID: question.agentID,
     text: question.text,
+    // The card's collapsed line. Without it here the Inbox would fall back to
+    // truncating `text`, which is the failure this field exists to prevent.
+    summary: question.summary ?? null,
     priority: question.priority,
     askedAt: question.askedAt,
     askedClock: question.askedClock,

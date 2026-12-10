@@ -398,13 +398,26 @@ export class KikxQuestionFrame extends HTMLElement {
     // other important message"). The answer form below stays visible.
     let qtext = typeof question.text === 'string' ? question.text : '';
     // Owner correction (annotated screenshot, 2026-12-08): the summary is
-    // BOT-PROVIDED (required on the ask-user tool), never a client truncation.
-    // The first-line fallback exists only for legacy questions stored before
-    // the field existed.
+    // BOT-PROVIDED and REQUIRED on the ask-user tool, never a client truncation.
+    //
+    // This renderer used to `slice(0, 159)` and append an ellipsis. That is the
+    // exact "just TRUNCATE the Summary" behaviour the owner objected to: it cut
+    // mid-word, it made a considered one-liner indistinguishable from a sentence
+    // that ran out of room, and it hid the fact that the summary was missing —
+    // the store allow-list was dropping it, so EVERY question hit this branch.
+    //
+    // The length rule now lives in `normalizeQuestionSummary` on the server, which
+    // refuses an over-long summary instead of quietly shortening it. So there is
+    // nothing to truncate here: render what the bot wrote.
+    //
+    // Legacy rows — questions persisted before the field existed — still have no
+    // summary. Their first line is shown WHOLE rather than cut, because a cut
+    // line is a lie about the text. Such rows are visibly incomplete on purpose:
+    // the fix is to ask again, not to pretend the card is fine.
     let summarySource = typeof question.summary === 'string' && question.summary.trim() !== ''
       ? question.summary.trim()
       : ((qtext.split('\n').find((line) => line.trim() !== '') ?? '').trim());
-    let summaryText = summarySource.length > 160 ? `${summarySource.slice(0, 159)}…` : (summarySource || 'Question');
+    let summaryText = summarySource || 'Question';
     let summaryRow = div.class('kikx-update__header')(
       span.class('kikx-update__summary')(summaryText),
     );

@@ -116,6 +116,75 @@ export function normalizeAnswerText(value) {
   return value.trim();
 }
 
+// --- The bot-provided summary ----------------------------------------------
+//
+// Owner rule (annotated screenshot, 2026-12-08): "the summary must be
+// bot-provided, and is REQUIRED to call the tool... must be SHORT."
+//
+// This is the ONE authority for that rule. It lives here, not in the tool, for
+// the same reason every other field rule does: the tool validated `summary` and
+// then `normalizeQuestionList` — an allow-list that did not name it — dropped
+// it, so every question stored `summary: null` and the card fell back to
+// slicing the question's first line at 159 characters. The rule was enforced on
+// the way in and thrown away before it was written down. Both callers run this,
+// so there is no second reading of what "short" means.
+
+export const QUESTION_SUMMARY_MAX_LENGTH = 160;
+
+/**
+ * Refuse a summary that narrates the ASKING instead of stating the QUESTION.
+ *
+ * Live defect (2026-12-09): models wrote "I will ask the user whether…", which
+ * tells the reader nothing the card does not already say. Refused at the
+ * boundary so the agent corrects itself — the same principle as compiling free
+ * script text rather than accepting anything that parses.
+ */
+const NARRATED_ASK = /^(i['’]?\s*(will|am|would like to|need to|want to|shall)\b|let me\b|going to ask\b)|\bi['’]?m asking\b|\bi am asking\b|\bi will ask\b|\basking the user\b/i;
+
+/**
+ * Coerce and validate a bot-provided question summary.
+ *
+ * Throws rather than truncating. A silent slice is precisely what the owner
+ * objected to: the reader cannot tell a considered one-liner from a sentence
+ * that was cut mid-word, and the agent is never told its summary was unusable.
+ * An error the agent can act on is the whole point.
+ */
+export function normalizeQuestionSummary(value, { required = false } = {}) {
+  let summary = normalizeOptionalString(value);
+
+  // `required` is the tool boundary. Owner wording is exact about the scope:
+  // the summary is "REQUIRED to CALL THE TOOL" — it gates asking, it is not a
+  // precondition for writing a row. The store keeps accepting a summary-less
+  // question because legacy rows predate the field and internal callers
+  // (maintenance, migrations, the specs that seed them) legitimately have no
+  // ask to summarise. What the store must never again do is DROP a summary it
+  // was given — that is the separate bug this same function guards.
+  if (summary === '') {
+    if (required)
+      throw new TypeError('question summary is required: provide a SHORT one-line summary of the question itself (max 160 chars)');
+
+    return null;
+  }
+
+  // Applies to every caller, required or not: a stored summary that is long or
+  // narrates the ask is the defect, whether it arrived through the tool or not.
+  if (summary.length > QUESTION_SUMMARY_MAX_LENGTH) {
+    throw new TypeError(
+      `question summary must be SHORT (max ${QUESTION_SUMMARY_MAX_LENGTH} chars, got ${summary.length})`,
+    );
+  }
+
+  if (NARRATED_ASK.test(summary)) {
+    throw new TypeError(
+      'question summary must summarize the QUESTION ITSELF, not narrate the asking '
+      + '(no "I will ask…" phrasing) — state the subject and the decision directly, '
+      + 'e.g. "Land the five release patches now, or hold for review?"',
+    );
+  }
+
+  return summary;
+}
+
 export function normalizePriority(value) {
   let priority = normalizeOptionalString(value).toLowerCase();
   if (!priority)
