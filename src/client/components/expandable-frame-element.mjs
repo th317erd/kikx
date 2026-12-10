@@ -145,15 +145,25 @@ function hasControl(summary) {
  * `detail === 0` is therefore the discriminator between "the reader pressed a
  * control" and "the reader used the control".
  *
+ * WHY ONLY THE ROW'S OWN SUMMARY IS CANCELLED. A compact frame's content is
+ * built into the compact BODY, and tool cards carry their own nested
+ * Arguments/Output <details> (tool-use-base.mjs renderArgumentsDetails). Those
+ * nested summaries sit inside the row's <details>, so a rule that cancelled a
+ * press inside ANY summary would make every nested tool fold unopenable by
+ * mouse -- collateral damage to a fold the owner never asked to change, and a
+ * first version of this guard did exactly that. Only a press inside the row's
+ * own summary is the unsanctioned fourth way in; a nested summary toggles its
+ * own disclosure and leaves the row alone. The caller therefore passes the row
+ * summary it owns, and the walk looks for THAT node by identity.
+ *
  * Returns true when the caller must call `preventDefault()`.
  */
-export function pressNeedsToggleCancel(target, detail) {
+export function pressNeedsToggleCancel(target, detail, rowSummary) {
   if (detail === 0)
     return false;                      // keyboard activation is a sanctioned way in
-  if (!target)
+  if (!target || !rowSummary)
     return false;
 
-  let insideSummary = false;
   // Walks `parentNode` by hand rather than calling `closest()`, following
   // `isInsideSessionNameEditor` (session-name-edit.mjs:218). That precedent
   // exists because an earlier containment guard built on an optional `closest`
@@ -168,10 +178,13 @@ export function pressNeedsToggleCancel(target, detail) {
     if (current.classList?.contains?.(DETAILS_CONTROL_CLASS)
       || current.classList?.contains?.(DETAILS_MARKER_CLASS))
       return false;
-    if (String(current.localName || '').toLowerCase() === 'summary')
-      insideSummary = true;
+    // Identity, not "some summary": the row summary is the only one whose
+    // default action expands the FRAME. Reaching it means this press is the
+    // unsanctioned fourth way in.
+    if (current === rowSummary)
+      return true;
   }
-  return insideSummary;
+  return false;
 }
 
 export class ExpandableFrameElement extends HTMLElement {

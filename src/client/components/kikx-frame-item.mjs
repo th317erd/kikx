@@ -158,7 +158,11 @@ export class KikxFrameItem extends HTMLElement {
       // only refuse a default action by cancelling it. The rule for which
       // presses to cancel lives in the base type, next to the marker it has to
       // exempt -- see `pressNeedsToggleCancel` in expandable-frame-element.mjs.
-      pressNeedsToggleCancel(event.target, event.detail)
+      // The row summary is passed by identity because the frame's content is
+      // built INTO the compact body and carries NESTED tool disclosures whose
+      // summaries must keep working; only the row's own summary is the
+      // unsanctioned fourth way in.
+      pressNeedsToggleCancel(event.target, event.detail, this._compactView?.summary)
         && event.preventDefault?.();
       return;
     }

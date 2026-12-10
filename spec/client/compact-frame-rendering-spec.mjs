@@ -451,3 +451,43 @@ test('clicking expanded compact content or a pre scroll area does not collapse i
   });
   assert.equal(details.open, true, 'pre scroll interaction must not toggle the disclosure');
 });
+
+test('a press inside a NESTED disclosure in the compact body opens that fold and is not cancelled', () => {
+  // A compact frame's content is built into the compact BODY, not beside it:
+  // `_ensureCompactContent` sets `_contentParent = this._compactView.body`.
+  // Tool cards carry their own Arguments/Output `<details>`
+  // (tool-use-base.mjs renderArgumentsDetails/renderResultDetails), so a nested
+  // <summary> genuinely sits inside the row's <details>.
+  //
+  // A guard that cancels a press inside ANY summary would therefore make every
+  // nested tool fold unopenable by mouse -- collateral damage to a disclosure
+  // the owner never asked to change. Only the row's OWN summary may be
+  // cancelled; the nearest enclosing summary decides.
+  let item = frameItem();
+  item.updateFrame({
+    id: 'read-nested-fold',
+    type: 'ReadFileToolFrame',
+    content: {
+      toolName: 'read-file',
+      phase: 'result',
+      status: 'success',
+      input: { path: '/tmp/notes.txt' },
+    },
+  }, toolState('read-file', 'kikx-read-file-use'));
+
+  let body = item.querySelector('.kikx-frame__compact-body');
+  assert.ok(body, 'the compact row has a body');
+
+  // The same markup `renderArgumentsDetails()` builds, placed where the tool
+  // card lands once the row is expanded.
+  let nested = document.createElement('details');
+  nested.className = 'kikx-tool-card__details';
+  let nestedSummary = document.createElement('summary');
+  nestedSummary.appendChild(document.createTextNode('Arguments'));
+  nested.appendChild(nestedSummary);
+  body.appendChild(nested);
+
+  let nestedPress = pressFrom(item, nestedSummary);
+  assert.equal(nestedPress.defaultPrevented, false,
+    'a press on a nested Arguments summary opens THAT fold: it is not a fourth way into the frame');
+});
