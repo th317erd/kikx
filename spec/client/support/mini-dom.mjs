@@ -116,6 +116,27 @@ export class MiniNode {
       this.parentNode.removeChild(this);
   }
 
+  // Element-side swap: put the given nodes in THIS node's place (standard
+  // DOM). The shell transplant (§9.3.13) grafts with it — without it the
+  // graft throws a caught TypeError mid-transplant (partial detach!) and every
+  // render silently degrades to the empty-and-append fallback, which is how
+  // the batch-9 shell-stacking/vacuous-identity trap stayed hidden.
+  replaceWith(...nodes) {
+    const parent = this.parentNode;
+    if (!parent)
+      return;
+    const fresh = nodes
+      .filter((node) => node !== undefined && node !== null)
+      .map((node) => (typeof node === 'string' ? new MiniText(node) : node));
+    if (fresh.length === 0) {
+      parent.removeChild(this);
+      return;
+    }
+    for (const node of fresh)
+      parent.insertBefore(node, this);
+    parent.removeChild(this);
+  }
+
   contains(node) {
     for (let current = node; current; current = current.parentNode) {
       if (current === this)
@@ -145,6 +166,40 @@ export class MiniText extends MiniNode {
 }
 
 export class MiniElement extends MiniNode {
+  // Form-control `value` (input/textarea/select): the IDL-style property,
+  // separate from the content attribute — typing sets the property, the
+  // attribute keeps the built-in initial value, like the browser. Without
+  // this, `input.value = 'x'` silently created an own JS property and a
+  // REBUILT node read back `undefined` (the batch-9 vacuous-value trap).
+  get value() {
+    if (Object.prototype.hasOwnProperty.call(this, '_value'))
+      return this._value;
+    return this._attributes.has('value') ? this._attributes.get('value') : '';
+  }
+
+  set value(next) {
+    this._value = String(next ?? '');
+  }
+
+  // Scroll offset: a number with a 0 default (browser parity). Absent here,
+  // `viewport.scrollTop` read `undefined` on a fresh node and scroll-preserve
+  // assertions could not distinguish "restored" from "property missing".
+  get scrollTop() {
+    return this._scrollTop ?? 0;
+  }
+
+  set scrollTop(next) {
+    this._scrollTop = Number(next) || 0;
+  }
+
+  // Layout rect: zeros (a layout-less tree honestly has nothing visible).
+  // captureRenderSnapshot -> captureScrollFocus -> topVisibleFrameID calls it
+  // on every paint; without it the whole capture path threw and every
+  // state-preservation test failed for the wrong reason (batch-9, 2026-12-10).
+  getBoundingClientRect() {
+    return { top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, x: 0, y: 0 };
+  }
+
   constructor(tagName = '') {
     let resolved = new.target.__tagName || tagName;
     let name = String(resolved || '');
@@ -157,6 +212,11 @@ export class MiniElement extends MiniNode {
     this._classes = new Set();
     this._attributes = new Map();
     this._listeners = new Map();
+    // Inline style bag: elements always expose `.style` in the browser.
+    // Geometry code that stops early-returning (getBoundingClientRect landed
+    // 2026-12-10) writes tip.style.left/top — without this it threw a
+    // TypeError that the hover-grace spec surfaced immediately.
+    this.style = {};
     // `dataset` is a live view over the `data-*` attributes (both directions),
     // matching the browser: `element.dataset.frameId = 'x'` sets
     // `data-frame-id`, and `setAttribute('data-frame-id', 'x')` is readable as
@@ -608,6 +668,12 @@ export class MiniWindow {
   constructor() {
     this.onerror = null;
     this._listeners = new Map();
+    // Browser-parity viewport (jsdom's 1024x768): with the getBoundingClientRect
+    // addition, geometry that clamps against the viewport (thinking-panel
+    // _positionTip) computes NaN styles when the window has no size — the
+    // four thinking-brain-stop grace tests caught it (2026-12-10).
+    this.innerWidth = 1024;
+    this.innerHeight = 768;
   }
 
   addEventListener(type, listener) {

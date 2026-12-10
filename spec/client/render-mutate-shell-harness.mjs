@@ -5,7 +5,7 @@
 // documentElement), forces the shell path, binds every real builder, and
 // imports the custom-element modules whose .update() the builders call.
 
-export async function makeShellHarness({ frames = [], questions = [] } = {}) {
+export async function makeShellHarness({ frames = [], questions = [], view = null } = {}) {
   if (typeof globalThis.document.addEventListener !== 'function') {
     globalThis.document.addEventListener = () => {};
     globalThis.document.removeEventListener = () => {};
@@ -20,12 +20,17 @@ export async function makeShellHarness({ frames = [], questions = [] } = {}) {
 
   const { kikxState } = await import('../../src/client/state/kikx-state.mjs');
   const sb = await import('../../src/client/components/kikx-shell-builders.mjs');
-  const { pushThread, createNavigationStack } = await import('../../src/client/state/navigation-stack.mjs');
+  const frameScroll = await import('../../src/client/components/kikx-frame-scroll.mjs');
+  const navigation = await import('../../src/client/components/kikx-navigation.mjs');
+  const { pushThread, createNavigationStack, pushSystemSettings } = await import('../../src/client/state/navigation-stack.mjs');
 
   kikxState.authToken = 'test-token';
   kikxState.selectedSessionID = 's1';
   // Enter the session thread so the window renders thread + composer + list.
-  kikxState.navigationStack = pushThread(createNavigationStack(), 's1');
+  // `view: 'settings'` pushes the System Settings surface on top instead.
+  kikxState.navigationStack = view === 'settings'
+    ? pushSystemSettings(pushThread(createNavigationStack(), 's1'))
+    : pushThread(createNavigationStack(), 's1');
   // Frame component descriptors come from the SERVER bootstrap; seed the one
   // batch 6 needs so Question resolves to its real component (registry reads
   // state.clientFrameComponentsByType). No moduleURL load is needed — the
@@ -39,20 +44,38 @@ export async function makeShellHarness({ frames = [], questions = [] } = {}) {
   kikxState.questionsState = { questions, counts: { open: questions.filter((q) => q.status === 'open').length }, loaded: true };
 
   const mount = globalThis.document.body;
-  const app = {
-    _state: kikxState,
-    _deepLinkReady: true,
-    _disconnectFrameListObserver() {},
-    _cleanupReactiveBindings() {},
-    _afterRender() {},
-    _requestRender() {},
-    _frameFilterPopupOpen: false,
-    _overflowPopupOpen: false,
-    childNodes: [],
-    querySelector: (s) => mount.querySelector(s),
-    querySelectorAll: (s) => mount.querySelectorAll(s),
-    appendChild(c) { mount.appendChild(c); this.childNodes.push(c); return c; },
-  };
+  // Fresh page per harness: a prior harness' shell/error-surface siblings must
+  // not leak into THIS app's chain captures (the real app boots once).
+  for (const child of Array.from(mount.childNodes)) child.remove();
+  // app MUST be the mount NODE itself, not a facade: transplantShellSkeleton's
+  // gate is `prevShell.parentNode !== app` (§9.3.13) — a plain-object facade
+  // made that check fail forever, so EVERY render took the no-transplant
+  // fallback and stacked a fresh shell (the vacuous-identity trap found in
+  // batch 9). The node carries the app's state/methods like the real
+  // kikx-app custom element does.
+  const app = mount;
+  app._state = kikxState;
+  app._deepLinkReady = true;
+  app._disconnectFrameListObserver = () => {};
+  app._cleanupReactiveBindings = () => {};
+  // THE restore path, wired for real: renderAppShell captures pre-paint user
+  // state via _captureRenderSnapshot and hands it back via _afterRender
+  // (kikx-frame-scroll). Stubbing these — as the original recipe did —
+  // silently disabled value/focus/scroll restoration and made every
+  // state-preservation test red for the wrong reason (batch-9, 2026-12-10).
+  app._captureRenderSnapshot = () => frameScroll.captureRenderSnapshot(app);
+  app._afterRender = (snapshot) => frameScroll.afterRender(app, snapshot);
+  // The topbar search input's real handler (kikx-app wires
+  // `onSessionSearchInput(this, value)`); missing here, dispatching `input`
+  // threw mid-type and no state was ever written (batch-9, 2026-12-10).
+  app._onSessionSearchInput = (value) => navigation.onSessionSearchInput(app, value);
+  app._requestRender = () => {};
+  // Navigation's applyWindowQuery and friends call app._render() on a later
+  // tick; without it the search-input test died with "app._render is not a
+  // function" AFTER it passed (async activity, batch-9, 2026-12-10).
+  app._render = () => {};
+  app._frameFilterPopupOpen = false;
+  app._overflowPopupOpen = false;
 
   for (const suffix of ['AuthShell', 'StatusBar', 'RunnerShell', 'SessionGrid', 'WorkspaceGrid',
     'Breadcrumb', 'BreadcrumbCrumb', 'EditableTitle', 'Window', 'ThreadSection',
@@ -73,6 +96,17 @@ export async function makeShellHarness({ frames = [], questions = [] } = {}) {
         throw e;
       }
     }
+    // Emulate the real replace: renderAppShell's no-transplant fallback does
+    // `$(app).empty(); app.appendChild(tree)`, but the AEOR `$` engine's
+    // empty() is a no-op on this fake app in mini-dom — so every render used
+    // to STACK a fresh DIV.kikx-shell and queries bound the stale FIRST one,
+    // making identity/value assertions vacuously green (discovered batch 9,
+    // 2026-12-10; clean-HEAD harness reproduced it). Keep only the NEWEST
+    // shell, exactly as an emptied app would end up; error-surface siblings
+    // are left (they are mount-time chrome, not the shell).
+    const shells = Array.from(mount.childNodes).filter(
+      (n) => n.nodeType === 1 && String(n.className || '').includes('kikx-shell'));
+    for (const stale of shells.slice(0, -1)) stale.remove();
     // Flush ReactiveState bindState effects (class/text bindings land async
     // in this harness), so selectors see final attributes.
     await new Promise((resolve) => setTimeout(resolve, 30));

@@ -45,7 +45,7 @@ import {
 } from './kikx-answer-receipt.mjs';
 import { bindComposerSubmitKeys } from './composer-keyboard.mjs';
 import { describeQuestionOrigin } from '../state/question-attribution.mjs';
-import { renderQuestionPatch } from './kikx-question-frame-patch.mjs';
+import { applyOpenDetails, renderQuestionPatch } from './kikx-question-frame-patch.mjs';
 
 const { div, li, span, p, form, textarea, button, ul } = elements;
 
@@ -426,6 +426,9 @@ export class KikxQuestionFrame extends HTMLElement {
     );
     let detailsNode = document.createElement('details');
     detailsNode.className = 'kikx-update__details';
+    // Open state lives OUTSIDE the node (owner bug #5 full-paint fix): the
+    // patch module keys it by question id so a repaint cannot snap it shut.
+    applyOpenDetails(detailsNode, question.id);
     let detailsTab = document.createElement('summary');
     detailsTab.textContent = 'Details';
     detailsNode.appendChild(detailsTab);

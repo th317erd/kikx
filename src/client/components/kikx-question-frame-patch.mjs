@@ -9,6 +9,22 @@ import { describeQuestionOrigin } from '../state/question-attribution.mjs';
 import { bindDismissControl, buildDismissControl } from './kikx-question-card.mjs';
 import { FRAME_ROOT_CLASS, INBOX_MODIFIER_CLASS } from './kikx-question-surface.mjs';
 
+// Open <details> per question, kept OUTSIDE the DOM (owner bug #5 at
+// FULL-PAINT level, batch6 red → green 2026-12-10): §9.3.13 rebuilds the
+// component host every paint, so a DOM-only open flag snapped shut on the
+// next repaint. Keyed by question id; module state dies on reload = exactly
+// the "closed on arrival, forgotten on reload" contract Zav's browser proof
+// fecc21a6 pins. Lives here (not in the component) for the 800-line cap.
+const openDetailsByQuestionID = new Map();
+
+export function applyOpenDetails(detailsNode, questionID) {
+  if (openDetailsByQuestionID.get(questionID) === true)
+    detailsNode.open = true;
+  detailsNode.addEventListener('toggle', () => {
+    openDetailsByQuestionID.set(questionID, detailsNode.open === true);
+  });
+}
+
 // Targeted-update patcher for kikx-question-frame (render-mutate campaign,
 // owner order 2026-12-10). The component builds its card ONCE; every
 // subsequent mutation comes through patchQuestionFrame, which changes only
