@@ -21,12 +21,13 @@
 // in this file writes to the frame.
 
 import { describeCoordinationWake } from '../../shared/coordination-visibility.mjs';
+import { ExpandableFrameElement } from './expandable-frame-element.mjs';
 
 const SUMMARY_CLOSED = 'Show instruction';
 const SUMMARY_OPEN = 'Hide instruction';
 const AUTHOR_LABEL = 'Kikx session invite';
 
-export class KikxCoordinationFrame extends HTMLElement {
+export class KikxCoordinationFrame extends ExpandableFrameElement {
   constructor() {
     super();
     this._frame = null;
@@ -91,6 +92,10 @@ export class KikxCoordinationFrame extends HTMLElement {
 
     root.append(header, this._details);
     this.append(root);
+
+    // Its summary is self-labelled ("Show instruction") and is deliberately NOT
+    // given a second "Details" word; the base recognises that case and leaves it.
+    this.ensureDisclosureMarkers();
   }
 
   _render() {

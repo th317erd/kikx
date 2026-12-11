@@ -1,5 +1,7 @@
 'use strict';
 
+import { ExpandableFrameElement } from './expandable-frame-element.mjs';
+
 // The message rendering family's base (owner design 2026-12-08): rendering is
 // split into overridable steps and children overload them — the template
 // method owns the pipeline, the pieces compose by override:
@@ -33,7 +35,7 @@ export function isDismissableFrameType(type) {
   return DISMISSABLE_TYPES.has(String(type || ''));
 }
 
-export class MessageFrameElement extends HTMLElement {
+export class MessageFrameElement extends ExpandableFrameElement {
   // --- Template steps (children overload) ---------------------------------
 
   /**
@@ -45,6 +47,9 @@ export class MessageFrameElement extends HTMLElement {
   render() {
     const parts = [ this.renderBody(), this.renderFooter() ];
     this.replaceChildren(...parts.filter((node) => node != null));
+    // The base guarantees every disclosure this pipeline produced has a visible
+    // way in, so a child that renders a <details> cannot forget the affordance.
+    this.ensureDisclosureMarkers();
   }
 
   /**

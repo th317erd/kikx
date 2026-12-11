@@ -324,10 +324,10 @@
 
 .kikx-frame__compact > summary {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr) auto;
   grid-template-areas:
-    "icon description"
-    "command command";
+    "icon description marker"
+    "command command command";
   align-items: center;
   gap: 4px 8px;
   min-height: 26px;

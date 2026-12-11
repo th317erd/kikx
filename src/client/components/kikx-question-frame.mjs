@@ -12,6 +12,7 @@
 // client load via the bare `await import()` in frame-component-registry.mjs.
 
 import { elements } from '../lib/aeor-ui.mjs';
+import { ExpandableFrameElement, createDetailsMarker } from './expandable-frame-element.mjs';
 import {
   canSubmitAnswer,
   DEFAULT_ANSWER_SOURCE,
@@ -77,7 +78,7 @@ export {
   vocabularyFor,
 } from './kikx-question-surface.mjs';
 
-export class KikxQuestionFrame extends HTMLElement {
+export class KikxQuestionFrame extends ExpandableFrameElement {
   constructor() {
     super();
     this._frame = null;
@@ -414,13 +415,26 @@ export class KikxQuestionFrame extends HTMLElement {
     // other important message"). The answer form below stays visible.
     let qtext = typeof question.text === 'string' ? question.text : '';
     // Owner correction (annotated screenshot, 2026-12-08): the summary is
-    // BOT-PROVIDED (required on the ask-user tool), never a client truncation.
-    // The first-line fallback exists only for legacy questions stored before
-    // the field existed.
+    // BOT-PROVIDED and REQUIRED on the ask-user tool, never a client truncation.
+    //
+    // This renderer used to `slice(0, 159)` and append an ellipsis. That is the
+    // exact "just TRUNCATE the Summary" behaviour the owner objected to: it cut
+    // mid-word, it made a considered one-liner indistinguishable from a sentence
+    // that ran out of room, and it hid the fact that the summary was missing —
+    // the store allow-list was dropping it, so EVERY question hit this branch.
+    //
+    // The length rule now lives in `normalizeQuestionSummary` on the server, which
+    // refuses an over-long summary instead of quietly shortening it. So there is
+    // nothing to truncate here: render what the bot wrote.
+    //
+    // Legacy rows — questions persisted before the field existed — still have no
+    // summary. Their first line is shown WHOLE rather than cut, because a cut
+    // line is a lie about the text. Such rows are visibly incomplete on purpose:
+    // the fix is to ask again, not to pretend the card is fine.
     let summarySource = typeof question.summary === 'string' && question.summary.trim() !== ''
       ? question.summary.trim()
       : ((qtext.split('\n').find((line) => line.trim() !== '') ?? '').trim());
-    let summaryText = summarySource.length > 160 ? `${summarySource.slice(0, 159)}…` : (summarySource || 'Question');
+    let summaryText = summarySource || 'Question';
     let summaryRow = div.class('kikx-update__header')(
       span.class('kikx-update__summary')(summaryText),
     );
@@ -429,8 +443,9 @@ export class KikxQuestionFrame extends HTMLElement {
     // Open state lives OUTSIDE the node (owner bug #5 full-paint fix): the
     // patch module keys it by question id so a repaint cannot snap it shut.
     applyOpenDetails(detailsNode, question.id);
-    let detailsTab = document.createElement('summary');
-    detailsTab.textContent = 'Details';
+    // The way in comes from the base type, not a private copy, so this card
+    // cannot drift from every other expandable frame's marker.
+    let detailsTab = createDetailsMarker(document);
     detailsNode.appendChild(detailsTab);
     let fullText = document.createElement('p');
     fullText.className = vocab.text;
@@ -484,6 +499,10 @@ export class KikxQuestionFrame extends HTMLElement {
     this._node = node;
     this._mountedCloseControl = this._inboxChrome ? closeControl : null;
     this.appendChild(node);
+
+    // The full question text sits behind a <details>; the base guarantees that
+    // disclosure carries a visible way in (owner rule, 2026-12-10).
+    this.ensureDisclosureMarkers();
 
     // A dismissal is an answer with `silent: true`, never the `/dismiss` route
     // (that one is the asking agent withdrawing). The app owns the call; the

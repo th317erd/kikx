@@ -157,6 +157,17 @@ test('AskUserTool emits one Question frame per question and links each to its do
   assert.equal(merged[0].authorType, 'agent');
   assert.equal(merged[0].authorID, 'agent_1');
 
+  // Owner rule (annotated screenshot, 2026-12-08): the card's collapsed line is
+  // frame.content.summary, so the bot's summary must survive all the way from
+  // the tool call to the emitted frame. It did not: `summary` was missing from
+  // the store's allow-lists, so this was null on every question and the card
+  // silently fell back to slicing the question's first line.
+  assert.deepEqual(
+    merged.map((frame) => frame.content.summary),
+    [ 'First frame question.', 'Second frame question.' ],
+    'the emitted Question frame carries the bot-provided summary verbatim',
+  );
+
   // Each question doc points back at its own frame.
   assert.equal(aeordb.files.get('/kikx/questions/q_1.json').frameID, 'frame_q_1');
   assert.equal(aeordb.files.get('/kikx/questions/q_2.json').frameID, 'frame_q_2');

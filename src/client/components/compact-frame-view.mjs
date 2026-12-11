@@ -5,6 +5,7 @@
 // DOM structure and in-place summary text updates.
 
 import { elements } from '../lib/aeor-ui.mjs';
+import { ensureControlInDisclosure } from './expandable-frame-element.mjs';
 import { compactFrameBodyDescription, compactFrameSummary } from './tool-frame-summary.mjs';
 import { renderMarkdownToElement } from '../lib/markdown-renderer.mjs';
 
@@ -14,6 +15,11 @@ export function buildCompactFrameDisclosure(frame, bodyNodes, ownerDocument) {
   let view = buildCompactSummary(frame, ownerDocument);
   let body = div.class('kikx-frame__compact-body')(...(bodyNodes || [])).build(ownerDocument);
   let element = details.class('kikx-frame__compact')(view.element, body).build(ownerDocument);
+
+  // The summary carries the row's content and the stylesheet suppresses the
+  // native triangle, so the row read as a status line with no way in. The base
+  // appends one affordance to the summary instead of replacing its content.
+  ensureControlInDisclosure(element, ownerDocument);
 
   return {
     element,

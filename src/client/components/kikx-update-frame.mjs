@@ -1,6 +1,7 @@
 'use strict';
 
 import { MessageFrameElement } from './message-frame-element.mjs';
+import { createDetailsMarker } from './expandable-frame-element.mjs';
 
 // The Update message card (filter-system §1, redesigned by owner ruling
 // 2026-12-06): the coordinator's progress and end-turn calls ("IMPORTANT"
@@ -34,6 +35,7 @@ export class KikxUpdateFrame extends MessageFrameElement {
     this._structureReady = false;
     this._summary = null;
     this._details = null;
+    this._detailsMarker = null;
     this._body = null;
   }
 
@@ -60,14 +62,35 @@ export class KikxUpdateFrame extends MessageFrameElement {
     this._summary.className = 'kikx-update__summary';
     header.append(this._summary);
 
-    // No <summary> inside: a native details would flip on its own click, and
-    // message-body clicks must never expand the row (owner rule).
     this._details = document.createElement('details');
     this._details.className = 'kikx-update__details';
 
+    // Owner ruling 2026-12-10: ANY expandable frame must always carry a visible
+    // Details marker, and that marker must be one of exactly three ways to
+    // expand a frame (titlebar click, the Expand quick-action, and this marker).
+    // This card used to have NO summary at all, and the stylesheet hid the
+    // native marker, so an Update frame showed no sign it could be opened unless
+    // you already knew about the side rail. That is the "missed on quite a
+    // number of them" the owner found.
+    //
+    // The comment that used to stand here claimed a summary would let body
+    // clicks expand the row. That conflated two different presses: a press on
+    // the SUMMARY is a deliberate press on the marker, while a press on the BODY
+    // still does nothing -- the frame item's click guard returns early for body
+    // targets, and the browser only toggles a disclosure from its own summary.
+    // The marker comes from the base type, not from a private copy of it
+    // (owner OOP ruling: 'We should have an ExpandableFrame type that other
+    // frames inherit from'). This card was the last frame still hand-rolling
+    // its own summary: it carried only `kikx-update__details-marker`, a class
+    // no other frame uses, so a change to the shared marker could silently
+    // skip it. The frame-scoped class is kept IN ADDITION for this card's
+    // open-state colour rule, which is a styling concern, not the way in.
+    this._detailsMarker = createDetailsMarker(document);
+    this._detailsMarker.classList.add('kikx-update__details-marker');
+
     this._body = document.createElement('p');
     this._body.className = 'kikx-update__body';
-    this._details.append(this._body);
+    this._details.append(this._detailsMarker, this._body);
 
     // The dismiss control lives in the HOST title bar via renderTitleBar
     // (base class) — never inside the body (owner placement rule).
@@ -102,6 +125,11 @@ export class KikxUpdateFrame extends MessageFrameElement {
       ? content.full
       : text;
     setText(this._body, full);
+
+    // Owner rule: the way in is always visible. The summary above is the
+    // card's own Details marker; the base asserts it and would create one if
+    // a future edit dropped it.
+    this.ensureDisclosureMarkers();
   }
 }
 

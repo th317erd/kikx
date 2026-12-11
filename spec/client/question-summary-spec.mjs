@@ -45,14 +45,21 @@ function render(q = question()) {
   return element;
 }
 
-test('Question shows a collapsed Summary — the first line, truncated — not the wall', () => {
+// Owner correction (annotated screenshot, 2026-12-08): this test used to be
+// named "...the first line, TRUNCATED" and asserted `length <= 165`, which
+// pinned the `slice(0, 159) + '…'` the owner explicitly rejected. A legacy row
+// (one with no bot-provided summary) now shows its first line WHOLE. The line is
+// still short here only because this fixture's first line happens to be 54
+// chars — not because anything cut it. Asserting a cap would re-license the cut.
+test('a legacy question with no summary falls back to its first line, uncut, not the wall', () => {
   const element = render();
   const summary = element.querySelector('.kikx-update__summary');
   assert.ok(summary, 'a summary line renders');
   const text = summary.textContent;
-  assert.ok(text.startsWith('Correcting the scope of the release-route question'),
-    `summary = the first line, got: ${text}`);
-  assert.ok(text.length <= 165, `summary is short (got ${text.length} chars)`);
+  const firstLine = WALL.split('\n')[0];
+  assert.equal(text, firstLine,
+    'the whole first line, verbatim — no ellipsis, no mid-word cut');
+  assert.ok(!text.endsWith('…'), 'no ellipsis: nothing was truncated');
   assert.equal(element.querySelector('.kikx-question__text')?.textContent === WALL, false,
     'the full wall never sits directly in the card');
 });

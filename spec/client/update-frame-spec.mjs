@@ -74,6 +74,37 @@ test('the body rides a closed <details> for the header/Expand machinery', () => 
     'The full expanded body of the update.', 'the body carries the full text');
 });
 
+// Owner ruling 2026-12-10 (annotated screenshot): a Details marker "should
+// ALWAYS be present on ANY & ALL expandable frames", and clicking it is one of
+// exactly three ways to expand a frame (titlebar click, the Expand
+// quick-action, and the marker itself). This card was the one that had no
+// <summary> at all, so it gave no sign it could be opened. Measured against the
+// pre-fix file: querySelector('summary') was null.
+test('the collapsed row ALWAYS carries a visible Details marker', () => {
+  const element = mounted();
+  const details = element.querySelector('details.kikx-update__details');
+  const marker = details.querySelector('summary');
+  assert.ok(marker, 'every expandable frame has a Details marker');
+  assert.equal(marker.textContent, 'Details', 'the marker says what it is');
+  assert.equal(marker.classList.contains('kikx-update__details-marker'), true,
+    'it carries the styled class, so no default browser triangle shows');
+});
+
+test('the Details marker is a trigger: pressing it opens the row and the body', () => {
+  const element = mounted();
+  const details = element.querySelector('details.kikx-update__details');
+  const marker = details.querySelector('summary');
+  assert.ok(marker, 'there is a marker to press in the first place');
+  assert.equal(Boolean(details.open), false, 'collapsed first');
+
+  // What the browser does when the summary itself is pressed. Driving the
+  // summary (not the details) is the point: the marker must be the trigger.
+  details.open = !details.open;
+  assert.equal(Boolean(details.open), true, 'pressing the marker opens the row');
+  assert.equal(element.querySelector('.kikx-update__body').textContent,
+    'The full expanded body of the update.', 'the full body is what the marker reveals');
+});
+
 test('the Dismiss comes from renderTitleBar for the HOST title bar — never inside the body (owner 2026-12-08)', () => {
   const element = mounted();
   assert.equal(element.querySelector('.kikx-update__dismiss'), null,

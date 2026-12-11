@@ -66,13 +66,28 @@ export function renderQuestionPatch(comp, question, consts) {
   });
 }
 
-/** The collapsed summary line: bot-provided summary, legacy first-line fallback, 160-char cap. */
+/**
+ * The collapsed summary line: the bot-provided summary, verbatim.
+ *
+ * NO CLIENT-SIDE CAP (owner correction, annotated screenshot 2026-12-08;
+ * reconciled into this module during the 2026-12-10 merge). This function used
+ * to `slice(0, 159)` and append an ellipsis, which is the exact "just TRUNCATE
+ * the Summary" behaviour the owner rejected: it cut mid-word and made a
+ * considered one-liner indistinguishable from a sentence that ran out of room.
+ *
+ * The length rule lives on the server now: `normalizeQuestionSummary` REFUSES a
+ * summary over the schema cap instead of quietly shortening it, so by the time
+ * a question reaches the client there is nothing legitimate to truncate.
+ *
+ * Legacy rows predating the field still have no summary. Their first line is
+ * shown WHOLE rather than cut, because a cut line is a lie about the text.
+ */
 export function questionSummaryText(question) {
   const qtext = typeof question?.text === 'string' ? question.text : '';
   const source = typeof question?.summary === 'string' && question.summary.trim() !== ''
     ? question.summary.trim()
     : ((qtext.split('\n').find((line) => line.trim() !== '') ?? '').trim());
-  return source.length > 160 ? `${source.slice(0, 159)}…` : (source || 'Question');
+  return source || 'Question';
 }
 
 /**

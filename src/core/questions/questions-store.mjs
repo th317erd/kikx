@@ -135,7 +135,12 @@ export class QuestionsStore {
         focusAtAsk: normalizeOptionalString(input.focusAtAsk || input.focus_at_ask) || null,
         contextRefs: entry.contextRefs.length > 0 ? entry.contextRefs : batchContextRefs,
         text: entry.text,
-        summary: entry.summary || null,
+        // Carried straight through, `null` when there was none. `|| null` here is
+        // what silently discarded a summary `normalizeQuestionList` had already
+        // accepted — the value then vanished on write, and the card fell back to
+        // cutting the question's first line. Never re-default a field another
+        // layer has already normalised; absence is already represented as null.
+        summary: entry.summary,
         priority: entry.priority,
         answer: null,
         // A question starts un-suppressed; only a user dismissal sets this.

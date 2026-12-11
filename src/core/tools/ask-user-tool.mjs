@@ -6,6 +6,7 @@ import {
   findDuplicateQuestions,
 } from '../questions/question-dedupe.mjs';
 import { normalizeQuestionList } from '../questions/question-doc.mjs';
+import { normalizeQuestionSummary } from '../questions/question-fields.mjs';
 import { armQuestionDeadline } from '../questions/question-deadline-schedule.mjs';
 
 const DEFAULT_MAX_QUESTIONS = 25;
@@ -189,19 +190,17 @@ export class AskUserTool extends PluginInterface {
 
     // Owner rule (annotated screenshot, 2026-12-08): the summary is
     // BOT-PROVIDED and REQUIRED to call the tool, and it must be SHORT.
-    // The schema declares it; this is the authority that enforces it.
+    // The rule itself is `normalizeQuestionSummary`, reached through the same
+    // `normalizeQuestionList` the store uses on write — one authority, run at
+    // the boundary so the agent is told what to fix before anything persists.
+    // Keeping a second copy of the rule here is what let the two drift: the
+    // tool rejected a missing summary while the store allow-list dropped the
+    // ones it accepted.
     for (let entry of params.questions || []) {
-      let summary = typeof entry?.summary === 'string' ? entry.summary.trim() : '';
-      if (summary === '')
-        throw new Error('questions[].summary is required: provide a SHORT one-line summary of the question (max 160 chars)');
-      if (summary.length > 160)
-        throw new Error(`questions[].summary must be SHORT (max 160 chars, got ${summary.length})`);
-      // Owner defect (live, 2026-12-09): models narrate the ASKING instead of
-      // summarizing the question. Refused at the boundary so the agent
-      // corrects itself — same principle as compiling free script text.
-      if (/^(i['’]?\s*(will|am|would like to|need to|want to|shall)\b|let me\b|going to ask\b)|\bi['’]?m asking\b|\bi am asking\b|\bi will ask\b|\basking the user\b/i.test(summary))
-        throw new Error('questions[].summary must summarize the QUESTION ITSELF, not narrate the asking (no "I will ask…" phrasing) — state the subject and decision directly, e.g. "Land the five release patches now, or hold for review?"');
-      entry.summary = summary;
+      // `required: true` — this IS the boundary the owner named: no summary,
+      // no ask. The store deliberately allows it to be absent (legacy rows,
+      // internal callers); only an agent asking a person is refused.
+      entry.summary = normalizeQuestionSummary(entry?.summary ?? entry?.summaryText, { required: true });
     }
 
     // Look-before-you-write. Recomputed here from the same source question-list

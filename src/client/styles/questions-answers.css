@@ -379,9 +379,65 @@
    single control is the Question-style round Dismiss (its size/glyph ride the
    aeor-progress-button attributes). The only extra state is the read mark:
    the same slot becomes a GREEN CHECK once frame.read_at is set (rule 6). */
+/* The title-bar Dismiss and the ROW HEIGHT (owner 2026-12-10).
+
+   The owner reported that this control makes a frame's title-bar taller than
+   the ones without it. Measured in Chromium against the real stylesheet order
+   from src/client/index.html, mounting a kikx-frame-item per type:
+
+     UserMessage      (no Dismiss)  meta 42.50px
+     AgentMessage     (Dismiss)     meta 55.00px
+     AgentProgress    (Dismiss)     meta 55.00px
+     Question         (Dismiss)     meta 55.00px
+
+   Every header shares padding 12px/8px and a 22.5px line box, so the control
+   alone accounts for the whole 12.5px. Root font-size is 125%, so the
+   component's size="1.75rem" resolves to a 35px box and the meta row grows
+   from 22.5px to 35px to hold it.
+
+   Two ways to close that gap; this takes the second, which the owner named:
+   keep the control's 35px TARGET (it stays an easy hit) and stop it
+   contributing 35px of HEIGHT. A fixed-height, centre-aligned slot makes the
+   control's layout height exactly the line box, and the circle overflows that
+   slot symmetrically -- 6.25px above and below -- where it overlaps only the
+   header's own 12px top / 8px bottom padding, never the next row.
+
+   Not chosen: shrinking the circle to 22.5px. That would satisfy "same height"
+   by making the hit target 12.5px smaller, trading an owner-visible regression
+   for an internal one.
+
+   Why the slot is a literal and not rem: `line-height: 1` on a 22.5px line box
+   resolves against THIS element's own font-size, which is not the meta row's,
+   so a rem expression would not reproduce the meta line box. Pinning the slot
+   to the meta line box is what makes a header with a Dismiss exactly as tall
+   as one without it -- the property being asserted. */
+/* TITLEBAR LINE BOX (owner 2026-12-10, "ALL message/frame titlebars the same height").
+
+   ONE declaration, read by the TWO things that could make a titlebar taller than
+   its siblings: the round Dismiss control (a 35px circle at the 125% root font
+   size) and the 1.4em question glyph (measured 23.094px). Both live inside
+   .kikx-frame__meta, and a custom property only inherits downwards, so the one
+   truthful place for it is the meta row itself. It used to sit on the Dismiss,
+   which is a SIBLING of the glyph slot -- the glyph was resolving the literal
+   fallback, which happened to be the same number. Two copies of one measurement
+   is exactly how they drift apart later. */
+.kikx-frame__meta {
+  --kikx-titlebar-line-box: 22.5px;
+}
+
 .kikx-update__dismiss {
-  margin-left: auto;
   flex: none;
+  margin-left: auto;
+
+  /* Occupy the meta row's line box, not the circle's 35px. The variable
+     itself is declared on .kikx-frame__meta (see TITLEBAR LINE BOX below),
+     because this control is a SIBLING of the question-glyph slot, not its
+     ancestor: a declaration here would never reach the glyph. */
+  align-self: center;
+  height: var(--kikx-titlebar-line-box, 22.5px);
+  min-height: 0;
+  /* The circle keeps its size and overflows the slot evenly. */
+  overflow: visible;
 }
 .kikx-frame__meta > .kikx-update__dismiss--read.kikx-update__dismiss,
 .kikx-frame__meta > .kikx-update__dismiss--read.kikx-update__dismiss:hover {
@@ -390,9 +446,105 @@
   border-color: #2ea043;
 }
 
+/*
+   The Details marker on an expandable frame (owner ruling 2026-12-10).
+
+   "Clicking on the Details that should ALWAYS be present on ANY & ALL
+   expandable frames (please go look, because this was missed on quite a
+   number of them)."
+
+   The Update card (AgentProgress / EndTurnToolFrame) had no <summary> at all,
+   so its disclosure could only be opened from the titlebar or the Expand
+   quick-action. It now carries one. Because a native <summary> renders the
+   browser's default triangle, and this is the app's one marker, the triangle
+   is removed and the marker is styled as quiet text that brightens on hover
+   and tracks the open state.
+
+   Deliberately NOT the bright gold used for a frame's collapsed summary line:
+   the marker is an affordance, not content, and it must not compete with the
+   summary the agent wrote. */
+.kikx-update__details-marker,
+.kikx-details-marker {
+  display: inline-block;
+  margin-top: 6px;
+  color: #8b96a3;
+  font-size: calc(11px * 1.25);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+  user-select: none;
+  list-style: none;
+}
+
+/* Chromium/Safari and Firefox each need their own marker reset; the vendor
+   pseudo-element is not interchangeable, so both are required. */
+.kikx-update__details-marker::-webkit-details-marker,
+.kikx-details-marker::-webkit-details-marker {
+  display: none;
+}
+
+.kikx-update__details-marker::marker,
+.kikx-details-marker::marker {
+  content: '';
+}
+
+.kikx-update__details-marker:hover,
+.kikx-update__details-marker:focus-visible,
+.kikx-details-marker:hover,
+.kikx-details-marker:focus-visible {
+  color: #c9cfda;
+}
+
+.kikx-update__details[open] > .kikx-update__details-marker {
+  color: #c9cfda;
+}
+
+/*
+   The control that a compact/tool summary gains beside its own content. It is
+   a span, not a summary -- a disclosure may only own one -- and it is placed in
+   a named grid area so appending it cannot disturb the row's existing layout.
+   Only a compact summary declares grid areas; inside the flex summaries it is
+   an ordinary end-of-line item. */
+.kikx-details-control {
+  grid-area: marker;
+  justify-self: end;
+  margin-left: 8px;
+  color: #8b96a3;
+  font-size: calc(11px * 1.25);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.kikx-frame__compact > summary:hover .kikx-details-control,
+.kikx-frame__compact[open] > summary .kikx-details-control {
+  color: #c9cfda;
+}
+
 /* Bulked up per owner annotation 2026-12-09: the question glyph must be
-   noticeable at titlebar size. */
+   noticeable at titlebar size.
+
+   But not at the cost of the shared titlebar height (owner 2026-12-10). The
+   glyph is an inline-block <svg>, so its 1.4em line box sets the row height:
+   measured 23.094px against every other frame's 22.5px, making the Question
+   titlebar the one header that is still taller after the Dismiss fix. The
+   glyph stays exactly 1.4em (the owner asked for it to be noticeable); only
+   the line box it forces is clamped back to the meta row's, so the header
+   height is unchanged. */
+.kikx-frame__compact-icon[data-icon="question"] {
+  /* A fixed-height slot: the 1.4em glyph no longer sets the row height.
+     line-height alone cannot do this -- an inline-block taller than the line
+     box expands it regardless -- so the slot is a flex box of exactly the meta
+     row height and the glyph overflows it. */
+  display: inline-flex;
+  align-items: center;
+  height: var(--kikx-titlebar-line-box, 22.5px);
+}
+
 .kikx-frame__compact-icon[data-icon="question"] svg {
+  display: block;
+  flex: none;
   width: 1.4em;
   height: 1.4em;
   font-weight: 700;

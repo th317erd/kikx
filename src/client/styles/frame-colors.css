@@ -326,9 +326,9 @@
 /* The summary is now just content on top of the frame surface. */
 .kikx-frame--compact .kikx-frame__compact > summary {
   grid-template-areas:
-    "description"
-    "command";
-  grid-template-columns: minmax(0, 1fr);
+    "description marker"
+    "command command";
+  grid-template-columns: minmax(0, 1fr) auto;
   padding-top: 2px;
   border: 0;
   border-radius: 0;
