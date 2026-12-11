@@ -86,6 +86,46 @@ A very long body line that must NOT become the summary line at all and keeps goi
     'verbatim from the bot-provided field — no client truncation');
 });
 
+
+// --- the no-cut rule has TWO render paths; a short fixture proves neither -----
+//
+// First build renders the summary inline in kikx-question-frame.mjs; every later
+// paint goes through questionSummaryText in kikx-question-frame-patch.mjs. The
+// test above uses a 46-character summary, which `slice(0, 159) + "…"` would
+// ALSO pass — so it pins that the summary FIELD is used, not that nothing cuts
+// it. Below the 160-char server cap a client cap is invisible by construction.
+const LONG_SUMMARY =
+  'Decide whether to land the five release patches now or hold them for review: ' +
+  'the client suite is green, the browser lane is green, and nothing is serving, ' +
+  'so the only open question is whether the owner wants this on main today or ' +
+  'after the local checkout has been reconciled with origin.';
+
+test('a LONG bot-provided summary renders in full on FIRST BUILD (the cap is dead, not dormant)', () => {
+  assert.ok(LONG_SUMMARY.length > 160,
+    `fixture must exceed the 160-char server cap, got ${LONG_SUMMARY.length}`);
+  const element = render(question({ summary: LONG_SUMMARY }));
+  const summary = element.querySelector('.kikx-update__summary');
+  assert.ok(summary, 'a summary line renders');
+  assert.equal(summary.textContent, LONG_SUMMARY,
+    'the whole summary — a slice(0,159) cap would cut this at 159 characters');
+  assert.ok(!summary.textContent.endsWith('…'), 'no ellipsis: nothing was truncated');
+});
+
+test('a REPAINT does not re-introduce the truncation the owner rejected', () => {
+  assert.ok(LONG_SUMMARY.length > 160,
+    `fixture must exceed the 160-char server cap, got ${LONG_SUMMARY.length}`);
+  const frame = question({ summary: LONG_SUMMARY });
+  const element = render(frame);
+  // The second paint is the render-mutate path: renderQuestionPatch ->
+  // patchQuestionFrame, whose summary text comes from questionSummaryText().
+  element.updateFrame(frame, {});
+  const summary = element.querySelector('.kikx-update__summary');
+  assert.ok(summary, 'a summary line renders after the repaint');
+  assert.equal(summary.textContent, LONG_SUMMARY,
+    'the repaint path renders the summary verbatim too');
+  assert.ok(!summary.textContent.endsWith('…'), 'no ellipsis after a repaint');
+});
+
 test('the answer form stays visible without expanding (typing is never hidden)', () => {
   const element = render();
   assert.ok(element.querySelector('textarea'), 'the answer box renders');
