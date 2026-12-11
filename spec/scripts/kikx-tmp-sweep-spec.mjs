@@ -51,6 +51,56 @@ test('sweep removes ONLY stale kikx-mkdtemp-shaped dirs (age + name gated)', () 
   }
 });
 
+test('sweep prunes STALE kikx-processes/proc-* output dirs, age-gated on the NEWEST file inside', () => {
+  // process-manager captures every spawned child's stdout/stderr under
+  // $TMPDIR/kikx-processes/proc-<16hex> (process-manager-constants). Test
+  // orphans accumulate forever — 9,151 dirs / 54MB by 2026-12-11 — because
+  // the mkdtemp shape gate above only matches /tmp root entries. Prune gate:
+  // 24h (NOT the 6h scratch gate) measured against the NEWEST mtime of the
+  // dir OR any file inside, so a long-running process still producing output
+  // keeps its dir; only >24h silent orphans are candidates.
+  const root = makeRoot();
+  try {
+    const procs = path.join(root, 'kikx-processes');
+    const orphan = path.join(procs, 'proc-000373db213c0bbd');      // 25h everywhere -> pruned
+    const fresh = path.join(procs, 'proc-1111111111111111');       // 1h everywhere -> kept
+    const writer = path.join(procs, 'proc-2222222222222222');      // dir 25h, FILE 1h -> kept (live writer)
+    const middle = path.join(procs, 'proc-3333333333333333');      // 7h everywhere -> kept (24h gate, not 6h)
+    const wrongShape = path.join(procs, 'proc-notahex');            // name gate
+    const foreign = path.join(procs, 'other-000373db213c0bbd');     // not proc-*
+    for (const dir of [ orphan, fresh, writer, middle, wrongShape, foreign ]) {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(path.join(dir, 'stdout.txt'), 'out');
+    }
+    const nowS = Date.now() / 1000;
+    const h25 = nowS - 25 * 3600;
+    const h7 = nowS - 7 * 3600;
+    const h1 = nowS - 1 * 3600;
+    for (const f of [ path.join(orphan, 'stdout.txt') ]) utimesSync(f, h25, h25);
+    utimesSync(orphan, h25, h25);
+    utimesSync(path.join(middle, 'stdout.txt'), h7, h7);
+    utimesSync(middle, h7, h7);
+    utimesSync(writer, h25, h25);                                  // dir old, file stays fresh
+    for (const d of [ wrongShape, foreign ]) { utimesSync(d, h25, h25); utimesSync(path.join(d, 'stdout.txt'), h25, h25); }
+
+    const removed = sweepStaleKikxScratch({ root, now: nowS });
+
+    assert.ok(removed.includes(path.basename(orphan)),
+      'a >24h silent proc orphan is pruned');
+    assert.equal(pathExists(fresh), true, 'a fresh proc dir survives');
+    assert.equal(pathExists(writer), true,
+      'NEWEST-FILE gate: a live writer keeps its dir even when the dir mtime is ancient');
+    assert.equal(pathExists(middle), true,
+      'proc dirs use the 24h gate, not the 6h scratch gate — a 7h-old process survives');
+    assert.equal(pathExists(wrongShape), true, 'proc-* without a 16-hex id survives (name gate)');
+    assert.equal(pathExists(foreign), true, 'non-proc entries under kikx-processes are untouched');
+    rmSync(root, { recursive: true, force: true });
+  } catch (error) {
+    rmSync(root, { recursive: true, force: true });
+    throw error;
+  }
+});
+
 test('sweep on the real tmpdir never throws and never matches non-scratch', () => {
   const probe = path.join(tmpdir(), 'kikx-sweep-probe-not-mkdtemp');
   mkdirSync(probe, { recursive: true });
