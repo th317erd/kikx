@@ -22,7 +22,6 @@ import {
   normalizeContextRefs,
   normalizeQuestionSummary,
   questionAge,
-  USER_ANSWER_SOURCE,
 } from '../state/questions-state.mjs';
 import {
   answerDraftStore,
@@ -38,15 +37,19 @@ import {
   vocabularyFor,
 } from './kikx-question-surface.mjs';
 import {
-  buildAnswerBlock,
   buildAnswerReceipt,
   RECEIPT_CLASSES,
-  REVISED_BY_USER_NOTE,
-  USER_ANSWER_LABEL,
 } from './kikx-answer-receipt.mjs';
 import { bindComposerSubmitKeys } from './composer-keyboard.mjs';
 import { describeQuestionOrigin } from '../state/question-attribution.mjs';
 import { applyOpenDetails, renderQuestionPatch } from './kikx-question-frame-patch.mjs';
+import {
+  answeredBlockNode,
+  defaultReceiptNode,
+  paintSent,
+  removeAnswerForm,
+  setPhase,
+} from './kikx-question-phase.mjs';
 
 const { div, li, span, p, form, textarea, button, ul } = elements;
 
@@ -707,110 +710,28 @@ export class KikxQuestionFrame extends ExpandableFrameElement {
       app._settleQuestionAnswer(questionID);
   }
 
-  // What a sent answer looks like: the question stays in the thread, the box and
-  // its control are gone, and the text the user wrote is shown in its place.
-  // Leaving an enabled "Answer sent" button next to a live textarea invited the
-  // user to answer a question twice.
+  // The answer-phase state machine and receipt painting live in
+  // `kikx-question-phase.mjs` (AGENTS.md hard cap: this file was at 818).
+  // These delegations keep the frame's own surface identical -- the specs and
+  // the submit paths still call the same names.
   _showSent(answerText) {
-    let vocab = this._vocab;
-    let card = this.querySelector?.(`.${vocab.form}`);
-    if (!card)
-      return;
-
-    // A revision of a delivered default: the green receipt already on screen
-    // must STAY. The user is entitled to see what was delivered on their
-    // behalf as well as what they replaced it with, so the new answer is
-    // appended under the default rather than painted over it.
-    if (this._defaultReceiptNode()) {
-      this._removeAnswerForm(card);
-      card.appendChild(buildAnswerBlock(document, answerText, {
-        label: USER_ANSWER_LABEL,
-        source: USER_ANSWER_SOURCE,
-        note: REVISED_BY_USER_NOTE,
-      }, vocab.receipts));
-      return;
-    }
-
-    // A full re-render already paints the answer block as soon as the question
-    // reaches a terminal status, and the socket can deliver that status before
-    // this promise settles. When it does, appending here put a SECOND, identical
-    // "Your answer" block under the first one — the screenshot that prompted
-    // this fix. The render path always shows the answer the question document
-    // holds, so when a block is already on screen there is nothing left to add.
-    if (this._answeredBlockNode())
-      return;
-
-    this._removeAnswerForm(card);
-    card.appendChild(buildAnswerBlock(document, answerText, {}, vocab.receipts));
+    return paintSent(this, answerText);
   }
 
-  // Drop the answer box and its control row from a card. Used once a send
-  // succeeds: the row is a record from then on, and leaving a live textarea
-  // beside it invites a second submission into a 409.
   _removeAnswerForm(card) {
-    let vocab = this._vocab;
-    for (let selector of [ `.${vocab.input}`, `.${vocab.actions}` ]) {
-      for (let stale of [ ...(card.querySelectorAll?.(selector) || []) ]) {
-        if (stale?.parentNode)
-          stale.parentNode.removeChild(stale);
-      }
-    }
+    return removeAnswerForm(this, card);
   }
 
-  // Whether this frame is already showing an answer block. Scoped to its own
-  // subtree: one frame is one question, and a neighbouring card must never make
-  // this one believe it is already answered.
   _answeredBlockNode() {
-    return this.querySelector?.(`.${this._vocab.answerText}`) || null;
+    return answeredBlockNode(this);
   }
 
-  // Whether this frame is showing a receipt for a default answer. Scoped the
-  // same way, and distinct from _answeredBlockNode so _showSent can keep the
-  // default visible while still replacing the form.
   _defaultReceiptNode() {
-    return this.querySelector?.('[data-answer-source="default"]') || null;
+    return defaultReceiptNode(this);
   }
 
-  // One phase setter for three states: idle, busy, error/sent. The attribute is
-  // what the stylesheet and the specs hook into; the label is the part a user
-  // reads.
   _setPhase(phase, message = '', answerText = '', options = {}) {
-    let submitNode = this._submitNode;
-    let inputNode = this._inputNode;
-
-    // A sent row has no control left to describe: the form is replaced by the
-    // answer. Only the busy and error phases still have a button to relabel.
-    if (submitNode && phase !== 'sent') {
-      submitNode.textContent = phase === 'busy' ? 'Sending\u2026' : (this._submitLabel || 'Answer');
-      if (phase === 'busy')
-        submitNode.setAttribute?.('disabled', '');
-      else
-        submitNode.removeAttribute?.('disabled');
-    }
-
-    if (inputNode && inputNode.setAttribute) {
-      if (phase === 'busy')
-        inputNode.setAttribute('readonly', '');
-      else
-        inputNode.removeAttribute?.('readonly');
-    }
-
-    if (phase === 'sent' && options.paintAnswer !== false)
-      this._showSent(answerText);
-
-    this.setAttribute('data-answer-state', phase);
-    this.setAttribute('aria-busy', phase === 'busy' ? 'true' : 'false');
-
-    let hint = this.querySelector?.(`.${this._vocab.hint}`);
-    if (hint) {
-      if (message) {
-        hint.textContent = message;
-        hint.removeAttribute('hidden');
-      } else {
-        hint.textContent = '';
-        hint.setAttribute('hidden', '');
-      }
-    }
+    return setPhase(this, phase, message, answerText, options);
   }
 }
 
