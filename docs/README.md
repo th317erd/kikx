@@ -180,6 +180,7 @@ architecture. Their own authority banners govern how they may be used.
 - [User message outside the viewport — root cause, 2026-11-05](./reports/2026-11-05-user-frame-outside-viewport.md)
 - [kikx2 git sync and :3001 restart, 2026-11-06](./reports/2026-11-06-kikx2-sync-and-3001-restart.md)
 - [Client state coverage audit, 2026-10-30](./reports/client-state-coverage-audit-2026-10-30.md)
+- [Scrollview + render-mutate campaign final report, 2026-12-11](./reports/2026-12-11-scrollview-render-mutate-campaign.md)
 - [Plugin-way gap analysis, 2026-10-29](./reports/plugin-way-gap-analysis-2026-10-29.md)
 - [Discord plugin status, 2026-10-30](./reports/discord-plugin-status-2026-10-30.md)
 - [Sidebar scope seam, 2026-10-30](./reports/sidebar-scope-seam-2026-10-30.md)
