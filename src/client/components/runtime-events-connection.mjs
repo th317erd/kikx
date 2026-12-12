@@ -217,7 +217,19 @@ export function onRuntimeEventsError(app, event = null) {
   // A late error from a source we have already replaced says nothing about the
   // stream we are actually on. Ignoring it is what keeps a stale failure from
   // poisoning the indicator for good.
-  if (event?.target && app._eventSource && event.target !== app._eventSource)
+  //
+  // Read the target defensively: on Gecko a late event's target wrapper can be
+  // garbage-collected, and ANY property access on it throws
+  // "can't access dead object" straight into window.onerror (owner's 20-error
+  // panel, 2026-12-12). A dead target is definitionally not our current source,
+  // so the throw is treated as "foreign/stale" and the event ignored.
+  let target = null;
+  try {
+    target = event?.target;
+  } catch {
+    return;
+  }
+  if (target && app._eventSource && target !== app._eventSource)
     return;
 
   let source = app._eventSource;
