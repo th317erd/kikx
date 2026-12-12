@@ -200,6 +200,7 @@ architecture. Their own authority banners govern how they may be used.
 - [Thinking-popup hover fix + what actually serves it, 2026-12-06](./reports/2026-12-06-thinking-popup-hover-and-what-actually-serves-it.md)
 - [Bot-provided required question summary — verification record, 2026-12-08](./reports/2026-12-08-required-bot-summary-verification.md)
 - [Kikx UI lane — browser proof for the bot-provided summary + a stale rule-4 assertion, 2026-12-08](./reports/kikx-ui-summary-browser-proof.md)
+- [frame-details-affordance-scope](./reports/frame-details-affordance-scope.md) — which frame Details affordances are covered now, and which are deferred.
 
 ## Historical archive
 

@@ -1,6 +1,8 @@
 # Details affordance on expandable frames — what shipped, and what did not
 
-Status: merged to `main` as `537b36d2`.
+**Status: current** — what the Details affordance covers as of 2026-12-11, and what remains deferred.
+
+Merged to `main` as `537b36d2`.
 Owner decision: inner content folds are **deferred by owner**, not missed.
 
 ## Owner's ask
