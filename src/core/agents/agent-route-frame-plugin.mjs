@@ -25,6 +25,7 @@ import { totalTokensUsed } from './agent-route/usage.mjs';
 import { normalizeContinuation } from './agent-route/continuation.mjs';
 import { AgentRouteFramePluginBase } from './agent-route/agent-route-frame-plugin-base.mjs';
 import { runProviderWithRetry } from './provider-retry.mjs';
+import { withProviderWaitHeartbeat } from './provider-wait-heartbeat.mjs';
 import { framePriority } from '../../shared/frame-priority.mjs';
 import { resolveTurnCompletionContinuation } from './turn-completion.mjs';
 
@@ -388,14 +389,20 @@ export class AgentRouteFramePlugin extends AgentRouteFramePluginBase {
         console.warn(`[kikx] delivery mark failed for ${frame?.id}: ${error.message}`);
       }
 
-      for await (let output of runProviderWithRetry({
+      // Owner issue #2: while the provider call sits pending (up to its 600s
+      // timeout) this iterator yields NOTHING — no frames, no jiggle, no data
+      // clock. The wrapper injects phantom busy beats at cadence (default 15s,
+      // overridable per-agent via providerServices.providerWaitHeartbeatMs)
+      // so the bot visibly works even when the provider is silent; beats are
+      // phantom + non-substantive, so retry/merge semantics are untouched.
+      for await (let output of withProviderWaitHeartbeat(runProviderWithRetry({
         createProvider,
         runParams,
         retryDelaysMs: providerServices?.providerRetryDelaysMs,
         onRetry({ attempt, maxAttempts, delayMs, error }) {
           console.warn(`[kikx] provider ${agent.pluginID} retry ${attempt}/${maxAttempts} in ${delayMs}ms: ${error.message}`);
         },
-      })) {
+      }), { intervalMs: providerServices?.providerWaitHeartbeatMs })) {
         if (frameRuntime?.hasAgentCancellation?.(sessionID, agentID)) {
           this.cleanupResponseFrame({ responseFrameID, responseFrame, agent, status: 'cancelled' });
           await services?.frameRuntime?.frameStore?.flush?.();
