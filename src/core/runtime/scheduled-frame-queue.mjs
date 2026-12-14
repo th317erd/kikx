@@ -25,6 +25,8 @@ export class ScheduledFrameQueue {
     this._loading = null;
     this._processing = false;
     this._nudgePending = false;
+    this._loadFailed = false;
+    this._loadRetrying = false;
   }
 
   async start() {
@@ -33,6 +35,10 @@ export class ScheduledFrameQueue {
 
     this._started = true;
     this._loading = this.load().catch((error) => {
+      // Timers are durable state: never arm with a silently empty map. Record
+      // the failure so the worker keeps retrying — a single corrupt read at
+      // boot (e.g. a bad toast page) must not erase every persisted wake.
+      this._loadFailed = true;
       this.logger?.error?.('Scheduled frame queue failed to load persisted frames', error);
       return [];
     });
@@ -70,6 +76,24 @@ export class ScheduledFrameQueue {
 
     this.trackFrames(frames);
     return frames;
+  }
+
+  async retryLoad() {
+    if (!this._loadFailed || this._loadRetrying)
+      return false;
+
+    this._loadRetrying = true;
+    try {
+      await this.load();
+      this._loadFailed = false;
+      this._nudge();
+      return true;
+    } catch (error) {
+      this.logger?.error?.('Scheduled frame queue reload failed', error);
+      return false;
+    } finally {
+      this._loadRetrying = false;
+    }
   }
 
   trackFrames(frames = []) {
@@ -243,7 +267,13 @@ export class ScheduledFrameQueue {
         this.runtime.frameRouter?.enqueue?.(sessionEntry.frameEngine, commit, sessionEntry.session, {
           services: this.runtime.routerServices(),
         });
-        await this.runtime.frameRouter?.flush?.();
+        // Foreground flush: settle when this commit has routed, NOT when every
+        // session's agent turns finish. A background flush (the default) joins
+        // all open turns; while any turn runs the global _processing latch
+        // stays held and every due wake behind this one starves — the
+        // exec-completion wake loss the owner reported. The woken agent's turn
+        // runs on the session chain on its own after the commit routes.
+        await this.runtime.frameRouter?.flush?.({ background: false });
       } catch (error) {
         // A failed route must not leave a permanently `firing` frame that the
         // worker retries every tick (and wakes the agent every time). Cancel
@@ -322,7 +352,10 @@ export class ScheduledFrameQueue {
       return;
 
     this._timer = setInterval(() => {
-      this.processDue().catch((error) => {
+      let retried = this._loadFailed
+        ? this.retryLoad().catch(() => {})
+        : null;
+      Promise.resolve(retried).then(() => this.processDue()).catch((error) => {
         this.logger?.error?.('Scheduled frame queue worker failed', error);
       });
     }, this.intervalMS);
