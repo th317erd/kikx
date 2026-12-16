@@ -331,6 +331,40 @@ export function isRuntimeEventsOpen(app) {
   return app._eventSource?.readyState === OPEN;
 }
 
+// Owner issue #3 detector, client half: the server's heartbeat carries its
+// emitted-event sequence. Compared across a full heartbeat window:
+//   * seq advanced + ZERO events delivered -> this subscription is dead
+//     behind healthy heartbeats (the "Connected but no frames until reload"
+//     wedge) -> demand a resync and resubscribe now;
+//   * seq advanced but events arrived -> the pipe works, just quiet elsewhere
+//     -> reset the window and stay;
+//   * seq static -> the server emitted nothing -> no signal.
+// The per-window delivered count is maintained by dispatchRuntimeEvent
+// (kikx-runtime-events.mjs: every non-heartbeat event increments it).
+export function evaluateHeartbeatSeq(app, data = null) {
+  const raw = data?.seq;
+  const between = Number.isFinite(app._sseEventsBetweenHeartbeats)
+    ? app._sseEventsBetweenHeartbeats
+    : 0;
+  app._sseEventsBetweenHeartbeats = 0;
+
+  // typeof check first: Number(null) === 0 would otherwise look like a real
+  // sequence and fire the detector against an old/filtered server.
+  if (typeof raw !== 'number' || !Number.isFinite(raw))
+    return;
+
+  const seq = raw;
+  const prev = app._runtimeEventsLastHeartbeatSeq;
+  app._runtimeEventsLastHeartbeatSeq = seq;
+
+  if (typeof prev !== 'number' || seq <= prev || between > 0)
+    return;
+
+  app._runtimeEventsResyncNeeded = true;
+  setConnectionStatus(app, RECONNECTING_STATUS, 'pending');
+  connectRuntimeEvents(app);
+}
+
 // Exported for its own tests: the delay for the Nth reconnect attempt, e.g.
 // 1000 x5, 2000 x5, 4000 x5, 8000 x5, then 15000 forever.
 export function reconnectDelayFor(attempt, options = {}) {
