@@ -420,18 +420,19 @@
   --kikx-frame-status-foreground-color: oklch(from #2ff58a calc(l - 0.06) c h);
 }
 
-/* Minimized tool messages: only the header remains. Clicking it reveals the
-   normal collapsed summary; the summary then expands as before. */
+/* Minimized tool messages keep their SUMMARY ROW + expander VISIBLE (owner
+   ruling 2026-12-16: "agent messages that DO NOT have a summary, NOR an
+   expandable Details section" — the old `display: none` here collapsed the
+   whole disclosure to a bare meta pill; measured 0x0 on kikx3 frame
+   99d61526). Minimized now only means: inline pill sizing, no timestamp,
+   no quick-actions rail, details BODY still lazy until the row is opened.
+   Clicking the meta header still promotes the frame to its full card. */
 .kikx-frame--minimized {
   display: inline-block;
   width: auto;
   max-width: min(78%, 960px);
   margin: 0 8px 8px 0;
   vertical-align: top;
-}
-
-.kikx-frame--minimized .kikx-frame__compact {
-  display: none;
 }
 
 .kikx-frame--minimized .kikx-frame__meta {
