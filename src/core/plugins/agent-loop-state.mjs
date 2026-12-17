@@ -100,9 +100,10 @@ function applyLoopControlTerminal(terminal, output, state) {
     case 'finalize':
       state.finalized = true;
       state.continuation = null;
+      let content = normalizeToolResponseContent(output.content);
       state.finalFrame = {
-        type: 'AgentMessage',
-        content: normalizeToolResponseContent(output.content),
+        type: finalizeFrameType(content),
+        content,
       };
       return true;
     case 'respond':
@@ -131,6 +132,15 @@ function applyLoopControlTerminal(terminal, output, state) {
   }
 }
 
+// Owner annotation 2026-12-14 (screenshot): a finalize frame's TYPE is derived
+// from its content — turnReport===true only ever comes from the end-turn tool,
+// and that frame must commit as EndTurnToolFrame so the client routes it to the
+// Update card (mandatory summary + expandable Details; kikx-frame-item-helpers.mjs:136).
+// Hardcoding 'AgentMessage' here was root (2) of the missing-summary defect.
+function finalizeFrameType(content) {
+  return content?.turnReport === true ? 'EndTurnToolFrame' : 'AgentMessage';
+}
+
 // Returns true when the output was a loop control the loop understood and applied.
 //
 // options.resolveTerminal maps a plugin-declared action to its terminal state; without
@@ -144,9 +154,10 @@ export function handleLoopControl(output, state, options = {}) {
   if (output.action === 'finalize') {
     state.finalized = true;
     state.continuation = null;
+    let content = normalizeToolResponseContent(output.content);
     state.finalFrame = {
-      type: 'AgentMessage',
-      content: normalizeToolResponseContent(output.content),
+      type: finalizeFrameType(content),
+      content,
     };
     return true;
   }
@@ -210,6 +221,11 @@ export function mergeFinalizedProviderFrame(providerFrame, finalFrame) {
 
   return {
     ...providerFrame,
+    // Owner annotation 2026-12-14 (screenshot): provider METADATA rides the
+    // merge, but the finalized frame's TYPE wins — spreading providerFrame
+    // first let providerFrame.type 'AgentMessage' clobber finalFrame.type
+    // 'EndTurnToolFrame' (root 1 of the missing-summary defect).
+    type: finalFrame.type,
     content: {
       ...(providerFrame.content && typeof providerFrame.content === 'object' && !Array.isArray(providerFrame.content)
         ? providerFrame.content
