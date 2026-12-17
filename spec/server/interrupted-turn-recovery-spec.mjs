@@ -51,7 +51,7 @@ import { FrameStore } from '../../src/core/aeordb/frame-store.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const SESSION_ID = 'ses_interrupted';
-const RECOVERY_HEADLINE = 'Kikx recovered this agent response after a server restart';
+const RECOVERY_NEUTRAL_CAUSE = 'Interrupted by system';
 const ORIGINAL_TEXT = 'Partial answer that the server never finished writing';
 
 // The trigger the agent was working from. Deliberately NOT hidden: recovery
@@ -360,8 +360,10 @@ test('a turn interrupted mid-stream survives a real process boundary: a new proc
       'the error must carry recovered:true so the cause is legible');
     assert.equal(answer.content?.error?.previousStatus, 'streaming',
       'the recovery must record what it interrupted');
-    assert.match(String(answer.content?.text || ''), new RegExp(RECOVERY_HEADLINE),
-      'the frame must tell the user the response was interrupted by a restart');
+    assert.doesNotMatch(String(answer.content?.text || ''), /server restart/i,
+      'owner directive 2026-12-16: the server-restart narrative is removed entirely; the partial response is preserved');
+    assert.match(String(answer.content?.error?.message || ''), new RegExp(RECOVERY_NEUTRAL_CAUSE),
+      'the neutral cause lives on error.message only');
     assert.equal(answer.state?.recovered, true,
       'the recovered state flag must be served, not just stored');
 

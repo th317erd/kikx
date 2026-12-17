@@ -363,9 +363,10 @@ test('FrameRuntime recovers stale streaming agent responses and running tool cal
   assert.equal(agentFrame.hidden, false);
   assert.equal(agentFrame.content.status, 'error');
   assert.equal(agentFrame.content.error.recovered, true);
-  assert.match(agentFrame.content.text, /recovered this agent response/);
-  assert.match(agentFrame.content.text, /Some in-flight tools may not have completed fully/);
-  assert.match(agentFrame.content.text, /double-check what you think you know/);
+  assert.doesNotMatch(String(agentFrame.content.text || ''), /server restart|recovered this agent response/i,
+    'owner directive 2026-12-16: the recovery narrative is removed entirely');
+  assert.match(String(agentFrame.content.error?.message || ''), /Interrupted by system/,
+    'the neutral cause lives on error.message only');
   assert.doesNotMatch(agentFrame.content.text, /uncommitted|working tree|HEAD|dirty paths/i);
   assert.equal(toolFrame.content.status, 'failed');
   assert.equal(toolFrame.state.status, 'failed');
@@ -570,7 +571,10 @@ test('FrameRuntime persists suspension and hidden resume frames across a restart
 
   let pending = restarted.consumeAgentSuspensionWarning('ses_1', 'agent_1', { isCoordinator: true });
   assert.match(pending.message, /user just suspended this session/i);
-  assert.match(pending.message, /server restarted while this session was suspended/i);
+  assert.doesNotMatch(pending.message, /server restarted/i,
+    'owner directive 2026-12-16: hydration is NOT a restart — the lie spiraled Miri on an instance with RestartCount=0');
+  assert.match(pending.message, /PAUSED with SIGSTOP/,
+    'the truthful story: the suspension paused commands with SIGSTOP');
   await restarted.persistSessionSuspension('ses_1');
 
   await restarted.recordAgentResumes('ses_1', [ 'agent_2' ], {
