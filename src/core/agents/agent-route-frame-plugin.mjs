@@ -448,12 +448,14 @@ export class AgentRouteFramePlugin extends AgentRouteFramePluginBase {
 
       // P5(b) turn-completion hook (plan §12.2(6)): silence must not escape
       // the loop — a scripted agent that neither continued nor ended gets a
-      // re-wake carrying the active line; explicit exits and unscripted
-      // agents keep legacy behavior.
+      // re-wake carrying the active line; explicit exits keep legacy behavior,
+      // and (owner report 2026-12-17, Miri) an UNSCRIPTED agent with open
+      // todos gets a re-wake too — evidence that work remains.
       continuation = resolveTurnCompletionContinuation({
         agent,
         continuation,
         finalized: finalizedByTool,
+        todos: todoState,
       });
 
       if (continuation && responseFrameID)

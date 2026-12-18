@@ -56,6 +56,55 @@ test('an existing continue-turn continuation passes through untouched', () => {
   );
 });
 
+// Owner report (2026-12-17, "Miri keeps stopping — I have to kick her"):
+// unscripted agents bypassed BOTH forcing paths — refuseScriptedEndTurn
+// returned null before any check, and resolveTurnCompletionContinuation
+// keyed on behaviorScript — so atlas logs showed `end-turn-permitted
+// reason:"none"` (silent stop) on a freeform coordinator with open todos.
+// Evidence-based extension of the same doctrine: open todos vouch that work
+// remains, scripted or not; without todos the legacy behavior is untouched.
+
+test('X1: an unscripted agent going SILENT with open todos is refused at end-turn', () => {
+  for (const reason of [ '', undefined, 'none' ]) {
+    let message = refuseScriptedEndTurn({ agent: UNSCRIPTED, reason, todos: { open: 3, total: 5 } });
+    assert.equal(typeof message, 'string', `silence reason ${JSON.stringify(reason)} must refuse when todos are open`);
+    assert.match(message, /3 todo/);
+    assert.match(message, /next/i);
+    assert.doesNotMatch(message, /behaviorScript/, 'the message must fit a scriptless agent');
+  }
+});
+
+test('X1b: unscripted silence WITHOUT open todos keeps the legacy permit', () => {
+  assert.equal(refuseScriptedEndTurn({ agent: UNSCRIPTED, reason: '', todos: { open: 0, total: 0 } }), null);
+  assert.equal(refuseScriptedEndTurn({ agent: UNSCRIPTED, reason: '' }), null);
+});
+
+test('X1c: unscripted real replies and permitted exits stay permitted even with open todos', () => {
+  assert.equal(refuseScriptedEndTurn({
+    agent: UNSCRIPTED, reason: 'responding-to-user', summary: 'Answering you now.', todos: { open: 3, total: 5 },
+  }), null);
+  assert.equal(refuseScriptedEndTurn({ agent: UNSCRIPTED, reason: 'blocked', todos: { open: 3, total: 5 } }), null);
+});
+
+test('X2: an unscripted agent with open todos gets a re-wake on a silent turn end', () => {
+  let continuation = resolveTurnCompletionContinuation({
+    agent: UNSCRIPTED, continuation: null, finalized: false, todos: { open: 3, total: 5 },
+  });
+  assert.ok(continuation, 'work remains: the turn must not end silently');
+  assert.match(continuation.continuationPrompt, /todo/i);
+  assert.match(continuation.continuationPrompt, /3 open|3 todo/i);
+  assert.doesNotMatch(continuation.continuationPrompt, /behaviorScript/);
+  assert.equal(continuation.delayMs, 0);
+  // Explicit exits still outrank the re-wake.
+  assert.equal(resolveTurnCompletionContinuation({
+    agent: UNSCRIPTED, continuation: null, finalized: true, todos: { open: 3, total: 5 },
+  }), null);
+  // Legacy: no todos evidence, no forcing.
+  assert.equal(resolveTurnCompletionContinuation({
+    agent: UNSCRIPTED, continuation: null, finalized: false,
+  }), null);
+});
+
 // P5(c) — the end-turn gate (plan §12.1, §12.2(8)): a scripted agent may
 // not end its turn until the script says so. Allowed exits are exactly the
 // model-callable harness overrides: blocked-on-upstream yield, fatal error.

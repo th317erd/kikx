@@ -23,13 +23,59 @@ export const REWAKE_NEXT_ACTION =
   + 'at your current phase and proceed. If you have questions, ask the user '
   + 'with question-create, then continue.';
 
-export function resolveTurnCompletionContinuation({ agent, continuation, finalized } = {}) {
+// Counts for the evidence gates: accept the gate's own {open,total} tally or
+// a raw todo store state ({items}) — callers hand us either shape.
+export function normalizeTodoCounts(value) {
+  if (!value || typeof value !== 'object')
+    return null;
+  if (Number.isFinite(value.open) && Number.isFinite(value.total))
+    return { open: Math.max(0, Math.trunc(value.open)), total: Math.max(0, Math.trunc(value.total)) };
+  if (!Array.isArray(value.items))
+    return null;
+  const tally = (items) => {
+    let open = 0;
+    let total = 0;
+    for (const item of items) {
+      if (!item)
+        continue;
+      total += 1;
+      if (item?.status !== 'complete')
+        open += 1;
+      if (Array.isArray(item?.children)) {
+        const sub = tally(item.children);
+        open += sub.open;
+        total += sub.total;
+      }
+    }
+    return { open, total };
+  };
+  return tally(value.items);
+}
+
+export function resolveTurnCompletionContinuation({ agent, continuation, finalized, todos = null } = {}) {
   if (continuation)
     return continuation;
   if (finalized)
     return null;
-  if (!agent?.behaviorScript)
+  if (!agent?.behaviorScript) {
+    // Owner report (2026-12-17, Miri on atlas): a SCRIPTLESS agent got no
+    // forcing of any kind — both paths keyed on behaviorScript — so freeform
+    // coordinators went silent after every small step and needed a manual
+    // kick. Evidence doctrine, extended: open todos vouch that work remains.
+    const counts = normalizeTodoCounts(todos);
+    if (counts && counts.open > 0) {
+      logScriptExec('rewake-continue', {
+        agent: typeof agent?.id === 'string' ? agent.id : null,
+        unscripted: true,
+        open: counts.open,
+      });
+      return {
+        continuationPrompt: `Your turn ended while todos remain open (${counts.open} open). Continue now: take the next unblocked todo and proceed, or give the user a real answer. Do not stop while work remains.`,
+        delayMs: 0,
+      };
+    }
     return null;
+  }
   logScriptExec('rewake-continue', {
     agent: typeof agent?.id === 'string' ? agent.id : null,
     finalized: finalized === true,
@@ -56,8 +102,28 @@ function normalizeRespondReason(reason) {
 }
 
 export function refuseScriptedEndTurn({ agent, reason, todos, summary, details } = {}) {
-  if (typeof agent?.behaviorScript !== 'string' || agent.behaviorScript.trim() === '')
+  if (typeof agent?.behaviorScript !== 'string' || agent.behaviorScript.trim() === '') {
+    // Owner report (2026-12-17, "Miri keeps stopping"): the unscripted path
+    // returned null BEFORE any check, so atlas logged end-turn-permitted
+    // reason:"none" — a silent stop — on a scriptless coordinator with open
+    // todos. Silence with evidence of remaining work is refused for
+    // scriptless agents too; everything else keeps the legacy permit.
+    const raw = typeof reason === 'string' ? reason.trim().toLowerCase().replace(/[\s_]+/g, '-') : '';
+    const silence = raw === '' || raw === 'none';
+    const counts = normalizeTodoCounts(todos);
+    if (silence && counts && counts.open > 0) {
+      logScriptExec('end-turn-refused', {
+        agent: typeof agent?.id === 'string' ? agent.id : null,
+        phase: null,
+        reason: raw || 'none',
+        source: 'unscripted-silence-with-open-todos',
+        open: counts.open,
+        total: counts.total,
+      });
+      return `You ended your turn without a reason while ${counts.open} todo(s) are still open. The work is not done: take the next unblocked todo and continue, or answer the user with a real reply (end-turn reason "responding-to-user" plus the reply text). If you are waiting on a process or wake, say so explicitly — do not end in silence.`;
+    }
     return null;
+  }
 
   let normalizedReason = typeof reason === 'string' ? reason.trim() : '';
   if (PERMITTED_SCRIPT_END_REASONS.has(normalizedReason))
