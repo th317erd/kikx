@@ -27,6 +27,7 @@ export class RuntimeEventGateway {
     this.batchLimit = normalizeNonNegative(batchLimit, DEFAULT_SSE_COALESCE_LIMIT);
     this.logger = logger;
     this._subscribers = new Set();
+    this._seq = 0;
     this._pending = [];
     this._pendingKeys = new Map();
     this._flushTimer = null;
@@ -43,9 +44,18 @@ export class RuntimeEventGateway {
     return () => this._subscribers.delete(subscriber);
   }
 
+  // Server-global emitted-event sequence: the dead-subscription detector's
+  // clock (owner issue #3). Advances once per enqueued event while anyone is
+  // subscribed; rides every unfiltered connection's heartbeat.
+  get currentSeq() {
+    return this._seq;
+  }
+
   enqueue(event) {
     if (this._subscribers.size === 0 || !event)
       return;
+
+    this._seq += 1;
 
     let key = frameEventKey(event);
     if (key) {

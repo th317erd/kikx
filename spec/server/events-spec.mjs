@@ -115,8 +115,11 @@ test('streamRuntimeEvents heartbeats a stream that has no traffic', (t) => {
 
   t.mock.timers.tick(25000);
   // A real event rather than an SSE comment: the client can only observe a real
-  // event, and it needs that to detect a half-open stream.
-  assert.equal(response.body.endsWith(frame('heartbeat', { ok: true })), true);
+  // event, and it needs that to detect a half-open stream. The heartbeat now
+  // also carries the emitted-event sequence (dead-subscription detector,
+  // owner issue #3); this gateway-less local path counts its own emissions,
+  // and none have flowed yet.
+  assert.equal(response.body.endsWith(frame('heartbeat', { ok: true, seq: 0 })), true);
 
   // A stream that has already ended must not be written to again.
   response.writableEnded = true;

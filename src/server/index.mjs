@@ -5,6 +5,7 @@ import { shutdownPlugins } from '../core/plugins/plugin-loader.mjs';
 import { createServer } from './create-server.mjs';
 import { installProcessErrorPolicy } from './process-error-policy.mjs';
 import { shutdownHTTPServer } from './shutdown.mjs';
+import { SYSTEM_INTERRUPT_TOOL_MESSAGE } from '../core/tools/tool-execution-service.mjs';
 
 const TOOL_INFLIGHT_SHUTDOWN_GRACE_MS = 30_000;
 const CHILD_PROCESS_SHUTDOWN_GRACE_MS = 30_000;
@@ -142,7 +143,7 @@ async function shutdownRuntimeServices(server) {
       console.error(`Kikx shutdown left ${result.remaining.length} tool call(s) in flight after ${TOOL_INFLIGHT_SHUTDOWN_GRACE_MS}ms`);
       let remaining = shutdownState.abandonRemaining?.() || result.remaining;
       await context.require?.('toolExecutor')?.failInterruptedToolCalls?.(remaining, {
-        message: 'Execution interrupted. Command was NOT completed successfully.',
+        message: SYSTEM_INTERRUPT_TOOL_MESSAGE,
       });
     }
   } catch (error) {

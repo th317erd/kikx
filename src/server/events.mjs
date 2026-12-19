@@ -16,6 +16,7 @@ export const DEFAULT_MAX_SSE_BUFFERED_BYTES = 1024 * 1024;
 // queue reaches its capacity, whichever happens first.
 export const DEFAULT_SSE_COALESCE_DELAY_MS = 500;
 export const DEFAULT_SSE_COALESCE_LIMIT = 200;
+export const DEFAULT_SSE_HEARTBEAT_MS = 25_000;
 
 export function streamRuntimeEvents({
   request,
@@ -27,6 +28,7 @@ export function streamRuntimeEvents({
   coalesce = false,
   coalesceDelayMs = DEFAULT_SSE_COALESCE_DELAY_MS,
   coalesceLimit = DEFAULT_SSE_COALESCE_LIMIT,
+  heartbeatMs = DEFAULT_SSE_HEARTBEAT_MS,
 }) {
   if (!frameRuntime || typeof frameRuntime.on !== 'function')
     throw httpError(500, 'Frame runtime does not support events');
@@ -44,6 +46,13 @@ export function streamRuntimeEvents({
 
   // Prefer the shared gateway: one coalescing buffer per server instead of one
   // per SSE connection. The local path remains for embedders and focused tests.
+  // Dead-subscription detector (owner issue #3): the heartbeat carries the
+  // emitted-event sequence so the client can tell a quiet server (seq static)
+  // from its own dead pipe (seq advancing, zero deliveries). Filtered
+  // (sessionID) streams legitimately receive a subset, so no seq is offered
+  // there and the client logic stays inert.
+  let seqProvider = () => null;
+
   let stopEvents = null;
   if (typeof eventGateway?.subscribe === 'function') {
     let unsubscribe = eventGateway.subscribe({
@@ -60,7 +69,19 @@ export function streamRuntimeEvents({
       },
     });
     stopEvents = () => unsubscribe?.();
+    seqProvider = () => {
+      // Filtered (sessionID) streams legitimately receive a subset of the
+      // global emissions, so no seq is offered there — evaluated per
+      // heartbeat, and the value is read LIVE (a snapshot at subscribe time
+      // would freeze the detector on the connection's opening seq).
+      if (sessionID)
+        return null;
+      const seq = eventGateway?.currentSeq;
+      return Number.isFinite(seq) ? seq : null;
+    };
   } else {
+    let localSeq = 0;
+    seqProvider = () => localSeq;
     let pending = [];
     let pendingKeys = new Map();
     let flushTimer = null;
@@ -82,6 +103,7 @@ export function streamRuntimeEvents({
       flushTimer.unref?.();
     };
     let enqueue = (event) => {
+      localSeq += 1;
       if (!coalesce) {
         writeSSE(response, event.type || 'message', event, maxBufferedBytes);
         return;
@@ -137,8 +159,9 @@ export function streamRuntimeEvents({
   let heartbeat = setInterval(() => {
     // A real event, not an SSE comment: the client needs a signal it can
     // actually observe to tell a live stream from a half-open one.
-    writeSSE(response, 'heartbeat', { ok: true }, maxBufferedBytes);
-  }, 25000);
+    const seq = seqProvider();
+    writeSSE(response, 'heartbeat', seq == null ? { ok: true } : { ok: true, seq }, maxBufferedBytes);
+  }, heartbeatMs);
   heartbeat.unref?.();
 
   let cleaned = false;

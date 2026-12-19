@@ -93,9 +93,9 @@ test('AgentTodoStore.deleteItem reports the removed top-level item without persi
   assert.ok(!('deleted' in persisted));
 });
 
-test('AgentTodoStore rejects grandchild creation', async () => {
+test('AgentTodoStore supports child todos nested to arbitrary depth', async () => {
   let aeordb = createClient();
-  let ids = [ 'todo_1', 'todo_2', 'todo_3' ];
+  let ids = [ 'todo_1', 'todo_2', 'todo_3', 'todo_4', 'todo_5' ];
   let store = new AgentTodoStore({
     aeordb,
     idGenerator: () => ids.shift(),
@@ -103,11 +103,71 @@ test('AgentTodoStore rejects grandchild creation', async () => {
 
   await store.addItem('agent_1', { title: 'Parent' });
   await store.addItem('agent_1', { parentID: 'todo_1', title: 'Child' });
+  await store.addItem('agent_1', { parentID: 'todo_2', title: 'Grandchild' });
+  let state = await store.addItem('agent_1', { parentID: 'todo_3', title: 'Great-grandchild' });
 
+  let child = state.items[0].children[0];
+  assert.equal(child.id, 'todo_2');
+  assert.equal(child.children[0].id, 'todo_3');
+  assert.equal(child.children[0].children[0].id, 'todo_4');
+  assert.equal(child.children[0].children[0].title, 'Great-grandchild');
+
+  // Round-trip through persistence keeps the deeper tree.
+  let reloaded = await store.getTodoState('agent_1');
+  assert.equal(reloaded.items[0].children[0].children[0].children[0].id, 'todo_4');
+
+  // Unknown parents are still rejected.
   await assert.rejects(
-    () => store.addItem('agent_1', { parentID: 'todo_2', title: 'Grandchild' }),
-    /Todo item not found: todo_2/,
+    () => store.addItem('agent_1', { parentID: 'missing', title: 'Orphan' }),
+    /Todo item not found: missing/,
   );
+});
+
+test('AgentTodoStore addresses deeply nested items in update, focus, and delete', async () => {
+  let aeordb = createClient();
+  let ids = [ 'todo_1', 'todo_2', 'todo_3', 'todo_4', 'todo_5' ];
+  let store = new AgentTodoStore({
+    aeordb,
+    idGenerator: () => ids.shift(),
+  });
+
+  await store.addItem('agent_1', { title: 'Parent' });
+  await store.addItem('agent_1', { parentID: 'todo_1', title: 'Child' });
+  await store.addItem('agent_1', { parentID: 'todo_2', title: 'Grandchild' });
+  await store.addItem('agent_1', { parentID: 'todo_3', title: 'Great-grandchild' });
+
+  // update/complete reach the deep item without needing parentID.
+  let updated = await store.updateItem('agent_1', { id: 'todo_4', title: 'Renamed deep', status: 'complete' });
+  let deep = updated.items[0].children[0].children[0].children[0];
+  assert.equal(deep.title, 'Renamed deep');
+  assert.equal(deep.status, 'complete');
+  assert.ok(deep.completedAt);
+
+  // Focus on a deep item records its full path and target.
+  let focused = await store.setFocus('agent_1', { id: 'todo_4' });
+  assert.equal(focused.focus.name, 'Renamed deep');
+  assert.equal(focused.focus.targetID, 'todo_4');
+  assert.deepEqual(focused.focus.path, [ 'todo_1', 'todo_2', 'todo_3', 'todo_4' ]);
+  assert.equal(focused.focus.itemID, 'todo_1', 'itemID stays the top-level ancestor');
+  assert.equal(focused.focus.childID, 'todo_2', 'childID stays the first-level child');
+
+  // Updating the focused deep item's title keeps focus.name in step.
+  let renamed = await store.updateItem('agent_1', { id: 'todo_4', title: 'Renamed again' });
+  assert.equal(renamed.focus.name, 'Renamed again');
+
+  // Deleting an ancestor subtree removes the whole subtree and clears focus.
+  let deleted = await store.deleteItem('agent_1', { id: 'todo_3' });
+  assert.equal(deleted.items[0].children[0].children.length, 0);
+  assert.equal(deleted.focus, null);
+  assert.equal(deleted.deleted.id, 'todo_3');
+
+  // A deeply nested leaf can be focused and deleted too.
+  await store.addItem('agent_1', { parentID: 'todo_2', title: 'Leaf' });
+  let leaf = await store.setFocus('agent_1', { id: 'todo_5' });
+  assert.equal(leaf.focus.targetID, 'todo_5');
+  assert.deepEqual(leaf.focus.path, [ 'todo_1', 'todo_2', 'todo_5' ]);
+  let afterLeaf = await store.deleteItem('agent_1', { id: 'todo_5' });
+  assert.equal(afterLeaf.focus, null);
 });
 
 function createClient() {

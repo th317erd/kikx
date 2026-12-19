@@ -785,7 +785,12 @@ test('AgentInterface base loop preserves provider frame metadata after response-
   assert.deepEqual(outputs, [
     {
       id: 'provider_frame_1',
-      type: 'AgentMessage',
+      // Owner annotation 2026-12-14 (screenshot): the finalized frame's TYPE
+      // wins the merge (agent-loop-state.mjs mergeFinalizedProviderFrame);
+      // provider METADATA (id/thinking/model/status/toolResults) still rides
+      // along. Asserting 'AgentMessage' here encoded the old clobber that
+      // routed end-turn reports past the Update card.
+      type: 'EndTurnToolFrame',
       content: {
         text: 'tool final answer',
         thinking: {
@@ -1290,6 +1295,79 @@ test('AgentInterface base loop fails loud for missing primitives and invalid scr
     collect(new OverflowAgent().run(baseLoopParams())),
     /Agent loop exceeded 1 steps/,
   );
+});
+
+// Owner annotation 2026-12-14 (screenshot): end-turn reports must carry the
+// mandatory summary and the expandable Details area. That is a FRAME-TYPE
+// contract: the client routes only AgentProgress/EndTurnToolFrame to the
+// Update card (kikx-frame-item-helpers.mjs:136); an AgentMessage — even one
+// whose content still holds summary/details/turnReport — renders through the
+// plain-markdown descriptor with no summary line and no Details expander.
+//
+// Two real paths clobber the type the end-turn tool just set:
+//   (1) merge: the provider yields its final assistant AgentMessage AFTER the
+//       end-turn call; mergeFinalizedProviderFrame spreads the provider frame,
+//       so providerFrame.type wins over finalFrame.type ('EndTurnToolFrame').
+//   (2) return: the provider returns end-turn's LoopControl/finalize object;
+//       handleLoopControl's finalize branch rebuilds finalFrame hardcoded as
+//       type 'AgentMessage'.
+// Frame b735ab4a (Dec 12) persisted as AgentMessage with content {text} only —
+// the owner-observed symptom. Legacy text-only frames cannot be re-derived
+// without fabrication; documented as a limitation in the todo notes.
+
+class EndTurnThenProviderMessageAgent extends AgentInterface {
+  async *ask(_prompt, options = {}) {
+    options.tools['end-turn']({
+      summary: 'Finished the report.\n\n- ran the gate',
+      details: 'gate output: PASS',
+    });
+    yield {
+      id: 'provider_final_1',
+      type: 'AgentMessage',
+      content: { text: 'raw provider reply' },
+    };
+    yield { type: 'Done', content: {} };
+  }
+}
+
+class ReturnEndTurnLoopControlAgent extends AgentInterface {
+  async ask(_prompt, options = {}) {
+    return options.tools['end-turn']({
+      summary: 'Report via return.\n\n- one',
+      details: 'evidence line',
+    });
+  }
+}
+
+test('an end-turn report keeps the EndTurnToolFrame type when the provider yields a final message after the tool', async () => {
+  let outputs = await collect(new EndTurnThenProviderMessageAgent().run(baseLoopParams({
+    frames: [],
+  })));
+
+  let report = outputs[0];
+  assert.equal(report.type, 'EndTurnToolFrame',
+    'the merged final frame must stay the Update card (provider metadata rides along), got '
+    + report.type + ' with content keys ' + JSON.stringify(Object.keys(report.content || {})));
+  assert.equal(report.id, 'provider_final_1', 'provider metadata is preserved by the merge');
+  assert.equal(report.content.turnReport, true, 'turnReport must survive the merge');
+  assert.match(report.content.summary || '', /Finished the report/,
+    'the mandatory summary must survive the merge');
+  assert.match(report.content.details || '', /gate output: PASS/,
+    'the expandable Details must survive the merge');
+});
+
+test('an end-turn control returned by the provider still commits as EndTurnToolFrame', async () => {
+  let outputs = await collect(new ReturnEndTurnLoopControlAgent().run(baseLoopParams({
+    frames: [],
+  })));
+
+  let report = outputs.find((output) => output.type !== 'Done');
+  assert.ok(report, 'the finalized turn must yield a report frame');
+  assert.equal(report.type, 'EndTurnToolFrame',
+    'handleLoopControl finalize must commit the Update card type, got ' + report.type);
+  assert.equal(report.content.turnReport, true);
+  assert.match(report.content.summary || '', /Report via return/);
+  assert.match(report.content.details || '', /evidence line/);
 });
 
 function baseLoopParams(overrides = {}) {

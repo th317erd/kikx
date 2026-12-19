@@ -2,6 +2,11 @@
 
 import { randomUUID } from 'node:crypto';
 
+// Owner directive #3 (2026-12-16): the EXACT words a forcefully-killed tool
+// call must carry — the failure, why, and the retry prompt. Single source for
+// every force-kill site (shutdown abandonment in server/index.mjs included).
+export const SYSTEM_INTERRUPT_TOOL_MESSAGE = 'Interrupted by system... please repeat tool call to try again.';
+
 export class ToolExecutionService {
   constructor(options = {}) {
     this.toolOutputStore = options.toolOutputStore || null;
@@ -11,7 +16,7 @@ export class ToolExecutionService {
   }
 
   async failInterruptedToolCalls(records = [], options = {}) {
-    let message = options.message || 'Execution interrupted. Command was NOT completed successfully.';
+    let message = options.message || SYSTEM_INTERRUPT_TOOL_MESSAGE;
     let failed = [];
     for (let record of Array.isArray(records) ? records : []) {
       if (!record?.frame || !record?.toolName)

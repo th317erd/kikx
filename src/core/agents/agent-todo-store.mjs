@@ -54,19 +54,25 @@ export class AgentTodoStore {
       now,
     });
 
+    let parentPath = null;
     if (parentID) {
-      let parent = findTopLevelItem(state.items, parentID);
-      if (!parent)
+      // Hierarchy: parentID may reference any existing item, at any depth — a
+      // child todo can itself have child todos.
+      let parentNode = findItem(state.items, parentID);
+      if (!parentNode)
         throw notFound(`Todo item not found: ${parentID}`);
 
-      parent.children.push(item);
-      parent.updatedAt = now;
+      parentNode.item.children.push(item);
+      parentNode.item.updatedAt = now;
+      for (let ancestor of parentNode.ancestors)
+        ancestor.updatedAt = now;
+      parentPath = [ ...pathOfNode(parentNode), item.id ];
     } else {
       state.items.push(item);
     }
 
     if (input.focus === true)
-      state.focus = createFocus(parentID ? { itemID: parentID, childID: item.id, name: item.title, now } : { itemID: item.id, name: item.title, now });
+      state.focus = createFocusFromPath(parentPath || [ item.id ], item.title, now);
 
     return await this.saveTodoState({
       ...state,
@@ -101,8 +107,11 @@ export class AgentTodoStore {
       applyStatus(target.item, 'pending', now);
 
     target.item.updatedAt = now;
-    if (target.parent)
+    if (target.parent) {
       target.parent.updatedAt = now;
+      for (let ancestor of target.ancestors)
+        ancestor.updatedAt = now;
+    }
 
     if (state.focus && focusMatches(state.focus, target))
       state.focus.name = target.item.title;
@@ -124,34 +133,30 @@ export class AgentTodoStore {
     let id = normalizeRequiredString(input.id || input.itemID || input.item_id, 'id');
     let state = await this.getTodoState(agentID);
     let parentID = normalizeOptionalString(input.parentID || input.parent_id);
-    let removed = null;
     let now = this.clock();
 
-    if (parentID) {
-      let parent = findTopLevelItem(state.items, parentID);
-      if (!parent)
-        throw notFound(`Todo item not found: ${parentID}`);
+    // One recursive lookup for every depth (parentID only narrows the search).
+    let node = findItem(state.items, id, parentID);
+    if (!node)
+      throw notFound(`Todo item not found: ${id}`);
 
-      removed = removeByID(parent.children, id);
-      if (removed)
-        parent.updatedAt = now;
-    } else {
-      removed = removeByID(state.items, id);
-      if (!removed) {
-        for (let parent of state.items) {
-          removed = removeByID(parent.children, id);
-          if (removed) {
-            parent.updatedAt = now;
-            break;
-          }
-        }
-      }
-    }
-
+    let removed = node.parent ? removeByID(node.parent.children, id) : removeByID(state.items, id);
     if (!removed)
       throw notFound(`Todo item not found: ${id}`);
 
-    if (state.focus && (state.focus.itemID === id || state.focus.childID === id))
+    if (node.parent)
+      node.parent.updatedAt = now;
+    for (let ancestor of node.ancestors)
+      ancestor.updatedAt = now;
+
+    let focus = state.focus;
+    let focusPath = Array.isArray(focus?.path) ? focus.path : null;
+    if (focus && (
+      focus.itemID === id
+      || focus.childID === id
+      || focus.targetID === id
+      || (focusPath && focusPath.includes(id))
+    ))
       state.focus = null;
 
     let saved = await this.saveTodoState({
@@ -183,12 +188,7 @@ export class AgentTodoStore {
       throw notFound(`Todo item not found: ${id}`);
 
     let now = this.clock();
-    state.focus = createFocus({
-      itemID: target.parent?.id || target.item.id,
-      childID: target.parent ? target.item.id : null,
-      name: target.item.title,
-      now,
-    });
+    state.focus = createFocusFromPath(pathOfNode(target), target.item.title, now);
 
     return await this.saveTodoState({
       ...state,
@@ -267,53 +267,99 @@ function normalizeTodoItem(item, now) {
     updatedAt: item.updatedAt || item.createdAt || now,
     completedAt: item.status === 'complete' ? (item.completedAt || item.updatedAt || now) : null,
     children: Array.isArray(item.children)
-      ? item.children.map((child) => normalizeTodoChild(child, now)).filter(Boolean)
+      ? item.children.map((child) => normalizeTodoItem(child, now)).filter(Boolean)
       : [],
   };
-}
-
-function normalizeTodoChild(item, now) {
-  let child = normalizeTodoItem(item, now);
-  if (!child)
-    return null;
-
-  child.children = [];
-  return child;
 }
 
 function normalizeFocus(focus, items) {
   if (!isPlainObject(focus))
     return null;
 
-  let itemID = normalizeOptionalString(focus.itemID || focus.item_id);
-  let childID = normalizeOptionalString(focus.childID || focus.child_id);
-  if (!itemID)
+  let path = resolveFocusPath(focus, items);
+  if (!path)
     return null;
 
-  let target = childID ? findItem(items, childID, itemID) : findItem(items, itemID);
+  let target = resolvePath(items, path);
   if (!target)
     return null;
 
-  return {
-    itemID: target.parent?.id || target.item.id,
-    childID: target.parent ? target.item.id : null,
-    name: target.item.title,
-    setAt: focus.setAt || null,
-  };
+  return createFocusFromPath(path, target.title, focus.setAt || null);
 }
 
-function createFocus({ itemID, childID = null, name, now }) {
+// The focus path is [top-level id, …child ids, target id]. New focus objects
+// carry the path directly; older stored focus ({itemID, childID}) is resolved to
+// a path via the current tree. Returns null when the target no longer exists.
+function resolveFocusPath(focus, items) {
+  let rawPath = Array.isArray(focus.path)
+    ? focus.path.filter((id) => typeof id === 'string' && id.trim() !== '')
+    : [];
+  if (rawPath.length > 0 && resolvePath(items, rawPath))
+    return rawPath;
+
+  let itemID = normalizeOptionalString(focus.itemID || focus.item_id);
+  let childID = normalizeOptionalString(focus.childID || focus.child_id);
+  let targetID = normalizeOptionalString(focus.targetID || focus.target_id);
+
+  let node = null;
+  if (targetID)
+    node = findItem(items, targetID);
+  if (!node && childID)
+    node = findItem(items, childID, itemID) || findItem(items, childID);
+  if (!node && itemID)
+    node = findItem(items, itemID);
+
+  return node ? pathOfNode(node) : null;
+}
+
+function resolvePath(items, path) {
+  let current = items;
+  let target = null;
+  for (let id of path) {
+    let found = (Array.isArray(current) ? current : []).find((item) => item && item.id === id) || null;
+    if (!found)
+      return null;
+    target = found;
+    current = found.children;
+  }
+  return target;
+}
+
+function createFocusFromPath(path, name, setAt) {
+  let normalizedPath = (Array.isArray(path) ? path : [])
+    .filter((id) => typeof id === 'string' && id.trim() !== '');
+  if (normalizedPath.length === 0)
+    return null;
+
   return {
-    itemID,
-    childID,
+    itemID: normalizedPath[0],
+    childID: normalizedPath[1] || null,
+    targetID: normalizedPath[normalizedPath.length - 1],
+    path: normalizedPath,
     name,
-    setAt: now,
+    setAt,
   };
 }
 
-function findTopLevelItem(items, id) {
-  let normalizedID = normalizeOptionalString(id);
-  return items.find((item) => item.id === normalizedID) || null;
+function pathOfNode(node) {
+  return [ ...node.ancestors.map((ancestor) => ancestor.id), node.item.id ];
+}
+
+// Recursive lookup: returns the item plus its parent and ancestor chain, so
+// every operation works at any nesting depth.
+function findNode(items, id, ancestors = []) {
+  let list = Array.isArray(items) ? items : [];
+  for (let item of list) {
+    if (!item)
+      continue;
+    if (item.id === id)
+      return { item, parent: ancestors[ancestors.length - 1] || null, ancestors };
+
+    let found = findNode(item.children, id, [ ...ancestors, item ]);
+    if (found)
+      return found;
+  }
+  return null;
 }
 
 function findItem(items, id, parentID = '') {
@@ -322,25 +368,22 @@ function findItem(items, id, parentID = '') {
   if (!normalizedID)
     return null;
 
-  if (normalizedParentID) {
-    let parent = findTopLevelItem(items, normalizedParentID);
-    if (!parent)
-      return null;
+  let node = findNode(items, normalizedID);
+  if (!node)
+    return null;
+  if (!normalizedParentID)
+    return node;
 
-    let child = parent.children.find((item) => item.id === normalizedID) || null;
-    return child ? { item: child, parent } : null;
-  }
+  let parentNode = findNode(items, normalizedParentID);
+  if (!parentNode)
+    return null;
 
-  for (let item of items) {
-    if (item.id === normalizedID)
-      return { item, parent: null };
-
-    let child = item.children.find((candidate) => candidate.id === normalizedID);
-    if (child)
-      return { item: child, parent: item };
-  }
-
-  return null;
+  let parentPath = pathOfNode(parentNode);
+  let nodePath = pathOfNode(node);
+  if (nodePath.length <= parentPath.length)
+    return null;
+  let underParent = parentPath.every((ancestorID, index) => nodePath[index] === ancestorID);
+  return underParent ? node : null;
 }
 
 function removeByID(items, id) {
@@ -360,10 +403,12 @@ function focusMatches(focus, target) {
   if (!focus || !target)
     return false;
 
-  if (target.parent)
-    return focus.itemID === target.parent.id && focus.childID === target.item.id;
+  let targetPath = pathOfNode(target);
+  if (Array.isArray(focus.path) && focus.path.length === targetPath.length)
+    return focus.path.every((id, index) => id === targetPath[index]);
 
-  return focus.itemID === target.item.id && !focus.childID;
+  let focusID = normalizeOptionalString(focus.targetID) || normalizeOptionalString(focus.childID) || normalizeOptionalString(focus.itemID);
+  return !!focusID && focusID === target.item.id;
 }
 
 function normalizeTitle(value) {

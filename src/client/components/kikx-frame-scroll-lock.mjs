@@ -358,6 +358,14 @@ export function ensureAutoScrollAfterSend(app) {
   setScrollLockedForSession(app, true, sessionID);
   setScrollLockModeForSession(app, 'bottom', sessionID);
   paintScrollLockButton(app, sessionID, true);
+  // Re-engage the VENDOR follow alongside the lock (owner's send-scroll
+  // cut-off): a scrolled-up send used to press the lock while leaving
+  // aeor-scrollview follow=false, so the sent frame's subsequent growth was
+  // never pinned — the view stopped with the sent message's titlebar at the
+  // fold and only the BOT's response (which pins through its own path) ever
+  // moved it again. pinToEnd sets follow:true and eases to the then-current
+  // end; everything that grows afterwards is pinned by the vendor driver.
+  app.querySelector?.('kikx-chat-view')?.pinToEnd?.();
   return true;
 }
 

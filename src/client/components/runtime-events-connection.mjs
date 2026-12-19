@@ -270,8 +270,17 @@ export function checkRuntimeEventsConnection(app, now = Date.now()) {
   if (!source || !app.isConnected)
     return false;
 
-  if (typeof globalThis.document !== 'undefined' && globalThis.document.visibilityState && globalThis.document.visibilityState !== 'visible')
-    return false;
+  // Visibility no longer disables the watchdog wholesale (owner evidence:
+  // background tabs sat 'Connected' with readyState 0/2 for MINUTES — every
+  // reap branch was gated behind 'visible', so dead sources were never
+  // reaped, stuck handshakes never restarted, and the manual ladder never
+  // engaged; the owner had to reload by hand). Dead sources, stuck
+  // handshakes and heartbeat-silent streams are now reaped regardless of
+  // visibility; only the data-starvation branch stays visible-only, because
+  // a throttled hidden tab legitimately starves on data and must not churn
+  // reconnects while nobody is looking.
+  const doc = typeof globalThis.document !== 'undefined' && globalThis.document ? globalThis.document : null;
+  const hidden = !!(doc && doc.visibilityState && doc.visibilityState !== 'visible');
 
   if (source.readyState === CLOSED) {
     connectRuntimeEvents(app);
@@ -283,7 +292,8 @@ export function checkRuntimeEventsConnection(app, now = Date.now()) {
     return true;
   }
 
-  if (source.readyState === OPEN
+  if (!hidden
+    && source.readyState === OPEN
     && hasLiveFrames(app, now)
     && now - (app._runtimeEventsLastDataAt || app._runtimeEventsLastEventAt || now) >= STALE_DATA_MS) {
     // Alive (heartbeats) but starved of data while a frame is streaming: the
@@ -329,6 +339,40 @@ function hasLiveFrames(app, now = Date.now()) {
 
 export function isRuntimeEventsOpen(app) {
   return app._eventSource?.readyState === OPEN;
+}
+
+// Owner issue #3 detector, client half: the server's heartbeat carries its
+// emitted-event sequence. Compared across a full heartbeat window:
+//   * seq advanced + ZERO events delivered -> this subscription is dead
+//     behind healthy heartbeats (the "Connected but no frames until reload"
+//     wedge) -> demand a resync and resubscribe now;
+//   * seq advanced but events arrived -> the pipe works, just quiet elsewhere
+//     -> reset the window and stay;
+//   * seq static -> the server emitted nothing -> no signal.
+// The per-window delivered count is maintained by dispatchRuntimeEvent
+// (kikx-runtime-events.mjs: every non-heartbeat event increments it).
+export function evaluateHeartbeatSeq(app, data = null) {
+  const raw = data?.seq;
+  const between = Number.isFinite(app._sseEventsBetweenHeartbeats)
+    ? app._sseEventsBetweenHeartbeats
+    : 0;
+  app._sseEventsBetweenHeartbeats = 0;
+
+  // typeof check first: Number(null) === 0 would otherwise look like a real
+  // sequence and fire the detector against an old/filtered server.
+  if (typeof raw !== 'number' || !Number.isFinite(raw))
+    return;
+
+  const seq = raw;
+  const prev = app._runtimeEventsLastHeartbeatSeq;
+  app._runtimeEventsLastHeartbeatSeq = seq;
+
+  if (typeof prev !== 'number' || seq <= prev || between > 0)
+    return;
+
+  app._runtimeEventsResyncNeeded = true;
+  setConnectionStatus(app, RECONNECTING_STATUS, 'pending');
+  connectRuntimeEvents(app);
 }
 
 // Exported for its own tests: the delay for the Nth reconnect attempt, e.g.
@@ -395,8 +439,11 @@ function startWatchdog(app) {
       if (!app.isConnected || globalThis.document.visibilityState !== 'visible')
         return;
 
-      if (!isRuntimeEventsOpen(app))
-        connectRuntimeEvents(app);
+      // Run the FULL check, not just the !open shortcut: focusing a tab must
+      // repair every wedge the hidden gate could have masked (dead source
+      // behind a 'Connected' label, stuck handshake) — the owner's manual
+      // reload workaround for issue #3 becomes automatic.
+      checkRuntimeEventsConnection(app);
     };
     globalThis.document.addEventListener('visibilitychange', app._runtimeEventsVisibilityHandler);
   }

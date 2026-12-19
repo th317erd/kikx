@@ -98,8 +98,19 @@ function truncateCommand(command, limit) {
 
 export function createRecoveredAgentResponseFrame(frame, options = {}) {
   let now = options.clock?.() || Date.now();
-  let text = options.message
-    || 'Kikx recovered this agent response after a server restart or interrupted provider stream. The original response did not complete. Some in-flight tools may not have completed fully. Please double-check what you think you know before repeating work.';
+  // Owner directive (2026-12-16): the "Kikx recovered ... after a server
+  // restart" narrative is REMOVED ENTIRELY — it alarmed bots on instances
+  // that never restarted (atlas: RestartCount=0, node up 4d23h) and it
+  // OVERWROTE the agent's partial response with the alarm. The partial text
+  // is preserved so the bot can see where it stopped and continue; only
+  // error.message carries a neutral cause.
+  let message = options.message ?? 'Interrupted by system — the response did not complete. Continue from where it stopped.';
+  let partial = typeof frame?.content?.text === 'string' ? frame.content.text : '';
+  // A SIGKILLed turn can leave an EMPTY body (live-interrupt-recovery-spec):
+  // an explanation is still owed to the reader — the neutral one, never the
+  // removed restart narrative.
+  if (partial.trim() === '')
+    partial = message;
   return {
     ...frame,
     hidden: false,
@@ -107,10 +118,10 @@ export function createRecoveredAgentResponseFrame(frame, options = {}) {
     updatedAt: now,
     content: {
       ...(frame.content || {}),
-      text,
+      text: partial,
       status: 'error',
       error: {
-        message: text,
+        message,
         recovered: true,
         previousStatus: frame.content?.status || null,
       },
@@ -132,7 +143,10 @@ export function createRecoveredToolCallFrame(frame, options = {}) {
   let command = normalizeOptionalString(frame?.content?.input?.command);
   let text = options.message
     || [
-      'Kikx recovered this tool call after a server restart. The managed process/result state was no longer available; treat the command as failed and continue.',
+      // Owner directive #3 (2026-12-16): a forcefully-killed tool call says
+      // exactly this — the failure, why, and the retry prompt — instead of
+      // the removed "server restart" narrative.
+      'Interrupted by system... please repeat tool call to try again.',
       ...(command ? [ `Command:\n${truncateCommand(command, 2000)}` ] : []),
     ].join('\n\n');
   return {

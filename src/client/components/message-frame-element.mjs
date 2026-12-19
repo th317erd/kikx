@@ -103,7 +103,14 @@ export class MessageFrameElement extends ExpandableFrameElement {
     control.setAttribute('icon', 'close');
     control.setAttribute('label', 'Dismiss');
     control.setAttribute('title', 'Dismiss');
-    control.setAttribute('size', '1.75rem');
+    // Owner annotation 2026-12-14: the titlebar must match every other message
+    // titlebar height. The row is a flex box that grows to its tallest child,
+    // and the titlebar's line box is 22.5px (15px * 1.5) — the framework's
+    // default 2rem and the old 1.75rem (35px at the 20px root) both outgrew it
+    // and pushed the header ~12.5px taller than the same header without a
+    // Dismiss. 1.125rem = 22.5px = the line box: control and text share one
+    // row height, measured gate spec/ui/playwright/titlebar-dismiss-height-playwright.mjs.
+    control.setAttribute('size', '1.125rem');
     control.setAttribute('duration', '0');
 
     const read = typeof isRead === 'function' ? isRead(frame) : Boolean(frame?.read_at);

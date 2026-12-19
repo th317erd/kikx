@@ -372,6 +372,18 @@ export class KikxChatView extends HTMLElement {
     return true;
   }
 
+  // Send-path contract (owner's send-scroll cut-off, red-reproduced
+  // 2026-12-16): sending must leave the VENDOR follow engaged, not just the
+  // app-level lock — otherwise the sent frame's later growth (entry
+  // animation, images, reply placeholder) is never pinned and the view stops
+  // at the titlebar. Mirrors the appendLiveFrame/showLatestFrames passthrough
+  // style: the shared scrollview owns the real behavior.
+  pinToEnd() {
+    if (this._canUseShared() && this._scrollview)
+      return this._scrollview.pinToEnd() === true;
+    return false;
+  }
+
   showLatestFrames() {
     if (this._canUseShared() && this._scrollview)
       return this._scrollview.showLatestFrames();

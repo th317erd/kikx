@@ -107,6 +107,29 @@ test('shutdown prevents a not-yet-started tool call from executing', async () =>
   assert.equal(frameEngine.toArray().some((frame) => frame.content?.phase === 'result'), false);
 });
 
+test('force-killed tool calls carry the owner-exact system-interrupt message by default (directive #3, 2026-12-16)', async () => {
+  let { frameEngine, shutdownState, executor, context } = createLifecycleHarness();
+  context.services.gate = new Promise(() => {});
+  let SlowToolClass = class extends SlowTool {
+    constructor(executionContext) {
+      super();
+      this.context = executionContext;
+    }
+  };
+
+  executor.executeTool({ toolName: 'slow-tool', ToolClass: SlowToolClass, input: {}, context }).catch(() => {});
+  await waitFor(() => shutdownState.inFlight().length === 1);
+
+  let remaining = shutdownState.abandonRemaining();
+  await executor.failInterruptedToolCalls(remaining);
+
+  let result = frameEngine.toArray().find((frame) => frame.content?.phase === 'result');
+  let got = String(result?.content?.error?.message ?? result?.content?.message ?? '');
+  assert.equal(got, 'Interrupted by system... please repeat tool call to try again.',
+    'the default force-kill message must be the exact owner-specified string (failure, why, retry prompt)');
+  assert.doesNotMatch(got, /server restart/i, 'no restart narrative in the tool family either');
+});
+
 test('deadline abandonment writes an explicit failed result and closes the call', async () => {
   let { frameEngine, shutdownState, executor, context } = createLifecycleHarness();
   context.services.gate = new Promise(() => {});
@@ -122,7 +145,7 @@ test('deadline abandonment writes an explicit failed result and closes the call'
 
   let remaining = shutdownState.abandonRemaining();
   await executor.failInterruptedToolCalls(remaining, {
-    message: 'Execution interrupted. Command was NOT completed successfully.',
+    message: 'Interrupted by system... please repeat tool call to try again.',
   });
 
   let call = frameEngine.toArray().find((frame) => frame.content?.phase === 'call');
@@ -131,5 +154,6 @@ test('deadline abandonment writes an explicit failed result and closes the call'
   assert.equal(call.content.status, 'error', 'the durable call frame must be marked failed');
   assert.equal(call.state.status, 'error', 'the durable call state must be marked failed');
   assert.equal(result.content.status, 'error');
-  assert.match(result.content.message, /NOT completed successfully/);
+  assert.equal(result.content.message, 'Interrupted by system... please repeat tool call to try again.',
+    'the visible result message must carry the owner-exact force-kill string (directive #3)');
 });

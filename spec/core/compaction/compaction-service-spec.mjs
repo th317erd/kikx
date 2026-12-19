@@ -471,6 +471,100 @@ test('CompactionService manual compaction creates a visible running frame and up
   assert.deepEqual(events.map((event) => event.type), [ 'compaction.started', 'compaction.completed' ]);
 });
 
+test('CompactionService manual compaction with user instructions injects them into the compactor prompt', async () => {
+  let pluginRegistry = new PluginRegistry();
+  pluginRegistry.registerAgentProvider('compactor', CompactorProvider);
+  let frameEngine = new FrameEngine({
+    clock: createClock(),
+    idGenerator: createIDs([ 'commit_1', 'commit_2', 'commit_3' ]),
+  });
+  frameEngine.merge([
+    userFrame('msg_1', 'important file /tmp/manual/app.mjs and project X details', 1),
+    userFrame('compact_cmd', '/compact Please STRIP all information related to X', 2),
+  ], { silent: true });
+  let service = new CompactionService({
+    pluginRegistry,
+    agentManager: {
+      async getAgent() {
+        return {
+          id: 'agent_1',
+          name: 'Compactor',
+          pluginID: 'compactor',
+          secrets: {},
+          config: {},
+          enabled: true,
+        };
+      },
+    },
+    clock: () => 9000,
+    idGenerator: () => 'manual_instr_1',
+    compactionAgentContextTokens: 1000,
+    estimateTokens: () => 5,
+  });
+  let services = { calls: [] };
+
+  let completed = await service.startManualCompaction({
+    session: { id: 'ses_1', participantAgentIDs: [ 'agent_1' ] },
+    frameEngine,
+    triggerFrame: frameEngine.get('compact_cmd'),
+    agent: { id: 'agent_1' },
+    services,
+    instructions: 'Please STRIP all information related to X',
+  });
+
+  assert.equal(completed.content.status, 'complete');
+  let ask = services.calls.find((call) => call.method === 'compactor.ask');
+  assert.ok(ask, 'the compactor must have been asked');
+  assert.match(ask.prompt, /During compaction, please strictly follow these guidelines from the user: Please STRIP all information related to X/,
+    'the user-supplied compaction instructions must ride the compactor prompt');
+});
+
+test('CompactionService manual compaction without instructions carries no user-guideline text', async () => {
+  let pluginRegistry = new PluginRegistry();
+  pluginRegistry.registerAgentProvider('compactor', CompactorProvider);
+  let frameEngine = new FrameEngine({
+    clock: createClock(),
+    idGenerator: createIDs([ 'commit_1', 'commit_2', 'commit_3' ]),
+  });
+  frameEngine.merge([
+    userFrame('msg_1', 'important file /tmp/manual/app.mjs', 1),
+    userFrame('compact_cmd', '/compact', 2),
+  ], { silent: true });
+  let service = new CompactionService({
+    pluginRegistry,
+    agentManager: {
+      async getAgent() {
+        return {
+          id: 'agent_1',
+          name: 'Compactor',
+          pluginID: 'compactor',
+          secrets: {},
+          config: {},
+          enabled: true,
+        };
+      },
+    },
+    clock: () => 9000,
+    idGenerator: () => 'manual_instr_2',
+    compactionAgentContextTokens: 1000,
+    estimateTokens: () => 5,
+  });
+  let services = { calls: [] };
+
+  let completed = await service.startManualCompaction({
+    session: { id: 'ses_1', participantAgentIDs: [ 'agent_1' ] },
+    frameEngine,
+    triggerFrame: frameEngine.get('compact_cmd'),
+    agent: { id: 'agent_1' },
+    services,
+  });
+
+  assert.equal(completed.content.status, 'complete');
+  let ask = services.calls.find((call) => call.method === 'compactor.ask');
+  assert.ok(ask, 'the compactor must have been asked');
+  assert.doesNotMatch(ask.prompt, /guidelines from the user/, 'no user-guideline text without instructions');
+});
+
 test('CompactionService triggers off the smallest participant window resolved from agents', async () => {
   let pluginRegistry = new PluginRegistry();
   pluginRegistry.registerAgentProvider('compactor', CompactorProvider);

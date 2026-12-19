@@ -12,7 +12,7 @@ import { addFrameToBatch, addTouchedFrameIDs, renderedFrameIDsFor } from './fram
 import { syncThinkingRack } from './kikx-frame-scroll.mjs';
 import { refreshSubSessionCards } from './kikx-sub-session-frame.mjs';
 import { pruneMissingSessionsFromStack } from './kikx-navigation.mjs';
-import { CONNECTED_STATUS, setConnectionStatus } from './runtime-events-connection.mjs';
+import { CONNECTED_STATUS, evaluateHeartbeatSeq, setConnectionStatus } from './runtime-events-connection.mjs';
 import { frameMatchesWindowFilters } from '../../shared/frame-window-filters.mjs';
 
 export {
@@ -73,15 +73,25 @@ function dispatchRuntimeEvent(app, event) {
 
   let data = parsed.data;
 
+  // Every delivered (non-heartbeat) event widens the detector's window that
+  // evaluateHeartbeatSeq compares against the server's emitted-event seq.
+  if (data.type !== 'heartbeat')
+    app._sseEventsBetweenHeartbeats = (app._sseEventsBetweenHeartbeats || 0) + 1;
+
   if (data.type === 'connected' || data.type === 'open') {
     setConnectionStatus(app, CONNECTED_STATUS, 'ready');
     return;
   }
 
   // Keepalive from the server (see runtime-events-connection.mjs); liveness was
-  // already recorded by the dispatcher. Nothing in the UI depends on it.
-  if (data.type === 'heartbeat')
+  // already recorded by the dispatcher. The heartbeat now also carries the
+  // server's emitted-event sequence: advancing seq with zero deliveries in the
+  // window means THIS subscription died behind healthy heartbeats (owner issue
+  // #3) -> resubscribe + resync immediately.
+  if (data.type === 'heartbeat') {
+    evaluateHeartbeatSeq(app, data);
     return;
+  }
 
   if (data.type === 'tokens.updated') {
     setTokenUsage(data.tokenUsage || {}, data.totalTokensUsed, app._state, data.sessionTokenUsage || null);

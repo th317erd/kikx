@@ -7,7 +7,7 @@ export class CompactCommand {
     this.context = context;
   }
 
-  async execute({ frame, session, services }) {
+  async execute({ command, args, frame, session, services } = {}) {
     let compactionService = services?.compactionService || services?.context?.require?.('compactionService');
     if (!compactionService)
       throw new Error('/compact requires a compaction service');
@@ -20,11 +20,18 @@ export class CompactCommand {
     if (!frameEngine)
       throw new Error('/compact requires an active frame engine');
 
+    // Owner ask (2026-12-19): `/compact <instructions>` — the trailing text is
+    // forwarded to the compaction bot, which quotes it verbatim after its
+    // standard instructions ("During compaction, please strictly follow these
+    // guidelines from the user: ...").
+    let instructions = typeof args === 'string' && args.trim() !== '' ? args.trim() : undefined;
+
     compactionService.startManualCompaction({
       session: session || entry?.session,
       frameEngine,
       triggerFrame: frame,
       services,
+      ...(instructions ? { instructions } : {}),
     });
 
     return {

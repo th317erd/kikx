@@ -82,7 +82,7 @@ export async function advanceAgentNextStep(input, context = {}) {
       try {
         let todoState = await store.getTodoState(targetAgentID);
         let todoItems = Array.isArray(todoState?.items) ? todoState.items : [];
-        let acceptCount = todoItems.filter((item) => item?.status === 'complete').length;
+        let acceptCount = countCompletedTodos(todoItems);
         let guard = nextStallGuardState(record[SCRIPT_STALL_GUARD_FIELD], { lap: pc.lap, acceptCount });
         if (typeof agentManager.updateAgent === 'function')
           await agentManager.updateAgent(targetAgentID, { [SCRIPT_STALL_GUARD_FIELD]: guard });
@@ -115,4 +115,19 @@ export async function advanceAgentNextStep(input, context = {}) {
       lap: pc.lap,
     },
   };
+}
+
+// Accepted work is any completed todo, at every nesting depth — child todos
+// (hierarchy, 2026-12-19) count as progress the same way top-level ones do.
+export function countCompletedTodos(items) {
+  let count = 0;
+  for (let item of Array.isArray(items) ? items : []) {
+    if (!item)
+      continue;
+    if (item.status === 'complete')
+      count += 1;
+    if (Array.isArray(item.children))
+      count += countCompletedTodos(item.children);
+  }
+  return count;
 }

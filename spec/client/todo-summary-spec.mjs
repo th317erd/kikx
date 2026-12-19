@@ -39,6 +39,26 @@ test('extractTodoItems parses an object, a JSON string, and a bare list', () => 
   assert.deepEqual(extractTodoItems(null), []);
 });
 
+test('findTodoTitle resolves descendants at any nesting depth by id', () => {
+  let items = [
+    {
+      id: 'root',
+      title: 'Root',
+      children: [
+        {
+          id: 'mid',
+          title: 'Mid',
+          children: [
+            { id: 'deep', title: 'Deep leaf', children: [ { id: 'deeper', title: 'Deeper leaf', children: [] } ] },
+          ],
+        },
+      ],
+    },
+  ];
+  assert.equal(findTodoTitle(items, 'deep'), 'Deep leaf');
+  assert.equal(findTodoTitle(items, 'deeper'), 'Deeper leaf');
+});
+
 test('findTodoTitle resolves top-level and one-level sub-items by id', () => {
   assert.equal(findTodoTitle(TODO_STATE.items, '2e6fa071-79fd-464e-b758-bcb0ffaee290'), 'Verify compaction fix');
   assert.equal(findTodoTitle(TODO_STATE.items, 'child-1'), 'Capture live request');
