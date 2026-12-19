@@ -169,3 +169,18 @@ export class KikxThreadPageSource {
     };
   }
 }
+
+// Keep the vendor scrollview's page registry in step with a grown source: a
+// session can gain frames while its thread is open, growing totalPages past
+// what setSource sized (Vetro 2026-12-19: 2 -> 98 pages, 574 live frames parked
+// because preloadPage() clamped to the OLD last page). Returns true when pages
+// were added to the element.
+export function syncScrollviewPageCount(element, source) {
+  if (!element || !source)
+    return false;
+  let want = Math.max(0, Math.trunc(Number(source.totalPages) || 0));
+  let have = Array.isArray(element.pages) ? element.pages.length : 0;
+  if (want <= have)
+    return false;
+  return typeof element.syncPageCount === 'function' && element.syncPageCount() === true;
+}

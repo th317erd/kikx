@@ -8,7 +8,7 @@ import { captureFrameListAnchor, frameItemTopWithinList, restoreFrameListAnchor 
 // Extracted when this file crossed the 800-line hard cap (fix (b) arc).
 import { captureFilterAnchor, captureVisibleFrameAnchor, restoreFilterAnchor } from './kikx-frame-list-anchors.mjs';
 import { markFrameListProgrammaticWrite } from './frame-scroll-programmatic.mjs';
-import { KikxThreadPageSource } from './kikx-thread-page-source.mjs';
+import { KikxThreadPageSource, syncScrollviewPageCount } from './kikx-thread-page-source.mjs';
 import { createLocalFrameSource } from './kikx-chat-local-source.mjs';
 import { frameMatchesWindowFilters } from '../../shared/frame-window-filters.mjs';
 import { defaultFrameFilters, normalizeFrameFilters, windowFiltersAreDefault } from '../lib/frame-filters.mjs';
@@ -178,6 +178,7 @@ export class KikxChatScrollView {
     if (Number.isFinite(freshTotal) && freshTotal > this.pageSource.totalRawFrames) {
       this.pageSource.totalRawFrames = freshTotal;
       this.pageSource.totalPages = Math.ceil(freshTotal / this.pageSource.pageSize);
+      this._syncElementPageCount();
     }
     this._pinAfterGrow = pinBottom === true;
     // Fix (b): drop search-poisoned height estimates BEFORE the pin computes
@@ -573,6 +574,7 @@ export class KikxChatScrollView {
     if (Number.isFinite(total) && total > this.pageSource.totalRawFrames) {
       this.pageSource.totalRawFrames = total;
       this.pageSource.totalPages = Math.ceil(total / this.pageSource.pageSize);
+      this._syncElementPageCount();
     }
     // Fix (b): the deferred bottom pin fires on the FIRST frames sync after
     // the clear's reload lands — growth or not. Keying it to growth never
@@ -671,8 +673,22 @@ export class KikxChatScrollView {
     }
   }
 
+  // Keep the vendor's page registry in step with a grown source. The session
+  // can gain frames while the thread is open: pageSource.totalPages grows past
+  // what the scrollview was mounted with, and the vendor's `pages` array (sized
+  // at setSource) does not. Without this, _flushPendingLiveFrames targets
+  // pages[lastPage] = undefined, preloadPage() clamps to the OLD last page
+  // (already loaded) and every live frame parks in _pendingLiveFrames forever
+  // — "Connected" but frozen (Vetro, 2026-12-19: 2 -> 98 pages, 574 parked).
+  _syncElementPageCount() {
+    return syncScrollviewPageCount(this.element, this.pageSource);
+  }
+
   _flushPendingLiveFrames() {
-    if (!this.element || !this.pageSource || this._pendingLiveFrames.size === 0)
+    if (!this.element || !this.pageSource)
+      return false;
+    this._syncElementPageCount();
+    if (this._pendingLiveFrames.size === 0)
       return false;
 
     let lastPage = Math.max(0, this.pageSource.totalPages - 1);
