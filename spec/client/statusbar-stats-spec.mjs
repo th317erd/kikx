@@ -60,13 +60,16 @@ const {
 // A small tree with deliberately different counts per session, so "different for two
 // different sessions" is a real assertion rather than a coincidence:
 //
-//   alpha     messages 10, agents a1+a2              -> 2 agents
+//   alpha     messages 10, agents a1+a2              -> subtree agents a1,a2,a3
 //     beta    messages  4, agents a1                 -> (child of alpha)
 //       gamma messages  1, agents a3                 -> (child of beta: depth 2)
 //   delta     messages  2, agents a2+a4              -> 2 agents, separate root
 //
-// alpha's subtree is beta + gamma => 2 descendants. Workspace totals: 4 sessions,
-// 17 messages, 4 distinct agents (a1..a4).
+// alpha's subtree is beta + gamma => 2 descendants, 15 messages (10+4+1).
+// Workspace totals: 4 sessions, 17 messages, 4 distinct agents (a1..a4).
+// OWNER (2026-12-19): every in-session cell counts the SUBTREE — "the current
+// Session and all child sessions" — so alpha's row is 2 / 2 / 15 / 3, not the
+// session alone.
 const SESSIONS = [
   { id: 'alpha', title: 'Alpha', parentSessionID: null, messageCount: 10, participantAgentIDs: [ 'a1', 'a2' ] },
   { id: 'beta', title: 'Beta', parentSessionID: 'alpha', messageCount: 4, participantAgentIDs: [ 'a1' ] },
@@ -107,38 +110,46 @@ test('at the workspace root the bar totals every session the client holds', () =
   });
 });
 
-test('the root total equals the sum of its sessions, for every cell', () => {
-  // The invariant that makes the bar explainable: drill into any session and the
-  // numbers you saw at the root have to add up. SESSIONS counts sessions, and AGENTS
-  // is deduplicated across the workspace, so both are compared against the session
-  // list rather than against a sum of per-session agent counts.
+test('a session\'s cells cover exactly its subtree — nothing inside it is missed, nothing outside it leaks', () => {
+  // Owner (2026-12-19) moved the contract from single-session to subtree
+  // cells, so the old "root == sum of sessions" invariant (which held only
+  // because cells were disjoint single sessions) is replaced by the one that
+  // explains subtree scoping: alpha's numbers are alpha+beta+gamma and must
+  // exclude delta's rows entirely.
   let root = cellsToMap(buildStatusBarStats({ sessions: SESSIONS, questions: QUESTIONS, currentSessionID: null }));
-  let perSession = SESSIONS.map((session) =>
-    cellsToMap(buildStatusBarStats({ sessions: SESSIONS, questions: QUESTIONS, currentSessionID: session.id })));
+  let alpha = cellsToMap(buildStatusBarStats({ sessions: SESSIONS, questions: QUESTIONS, currentSessionID: 'alpha' }));
+  let delta = cellsToMap(buildStatusBarStats({ sessions: SESSIONS, questions: QUESTIONS, currentSessionID: 'delta' }));
 
-  assert.equal(root.MESSAGES, perSession.reduce((total, cells) => total + cells.MESSAGES, 0));
-  assert.equal(root['OPEN QUESTIONS'], perSession.reduce((total, cells) => total + cells['OPEN QUESTIONS'], 0));
-  assert.equal(root.SESSIONS, perSession.length);
+  // The two ROOT subtrees partition the workspace's messages: 15 + 2 = 17.
+  assert.equal(root.MESSAGES, alpha.MESSAGES + delta.MESSAGES);
+  assert.equal(alpha.MESSAGES, 15, 'alpha subtree = 10 + 4 + 1; delta\'s 2 stay out');
+  assert.equal(alpha.SESSIONS, 2, 'beta + gamma are descendants; delta is not');
+  assert.equal(alpha.AGENTS, 3, 'a1 + a2 + a3 — gamma\'s a3 included, delta\'s a4 excluded');
 });
 
-test('in a session the bar follows that session, not the workspace', () => {
+test('in a session the bar counts that session\'s SUBTREE, not itself alone and not the workspace', () => {
   let alpha = buildStatusBarStats({ sessions: SESSIONS, questions: QUESTIONS, currentSessionID: 'alpha' });
 
   assert.equal(alpha.scopeKind, 'session');
   assert.deepEqual(cellsToMap(alpha), {
     SESSIONS: 2, // beta + gamma, excluding alpha itself
-    'OPEN QUESTIONS': 2, // q1, q2
-    MESSAGES: 10,
-    AGENTS: 2, // a1, a2
+    // q1, q2 open; q3 (beta) is answered and q5 has no session — the subtree
+    // open count is still exactly the alpha subtree's open rows.
+    'OPEN QUESTIONS': 2,
+    MESSAGES: 15, // 10 + 4 + 1 — the children this bar is scoped to
+    AGENTS: 3, // a1, a2 (alpha) + a3 (gamma), deduplicated
   });
 });
 
-test('OPEN QUESTIONS counts only the CURRENT session, never its children', () => {
-  // beta has q3 but it is answered; its child gamma has none. A rollup that walked
-  // descendants would leak alpha's or delta's questions into this number.
+test('OPEN QUESTIONS counts the CURRENT subtree and never a session outside it', () => {
+  // Owner (2026-12-19): children ARE in scope now, so the discriminator moved
+  // outward: beta's subtree is beta+gamma — q3 (beta) is answered and gamma
+  // has none, so 0 open; alpha's and delta's questions must not bleed in.
+  // MESSAGES is the subtree's: beta 4 + gamma 1 = 5, alpha's 10 excluded.
   let beta = buildStatusBarStats({ sessions: SESSIONS, questions: QUESTIONS, currentSessionID: 'beta' });
   assert.equal(cellsToMap(beta)['OPEN QUESTIONS'], 0);
-  assert.equal(cellsToMap(beta).MESSAGES, 4);
+  assert.equal(cellsToMap(beta).MESSAGES, 5);
+  assert.equal(cellsToMap(beta).SESSIONS, 1, 'gamma is the only child');
 });
 
 test('navigating between sessions changes the numbers (owner: "changes for each session navigation")', () => {
@@ -286,7 +297,9 @@ test('the rendered bar changes when the stack moves into a session', () => {
 
   let valuesOf = (el) => Array.from(el.querySelectorAll('.kikx-statusbar__stat-value')).map((n) => n.textContent);
   assert.deepEqual(valuesOf(atRoot), [ '4', '3', '17', '4' ]);
-  assert.deepEqual(valuesOf(inAlpha), [ '2', '2', '10', '2' ]);
+  // Subtree cells (owner 2026-12-19): 15 messages (10+4+1), 3 agents
+  // (a1, a2, a3) — the children alpha owns, and only them.
+  assert.deepEqual(valuesOf(inAlpha), [ '2', '2', '15', '3' ]);
   assert.notDeepEqual(valuesOf(atRoot), valuesOf(inAlpha));
 });
 

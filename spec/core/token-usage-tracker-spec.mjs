@@ -99,6 +99,29 @@ test('TokenUsageTracker preserves constructor usage for memory-only trackers', a
   });
 });
 
+test('addTokens with sessionId attributes usage to that session, and only that session', async () => {
+  // Owner (2026-12-19): the status bar sums ONLY the current session's
+  // subtree, which requires the tracker to record WHICH session spent the
+  // tokens. At HEAD no sessionId option exists, so bySessionSnapshot() is
+  // missing/empty — this control is red until the attribution lands.
+  let tracker = new TokenUsageTracker({ clock: () => 1000 });
+  await tracker.load();
+
+  assert.equal(typeof tracker.bySessionSnapshot, 'function',
+    'the tracker must publish per-session usage');
+
+  await tracker.addTokens('svc', { tokensUsed: 7 }, { sessionId: 'alpha' });
+  await tracker.addTokens('svc', { tokensUsed: 5 }, { sessionId: 'beta' });
+  await tracker.addTokens('svc', { tokensUsed: 3 }); // unattributed stays out
+
+  let bySession = tracker.bySessionSnapshot();
+  assert.equal(bySession.alpha.svc.tokensUsed, 7);
+  assert.equal(bySession.beta.svc.tokensUsed, 5);
+  assert.equal(Object.hasOwn(bySession, 'gamma'), false);
+  assert.equal(tracker.snapshot()['svc'].tokensUsed, 15, 'the workspace aggregate still holds everything');
+  assert.equal(tracker.totalTokensUsed(), 15);
+});
+
 test('normalizeProviderUsage accepts OpenAI-style usage shapes', () => {
   assert.deepEqual(normalizeProviderUsage({
     prompt_tokens: 11,

@@ -1319,6 +1319,7 @@ test('GET /api/v1/tokens returns token usage totals', async () => {
           },
         },
         totalTokensUsed: 1234,
+        sessionTokenUsage: {},
       },
     });
   } finally {

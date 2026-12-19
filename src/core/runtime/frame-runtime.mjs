@@ -766,6 +766,7 @@ export class FrameRuntime extends EventEmitter {
     let handler = (event) => {
       this.emitRuntimeEvent('tokens.updated', event || {
         tokenUsage: typeof tokenUsage.snapshot === 'function' ? tokenUsage.snapshot() : {},
+        sessionTokenUsage: typeof tokenUsage.bySessionSnapshot === 'function' ? tokenUsage.bySessionSnapshot() : {},
       });
     };
     tokenUsage.on('updated', handler);

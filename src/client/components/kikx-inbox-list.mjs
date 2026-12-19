@@ -22,6 +22,8 @@ import {
 } from '../state/questions-state.mjs';
 import { renderInboxQuestionRow } from './kikx-question-frame.mjs';
 import { buildViewBackButton } from './kikx-view-chrome.mjs';
+import { getScopeSessionID, getSessions } from '../state/kikx-state.mjs';
+import { filterScopedQuestions } from '../state/session-scope.mjs';
 
 const { div, h3, header, h2, li, p, span, ul } = elements;
 
@@ -57,11 +59,31 @@ function readQuestionsState(app) {
   return questionsState && typeof questionsState === 'object' ? questionsState : null;
 }
 
-// The questions array is read live from the model slice. A missing slice is a
-// normal state (the view renders before the first fetch), not an error.
+// The questions array is read live from the model slice, then scoped to the
+// session subtree the owner rule grants (2026-12-19): rows a known session
+// proves outside the scope drop here even while the scoped refetch is still in
+// flight, so entering a session never flashes another subtree's questions.
+// A missing slice is a normal state (the view renders before the first fetch),
+// not an error.
 function readQuestions(app) {
+  let state = app?._state;
   let questions = readQuestionsState(app)?.questions;
-  return Array.isArray(questions) ? questions : [];
+  let rows = Array.isArray(questions) ? questions : [];
+  if (!state)
+    return rows;
+
+  let scope = getScopeSessionID(state);
+  if (!scope)
+    return rows;
+
+  try {
+    return filterScopedQuestions(rows, scope, getSessions(state));
+  } catch (_error) {
+    // Navigation present but the session list not loaded yet: the scope is
+    // unevaluable, and filterScopedQuestions keeps unknown owners anyway —
+    // this branch only exists so a partial state cannot throw mid-render.
+    return rows;
+  }
 }
 
 /**

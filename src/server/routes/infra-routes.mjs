@@ -135,6 +135,11 @@ export async function handleInfraRoutes({ request, response, url, context }) {
         totalTokensUsed: typeof tokenUsage.totalTokensUsed === 'function'
           ? tokenUsage.totalTokensUsed()
           : totalTokensUsed(snapshot),
+        // Per-session attribution for the status bar's scoped cell; older
+        // clients that ignore the field keep reading the aggregate.
+        sessionTokenUsage: typeof tokenUsage.bySessionSnapshot === 'function'
+          ? tokenUsage.bySessionSnapshot()
+          : {},
       },
     });
     return true;

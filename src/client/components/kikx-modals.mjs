@@ -4,9 +4,48 @@ import { elements } from '../lib/aeor-ui.mjs';
 import { createIcon } from '../lib/icons.mjs';
 import {
   getAgents,
+  getScopeSessionID,
   getSelectedAgentProvider,
+  getSessions,
   getTeams,
 } from '../state/kikx-state.mjs';
+import { effectiveSessionAgentIDs, effectiveSessionTeamIDs } from '../../shared/session-actors.mjs';
+
+// Owner (2026-12-19): the Agents/Teams bodies scope BY DEFAULT. The views
+// always passed their filtered lists, but `repaintAgentManagerBody` (every
+// filter-pill click) and the modal shell call these with NO list, so the
+// default — the global catalogue — rendered every agent/team in the
+// workspace. The default is now the effective set for the scope session
+// (own + ancestors, the ownership rule), the workspace catalogue only at the
+// root, and an ACTIVE scope with no effective ids renders the honest zero
+// state instead of falling back to everything.
+function scopedAgentsForState(state) {
+  let all = getAgents(state);
+  let scope = getScopeSessionID(state);
+  if (!scope)
+    return all;
+
+  let byID = {
+    ...(state?.deletedSessionDetailsByID || {}),
+    ...(state?.sessionDetailsByID || {}),
+  };
+  let ids = new Set(effectiveSessionAgentIDs(scope, (id) => byID[id] || null));
+  return all.filter((agent) => ids.has(agent.id));
+}
+
+function scopedTeamsForState(state) {
+  let all = getTeams(state);
+  let scope = getScopeSessionID(state);
+  if (!scope)
+    return all;
+
+  let byID = {
+    ...(state?.deletedSessionDetailsByID || {}),
+    ...(state?.sessionDetailsByID || {}),
+  };
+  let ids = new Set(effectiveSessionTeamIDs(scope, (id) => byID[id] || null));
+  return all.filter((team) => ids.has(team.id));
+}
 import { agentFilterPills, filterAgents } from './agent-list-model.mjs';
 import { masterRankByAgentID } from './master-agent-helpers.mjs';
 import { compactionBotRankByAgentID } from './compaction-bot-helpers.mjs';
@@ -89,7 +128,7 @@ export function buildAgentManager(app) {
   );
 }
 
-export function buildAgentManagerContent(app, agents = getAgents(app._state)) {
+export function buildAgentManagerContent(app, agents = scopedAgentsForState(app._state)) {
   return [
     div.class('kikx-agent-manager')(buildAgentManagerBody(app, agents)),
     buildAgentManagerFooter(app),
@@ -109,7 +148,7 @@ export function buildAgentManagerFooter(app) {
 // just this content without rebuilding the modal element (which replays the
 // modal's open animation and looks like a close/reopen). The footer lives in
 // buildAgentManagerFooter().
-export function buildAgentManagerBody(app, allAgents = getAgents(app._state)) {
+export function buildAgentManagerBody(app, allAgents = scopedAgentsForState(app._state)) {
   let filter = app._state.agentFilter || 'all';
   let pills = agentFilterPills(allAgents, app._state.agentProviders);
 
@@ -137,7 +176,10 @@ export function buildAgentManagerBody(app, allAgents = getAgents(app._state)) {
         .onClick(() => app._setAgentFilter(pill.id))(pill.label)),
     ),
     allAgents.length === 0
-      ? p.class('kikx-muted')('No agents.')
+      // A zero under an active scope means "none in this subtree" — saying
+      // plain 'No agents.' would invite the reader to conclude the workspace
+      // has none, which is exactly the confusion this scoping closes.
+      ? p.class('kikx-muted')(getScopeSessionID(app._state) ? 'No agents in this session scope.' : 'No agents.')
       : agents.length === 0
         ? p.class('kikx-muted')('No agents match this filter.')
         : ul.class('kikx-agent-list')(
@@ -231,7 +273,7 @@ export function buildTeamManager(app) {
   );
 }
 
-export function buildTeamManagerBody(app, teams = getTeams(app._state)) {
+export function buildTeamManagerBody(app, teams = scopedTeamsForState(app._state)) {
   return div.class('kikx-agent-manager kikx-team-manager')(
     teams.length === 0
       ? p.class('kikx-muted')('No teams.')

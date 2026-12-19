@@ -33,6 +33,7 @@ import { scheduleAnimationFrame } from './kikx-app-helpers.mjs';
 import { elements } from '../lib/aeor-ui.mjs';
 import { getQuestionsState, getScopeSessionID, getSessions, navigateInbox } from '../state/kikx-state.mjs';
 import { unreadQuestionCount } from '../state/questions-state.mjs';
+import { filterScopedQuestions } from '../state/session-scope.mjs';
 import {
   buildSessionObjectItems,
   buildSidebarSessionObjects,
@@ -145,8 +146,22 @@ export function buildRailTabDescriptors(app, railRows = []) {
       name: 'inbox',
       label: 'Inbox',
       count: (viewState) => {
-        const unread = unreadQuestionCount(getQuestionsState(viewState).questions || []);
-        return unread > 0 ? unread : null;
+        // Scoped with the same rule the list renders through (owner,
+        // 2026-12-19): the badge may not count a question the Inbox would
+        // not show, so it filters to the current session's subtree first.
+        // A half-loaded state must not throw inside the shell's render pass,
+        // so a failed evaluation degrades to the raw count rather than
+        // blanking the app through the error boundary.
+        try {
+          const rows = getQuestionsState(viewState).questions || [];
+          const scope = getScopeSessionID(viewState);
+          const scoped = scope ? filterScopedQuestions(rows, scope, getSessions(viewState)) : rows;
+          const unread = unreadQuestionCount(scoped);
+          return unread > 0 ? unread : null;
+        } catch (_error) {
+          const unread = unreadQuestionCount(getQuestionsState(viewState).questions || []);
+          return unread > 0 ? unread : null;
+        }
       },
       badgeLabel: (count) => `Inbox, ${count} unread questions`,
       onSelect: () => {
@@ -155,6 +170,10 @@ export function buildRailTabDescriptors(app, railRows = []) {
         // (glue: applyInboxPresetToApp in kikx-navigation).
         applyInboxPresetToApp(app);
         navigateInbox(state);
+        // Refetch AFTER the push so the request carries the scope the view is
+        // open under (fetchQuestions keys on getScopeSessionID, which walks
+        // past the view entry to the session underneath it).
+        app._loadQuestions?.({ complete: true });
         app._requestRender?.('rail-tab');
       },
     },

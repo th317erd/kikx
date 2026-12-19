@@ -253,6 +253,60 @@ export function filterItemsInScope(viewerSessionID, items, sessions = []) {
   return createSessionScope(viewerSessionID, sessions).filter(items);
 }
 
+// ---------------------------------------------------------------------------
+// Question rows and the scope rule (owner, 2026-12-19)
+// ---------------------------------------------------------------------------
+// The Inbox, its rail badge and the live `question.*` ingest all answer ONE
+// question: does this row belong to the viewer's subtree? Two trust levels,
+// deliberately not collapsed:
+//
+//   filterScopedQuestions(...)          RENDER rule. A fetch was already
+//     scoped server-side against the FULL tree, so a row whose session this
+//     client merely does not hold (beyond the 50-row page cap) stays — only a
+//     row this client KNOWS is outside the subtree is provable leak and drops.
+//     `failClosedForUnknown: true` INVERTS that for the ungated SSE channel:
+//     an unknown owner there is unverifiable, so it drops, exactly like a
+//     scoped fetch would never have returned it.
+//
+// A row already held by the model is never gated on re-entry: an answer to a
+// question this tab already shows must land whatever its owner resolves to.
+
+/** Is `sessionID` inside `{viewer} ∪ descendants(viewer)`? Unknown ids say no. */
+export function isSessionInScope(sessionID, viewerSessionID, sessions = []) {
+  let viewer = normalizeSessionID(viewerSessionID);
+  let id = normalizeSessionID(sessionID);
+  if (!viewer || !id)
+    return false;
+
+  return descendantSessionIDs(viewer, Array.isArray(sessions) ? sessions : []).includes(id);
+}
+
+/**
+ * Keep the rows this viewer may see, in the caller's order. With no active
+ * scope (workspace root) every row is kept — the root IS the global scope.
+ */
+export function filterScopedQuestions(questions, viewerSessionID, sessions = [], options = {}) {
+  let rows = Array.isArray(questions) ? questions : [];
+  let viewer = normalizeSessionID(viewerSessionID);
+  if (!viewer)
+    return rows;
+
+  let scope = descendantSessionIDs(viewer, Array.isArray(sessions) ? sessions : []);
+  let scopeSet = new Set(scope);
+  let known = new Set((Array.isArray(sessions) ? sessions : []).map((session) => normalizeSessionID(session?.id)));
+
+  return rows.filter((row) => {
+    let id = normalizeSessionID(row?.sessionID);
+    if (id && scopeSet.has(id))
+      return true;
+
+    // Known-outside is a provable leak; unknown is only droppable on an
+    // untrusted channel (the option), because a scoped fetch may legitimately
+    // have delivered a descendant this client's page cap never listed.
+    return !known.has(id) && options.failClosedForUnknown !== true;
+  });
+}
+
 /** Sessions the viewer may see, in the caller's order. */
 export function filterSessionsInScope(viewerSessionID, sessions = []) {
   let rows = Array.isArray(sessions) ? sessions : [];

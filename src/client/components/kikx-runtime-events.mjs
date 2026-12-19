@@ -1,9 +1,10 @@
 'use strict';
 
-import { forgetDeletedSession, isCollapsed, recordDeletedSession, setTokenUsage, upsertFrames, upsertSession } from '../state/kikx-state.mjs';
+import { forgetDeletedSession, getScopeSessionID, getSessions, isCollapsed, recordDeletedSession, setTokenUsage, upsertFrames, upsertSession } from '../state/kikx-state.mjs';
 import { applyThinkingFrame } from '../state/thinking-state.mjs';
 import { applyQuestionEvent, applyQuestionsFetch } from '../state/questions-state.mjs';
 import { isDeletedSession } from '../state/session-state-utils.mjs';
+import { filterScopedQuestions } from '../state/session-scope.mjs';
 import { guardClientOperation, reportClientError } from '../lib/error-boundary.mjs';
 import { scheduleAnimationFrame, parseRuntimeEventResult } from './kikx-app-helpers.mjs';
 import { refreshPluginsData } from './kikx-settings-plugins-section.mjs';
@@ -83,7 +84,7 @@ function dispatchRuntimeEvent(app, event) {
     return;
 
   if (data.type === 'tokens.updated') {
-    setTokenUsage(data.tokenUsage || {}, data.totalTokensUsed, app._state);
+    setTokenUsage(data.tokenUsage || {}, data.totalTokensUsed, app._state, data.sessionTokenUsage || null);
     return;
   }
 
@@ -478,13 +479,43 @@ function processFrameRuntimeEvents(app) {
 // --- Ask-user questions ---------------------------------------------------
 
 // Applied to the client model, then rendered. `question.answered`/`updated` for
-// a question this tab never fetched are harmless: the model upserts by id.
+// a question this tab never fetched are harmless: the model upserts by id —
+// UNLESS the row is out of scope: the SSE channel is global, and owner
+// (2026-12-19) requires the Inbox to show only the current session's subtree.
+// GATE here, at ingest: a row already held is always applied (an answer to a
+// row this tab shows must land); an unknown owner drops, like a scoped fetch
+// would never have returned it (see session-scope.mjs for both rules).
 export function applyRuntimeQuestionEvent(app, data) {
   let state = app._state;
   if (!state?.questionsState)
     return;
 
-  applyQuestionEvent(state.questionsState, { type: data.type, payload: data });
+  let payload = data;
+  let scope = getScopeSessionID(state);
+  if (scope) {
+    let sessions = getSessions(state);
+    let held = new Set(
+      (Array.isArray(state.questionsState.questions) ? state.questionsState.questions : [])
+        .map((question) => question?.id)
+        .filter(Boolean),
+    );
+    let rows = Array.isArray(data.questions)
+      ? data.questions
+      : (data.question ? [ data.question ] : []);
+    let allowed = rows.filter((row) => (
+      (row?.id && held.has(row.id))
+      || filterScopedQuestions([ row ], scope, sessions, { failClosedForUnknown: true }).length === 1
+    ));
+
+    if (allowed.length === 0)
+      return;
+
+    payload = Array.isArray(data.questions)
+      ? { ...data, questions: allowed }
+      : { ...data, question: allowed[0] };
+  }
+
+  applyQuestionEvent(state.questionsState, { type: data.type, payload });
 
   // A terminal event used to clear the answer draft right here — which threw
   // away text the user was still typing the moment an agent revoked or another
@@ -509,7 +540,11 @@ export function fetchQuestions(app, options = {}) {
   if (!state?.questionsState)
     return Promise.resolve();
 
-  let rootSessionID = state.selectedSessionID || '';
+  // Owner (2026-12-19): scope by the session UNDER the stack top — a VIEW
+  // entry (the Inbox itself) carries sessionID null by construction, so
+  // selectedSessionID (which navigation clears to '' on any view) silently
+  // widened this fetch to the whole workspace the moment the Inbox opened.
+  let rootSessionID = getScopeSessionID(state) || '';
   let key = rootSessionID || '*';
   if (app._questionsFetch?.key === key)
     return app._questionsFetch.promise;

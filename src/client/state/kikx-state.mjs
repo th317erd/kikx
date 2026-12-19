@@ -182,6 +182,10 @@ export const kikxState = new ReactiveState({
   teamStatus: '',
   teamStatusKind: 'pending',
   tokenUsage: {},
+  // Per-session attribution (owner 2026-12-19): { sessionID: { serviceKey:
+  // { tokensUsed, ... } } } — the bar sums ONLY the current session's subtree
+  // from here; tokenUsage/totalTokensUsed stay the workspace aggregate.
+  sessionTokenUsage: {},
   totalTokensUsed: 0,
   navigationStack: createNavigationStack(),
   // Ask-user Inbox state (plan §6). Kept as a nested slice so the inbox can be
@@ -501,12 +505,14 @@ export function upsertFrames(framesBySessionID, state = kikxState) {
   applySessionSnapshot(state, upsertFramesState(state, framesBySessionID));
 }
 
-export function setTokenUsage(tokenUsage, totalTokensUsed = null, state = kikxState) {
+export function setTokenUsage(tokenUsage, totalTokensUsed = null, state = kikxState, sessionTokenUsage = null) {
   let snapshot = normalizeTokenUsageSnapshot(tokenUsage);
   state.tokenUsage = snapshot;
   state.totalTokensUsed = totalTokensUsed == null
     ? totalTokensUsedFromSnapshot(snapshot)
     : normalizeNonNegativeInteger(totalTokensUsed);
+  if (sessionTokenUsage && typeof sessionTokenUsage === 'object' && !Array.isArray(sessionTokenUsage))
+    state.sessionTokenUsage = sessionTokenUsage;
 }
 
 export function resetSessionState(state = kikxState) {

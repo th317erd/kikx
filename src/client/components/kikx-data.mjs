@@ -590,7 +590,7 @@ export async function cancelAgents(app, target = null) {
 export async function loadTokenUsage(app) {
   try {
     let result = await getJSON(app, '/api/v1/tokens');
-    setTokenUsage(result.data?.tokenUsage || {}, result.data?.totalTokensUsed, app._state);
+    setTokenUsage(result.data?.tokenUsage || {}, result.data?.totalTokensUsed, app._state, result.data?.sessionTokenUsage || null);
     app._render();
   } catch (error) {
     app._state.status = error.message;

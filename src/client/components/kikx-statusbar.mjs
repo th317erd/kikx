@@ -18,11 +18,11 @@ import { elements } from '../lib/aeor-ui.mjs';
 import { createIcon } from '../lib/icons.mjs';
 import { formatTokenUsageTotal } from './kikx-app-helpers.mjs';
 import {
-  getCurrentSessionID,
   getQuestionsState,
+  getScopeSessionID,
   getSessions,
 } from '../state/kikx-state.mjs';
-import { buildStatusBarStats } from '../state/statusbar-stats.mjs';
+import { buildStatusBarStats, statusbarTokensUsed } from '../state/statusbar-stats.mjs';
 
 const { div, span } = elements;
 
@@ -34,19 +34,44 @@ export function buildStatusBar(app) {
   // throw here blanks the entire app, not just the bar.
   let sessions = [];
   let questions = [];
+  let tokenUsageBySession = {};
+  let totalTokensUsed = 0;
   try {
     sessions = Array.isArray(getSessions(app._state)) ? getSessions(app._state) : [];
     questions = Array.isArray(getQuestionsState(app._state)?.questions)
       ? getQuestionsState(app._state).questions
       : [];
+    tokenUsageBySession = app._state.sessionTokenUsage || {};
+    totalTokensUsed = Number(app._state.totalTokensUsed) || 0;
   } catch {
     // Leave both empty: the bar degrades to a zeroed row rather than killing the shell.
   }
 
+  // Owner (2026-12-19): scope is the session UNDER the stack top — a VIEW on
+  // top of a session carries sessionID null by construction, and the old
+  // getCurrentSessionID flipped the whole bar to workspace totals the moment
+  // the Inbox (or any view) opened. getScopeSessionID walks past view entries.
+  let scopeSessionID = (() => {
+    try {
+      return getScopeSessionID(app._state);
+    } catch {
+      return null;
+    }
+  })();
+
   let stats = buildStatusBarStats({
     sessions,
     questions,
-    currentSessionID: getCurrentSessionID(app._state),
+    currentSessionID: scopeSessionID,
+  });
+
+  // Token cell follows the SAME scope (owner, 2026-12-19): subtree sum when a
+  // session is under the stack, the workspace aggregate at the root.
+  let tokensUsed = statusbarTokensUsed({
+    scopeSessionID,
+    sessions,
+    tokenUsageBySession,
+    totalTokensUsed,
   });
 
   // Owner change (2026-11-05): the bar collapses to bare numbers joined by
@@ -75,11 +100,13 @@ export function buildStatusBar(app) {
     span.class('kikx-statusbar__spacer')(),
     span
       .class('kikx-statusbar__tokens')
-      .title('Total tracked tokens')(
+      // The title names the scope the number is FOR: an unqualified 'Total'
+      // is how a workspace-wide sum masqueraded as a session figure.
+      .title(scopeSessionID ? `Tokens for ${stats.scopeLabel} and its child sessions` : 'Total tracked tokens')(
         createIcon('tokens'),
         span
           .class('kikx-statusbar__tokens-value')
-          .textContent.bindState((state) => formatTokenUsageTotal(state.totalTokensUsed), ['totalTokensUsed'])(),
+          .textContent(formatTokenUsageTotal(tokensUsed))(),
       ),
     // Instance version, DEBUG MODE ONLY (owner task, 2026-11-07): plain value,
     // rendered only once /health answered — never "undefined" while in flight.

@@ -125,23 +125,69 @@ export function buildStatusBarStats(options = {}) {
     };
   }
 
+  // Owner (2026-12-19): EVERY cell counts the current session's SUBTREE —
+  // "the current Session and all child sessions" — never the session alone
+  // and never the workspace. `descendantSessionIDs` returns the viewer plus
+  // its subtree, and its `scope` set makes a parent cycle terminate (each id
+  // visited once) rather than loop. A current session absent from the list
+  // (deep link past the page cap) yields an empty subtree, which is the
+  // labelled zero row the error-boundary contract requires.
+  let subtree = currentSessionID ? descendantSessionIDs(currentSessionID, sessions) : [];
+  let subtreeSet = new Set(subtree);
+  let scoped = sessions.filter((session) => subtreeSet.has(session.id));
   let current = sessions.find((session) => session.id === currentSessionID) || null;
   let stats = buildSessionStats(current, { questions });
-  // Descendants at any depth, excluding the session itself: `descendantSessionIDs`
-  // returns the viewer plus its subtree, and its `scope` set makes a parent cycle
-  // terminate (each id visited once) rather than loop.
-  let descendants = current ? Math.max(0, descendantSessionIDs(currentSessionID, sessions).length - 1) : 0;
+  let descendants = Math.max(0, subtree.length - 1);
 
   return {
     scopeKind: 'session',
     scopeLabel: stats.title || stats.sessionID || currentSessionID,
     cells: freezeCells([
       { label: STATUSBAR_STAT_LABELS[0], value: descendants },
-      { label: STATUSBAR_STAT_LABELS[1], value: stats.openQuestions },
-      { label: STATUSBAR_STAT_LABELS[2], value: stats.messageCount },
-      { label: STATUSBAR_STAT_LABELS[3], value: stats.agentCount },
+      // Open questions over the whole subtree: a question asked by a child
+      // session is waiting on the same person reading this bar.
+      { label: STATUSBAR_STAT_LABELS[1], value: countOpenQuestions(scoped, questions) },
+      { label: STATUSBAR_STAT_LABELS[2], value: scoped.reduce((total, session) => total + (session.messageCount || 0), 0) },
+      { label: STATUSBAR_STAT_LABELS[3], value: countDistinctAgents(scoped) },
     ]),
   };
+}
+
+/**
+ * Tokens for one scope — the derivation the status bar's cell renders
+ * (owner, 2026-12-19): "token usage ... from ONLY the current Session and all
+ * child sessions". `tokenUsageBySession` is the per-session attribution the
+ * tracker publishes ({ sessionID: { serviceKey: { tokensUsed } } }); with no
+ * scope the workspace total stands, because the workspace IS every session.
+ */
+export function statusbarTokensUsed(options = {}) {
+  let scope = typeof options.scopeSessionID === 'string' ? options.scopeSessionID.trim() : '';
+  let total = Number(options.totalTokensUsed);
+  let workspace = Number.isFinite(total) && total >= 0 ? Math.trunc(total) : 0;
+
+  if (!scope)
+    return workspace;
+
+  let sessions = Array.isArray(options.sessions) ? options.sessions : [];
+  let subtree = new Set(descendantSessionIDs(scope, sessions));
+  let bySession = options.tokenUsageBySession && typeof options.tokenUsageBySession === 'object'
+    ? options.tokenUsageBySession
+    : {};
+
+  let sum = 0;
+  for (let sessionID of subtree) {
+    let entry = bySession[sessionID];
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry))
+      continue;
+
+    for (let service of Object.values(entry)) {
+      let tokens = Number(service?.tokensUsed);
+      if (Number.isFinite(tokens) && tokens > 0)
+        sum += Math.trunc(tokens);
+    }
+  }
+
+  return sum;
 }
 
 function freezeCells(cells) {

@@ -464,6 +464,9 @@ export function repaintAgentManagerBody(app) {
   if (!manager)
     return false;
 
+  // Scoped default (owner, 2026-12-19): repaint passes no list, so the
+  // builder's scoped default keeps this pill-swap from re-rendering the
+  // global catalogue over the session-scoped view.
   let definition = buildAgentManagerBody(app);
   let nodes = [ definition ].flat(Infinity).map((item) => item.build(document));
   manager.replaceChildren(...nodes);

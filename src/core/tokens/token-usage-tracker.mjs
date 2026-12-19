@@ -14,6 +14,29 @@ export class TokenUsageTracker extends EventEmitter {
     this.clock = options.clock || Date.now;
     this.flushOnAdd = options.flushOnAdd !== false;
     this._usage = normalizeTokenUsageSnapshot(options.usage || {});
+    // Per-session attribution, keyed by sessionID then serviceKey — the one
+    // dimension the workspace aggregate never carried, and the reason the
+    // status bar could only ever show a global sum (owner, 2026-12-19).
+    // Kept OUT of this._usage so the service-key snapshot contract (and its
+    // spec) is untouched; persisted under `_bySession` alongside it.
+    this._bySession = {};
+  }
+
+  normalizeBySession(input) {
+    if (!input || typeof input !== 'object' || Array.isArray(input))
+      return {};
+
+    let output = {};
+    for (let [ sessionID, entry ] of Object.entries(input)) {
+      if (!sessionID || !entry || typeof entry !== 'object' || Array.isArray(entry))
+        continue;
+
+      let normalized = normalizeTokenUsageSnapshot(entry);
+      if (Object.keys(normalized).length > 0)
+        output[sessionID] = normalized;
+    }
+
+    return output;
   }
 
   async load() {
@@ -21,12 +44,15 @@ export class TokenUsageTracker extends EventEmitter {
       return this.snapshot();
 
     try {
-      this._usage = normalizeTokenUsageSnapshot(await this.aeordb.getFile(this.path));
+      let stored = await this.aeordb.getFile(this.path);
+      this._bySession = this.normalizeBySession(stored?._bySession);
+      this._usage = normalizeTokenUsageSnapshot(stored);
     } catch (error) {
       if (error?.status !== 404)
         throw error;
 
       this._usage = {};
+      this._bySession = {};
     }
 
     return this.snapshot();
@@ -34,6 +60,11 @@ export class TokenUsageTracker extends EventEmitter {
 
   snapshot() {
     return cloneJSON(this._usage);
+  }
+
+  /** { sessionID: { serviceKey: { tokensUsed, ... } } } for the status bar. */
+  bySessionSnapshot() {
+    return cloneJSON(this._bySession);
   }
 
   totalTokensUsed() {
@@ -66,6 +97,28 @@ export class TokenUsageTracker extends EventEmitter {
       [key]: entry,
     };
 
+    // Session attribution when the caller knows which session spent the
+    // tokens (the agent-route plugin passes frame.sessionID). Unattributed
+    // usage stays out of _bySession rather than landing under a fake id.
+    let sessionId = typeof options.sessionId === 'string' && options.sessionId.trim() !== ''
+      ? options.sessionId.trim()
+      : null;
+    if (sessionId) {
+      let sessionEntry = this._bySession[sessionId]?.[key] || {};
+      this._bySession = {
+        ...this._bySession,
+        [sessionId]: {
+          ...(this._bySession[sessionId] || {}),
+          [key]: {
+            ...sessionEntry,
+            tokensUsed: normalizeNonNegativeInteger(sessionEntry.tokensUsed) + tokensUsed,
+            createdAt: normalizeTimestamp(sessionEntry.createdAt, now),
+            updatedAt: now,
+          },
+        },
+      };
+    }
+
     if (this.flushOnAdd && options.flush !== false)
       await this.flush({ [key]: entry });
 
@@ -74,6 +127,7 @@ export class TokenUsageTracker extends EventEmitter {
       entry: cloneJSON(entry),
       tokenUsage: this.snapshot(),
       totalTokensUsed: this.totalTokensUsed(),
+      ...(sessionId ? { sessionID: sessionId, sessionTokenUsage: this.bySessionSnapshot() } : {}),
     };
     this.emit('updated', event);
 
@@ -84,13 +138,25 @@ export class TokenUsageTracker extends EventEmitter {
     if (!this.aeordb || typeof this.aeordb.patchFile !== 'function')
       return null;
 
+    // `_bySession` rides along ONLY when it has content, so a workspace that
+    // never attributes a token sees byte-identical patches to before.
+    let withSessions = (patch === this._usage)
+      ? patch
+      : patch;
+    if (Object.keys(this._bySession).length > 0)
+      withSessions = { ...withSessions, _bySession: this._bySession };
+
     try {
-      return await this.aeordb.patchFile(this.path, patch);
+      return await this.aeordb.patchFile(this.path, withSessions);
     } catch (error) {
       if (error?.status !== 404 || typeof this.aeordb.putFile !== 'function')
         throw error;
 
-      return await this.aeordb.putFile(this.path, this._usage);
+      let body = { ...this._usage };
+      if (Object.keys(this._bySession).length > 0)
+        body._bySession = this._bySession;
+
+      return await this.aeordb.putFile(this.path, body);
     }
   }
 }

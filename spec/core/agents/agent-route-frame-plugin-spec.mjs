@@ -615,7 +615,7 @@ test('AgentRouteFramePlugin dispatches normal user messages to invited provider 
       tracked: false,
       writeTokens: 2,
     },
-    options: { updatedAt: 1000 },
+    options: { sessionId: 'ses_1', updatedAt: 1000 },
   }]);
   assert.equal(phantoms[0].id, 'think_1');
   assert.equal(phantoms[0].responseFrameID, 'agent_frame_1');

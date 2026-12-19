@@ -119,6 +119,9 @@ export class AgentRouteFramePluginBase extends BaseFramePlugin {
     if (usage.tracked !== true && tokenUsage && typeof tokenUsage.addTokens === 'function') {
       aggregateEntry = await tokenUsage.addTokens(serviceKey, usage, {
         updatedAt: this.clock(),
+        // The session that spent it — the status bar's subtree sum reads
+        // exactly this attribution (owner, 2026-12-19).
+        sessionId: frame?.sessionID || frame?.sessionId || null,
       });
     }
 
