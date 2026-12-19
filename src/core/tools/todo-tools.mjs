@@ -35,7 +35,7 @@ export class TodoGetTool extends TodoTool {
     properties: {},
     additionalProperties: false,
   };
-  static help = 'Use todo-get to inspect your own todo list, one-level sub-items, and current focus.';
+  static help = 'Use todo-get to inspect your own todo list (including nested child todos), and current focus.';
 
   async _execute(params = {}) {
     return await this.todoStore().getTodoState(this.agentID(params));
@@ -45,7 +45,7 @@ export class TodoGetTool extends TodoTool {
 export class TodoAddTool extends TodoTool {
   static featureName = 'todo-add';
   static displayName = 'Add todo item';
-  static description = 'Add a top-level todo item or one-level sub-item to your Kikx agent todo list.';
+  static description = 'Add a todo item to your Kikx agent todo list, optionally as a child of another todo item.';
   static frameType = 'TodoAddToolFrame';
   static inputSchema = {
     type: 'object',
@@ -60,7 +60,7 @@ export class TodoAddTool extends TodoTool {
       },
       parentID: {
         type: 'string',
-        description: 'Optional top-level item ID. When set, the new item is added as a one-level sub-item.',
+        description: 'Optional parent todo item ID. When set, the new item is added as a child of that item; children may themselves have children (any depth).',
       },
       focus: {
         type: 'boolean',
@@ -70,7 +70,7 @@ export class TodoAddTool extends TodoTool {
     required: [ 'title' ],
     additionalProperties: false,
   };
-  static help = 'Use todo-add to create a top-level todo or a one-level sub-item with parentID. Set focus true when this is the next thing you should work on.';
+  static help = 'Use todo-add to create a top-level todo or a child todo with parentID (nesting supported at any depth). Set focus true when this is the next thing you should work on.';
 
   async _execute(params = {}) {
     return await this.todoStore().addItem(this.agentID(params), params);
@@ -114,7 +114,7 @@ export class TodoUpdateTool extends TodoTool {
     required: [ 'id' ],
     additionalProperties: false,
   };
-  static help = 'Use todo-update to rename, rewrite notes, or change status for an existing todo item or one-level sub-item.';
+  static help = 'Use todo-update to rename, rewrite notes, or change status for an existing todo item (any depth).';
 
   async _execute(params = {}) {
     return await this.todoStore().updateItem(this.agentID(params), params);
@@ -141,7 +141,7 @@ export class TodoCompleteTool extends TodoTool {
     required: [ 'id' ],
     additionalProperties: false,
   };
-  static help = 'Use todo-complete when you have finished a todo item or one-level sub-item.';
+  static help = 'Use todo-complete when you have finished a todo item (any depth).';
 
   async _execute(params = {}) {
     return await this.todoStore().completeItem(this.agentID(params), params);

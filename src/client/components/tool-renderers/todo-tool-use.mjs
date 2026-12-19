@@ -212,9 +212,10 @@ function isComplete(item) {
 function isFocused(item, focus) {
   if (!focus || !item)
     return false;
-  if (focus.childID)
-    return focus.childID === item.id;
-  return focus.itemID === item.id;
+  // Hierarchy: targetID names the focused item at any depth; childID/itemID
+  // remain for older focus objects.
+  let targetID = focus.targetID || focus.childID || focus.itemID;
+  return !!targetID && targetID === item.id;
 }
 
 function titleOf(item) {

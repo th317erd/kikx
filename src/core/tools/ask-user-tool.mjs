@@ -394,6 +394,11 @@ function collectFocusTodoIDs(todoState) {
   if (focus.childID)
     ids.push(focus.childID);
 
+  // Hierarchy: a deep focus names its target explicitly (and may repeat an
+  // ancestor id already added above).
+  if (focus.targetID && !ids.includes(focus.targetID))
+    ids.push(focus.targetID);
+
   return ids;
 }
 

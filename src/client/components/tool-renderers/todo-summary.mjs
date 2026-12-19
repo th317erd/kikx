@@ -61,11 +61,10 @@ export function findTodoTitle(items, id) {
     if (item.id === id)
       return titleOf(item);
 
-    let children = Array.isArray(item.children) ? item.children : [];
-    for (let child of children) {
-      if (child?.id === id)
-        return titleOf(child);
-    }
+    // Hierarchy: resolve descendants at any nesting depth.
+    let fromChildren = findTodoTitle(item.children, id);
+    if (fromChildren)
+      return fromChildren;
   }
 
   return '';

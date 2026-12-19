@@ -190,7 +190,7 @@ export class FocusTodoFramePlugin {
       return;
     }
 
-    let focusID = normalizeID(state?.focus?.childID) || normalizeID(state?.focus?.itemID);
+    let focusID = normalizeID(state?.focus?.targetID) || normalizeID(state?.focus?.childID) || normalizeID(state?.focus?.itemID);
     if (!focusID) {
       await next(context);
       return;
