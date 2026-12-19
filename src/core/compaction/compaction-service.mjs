@@ -338,7 +338,7 @@ export class CompactionService {
       activeFrameID: input.triggerFrame?.id || input.activeFrameID,
       contextWindowTokens: Number.MAX_SAFE_INTEGER,
       promptReserveTokens: 0,
-      compactionContextBudgetTokens: Math.max(1, this.compactionAgentContextTokens - this.countInstructionTokens()),
+      compactionContextBudgetTokens: Math.max(1, this.compactionAgentContextTokens - this.countInstructionTokens(input.instructions)),
       compactionTriggerRatio: 1,
       hardLimitRatio: 1,
     });
@@ -467,6 +467,9 @@ export class CompactionService {
     // R4: if the serialized input does not fit, compact in chunks and reduce the
     // summaries. `compactOnce` keeps the single-call path byte-for-byte
     // identical when everything fits.
+    // Owner ask (2026-12-19): `/compact <instructions>` appends the user's
+    // guidelines for this one pass, quoted verbatim.
+    let instructions = this.composeInstructions(input.instructions);
     let summary = await runChunkedCompaction({
       frames: compactionWindow.frames,
       budgetTokens: contextBudget,
@@ -474,7 +477,7 @@ export class CompactionService {
       compactOnce: async (frames) => {
         let contextText = serializeFramesForCompaction(frames);
         let prompt = buildAgentCompactionPrompt({
-          instructions: this.instructions,
+          instructions,
           contextText,
           sessionID: session.id,
           frameCount: frames.length,
@@ -627,8 +630,23 @@ export class CompactionService {
     return pluginRegistry?.getAgentProvider?.(agent.pluginID) || null;
   }
 
-  countInstructionTokens() {
-    return this.contextBuilder.estimateTokens(this.instructions);
+  // Owner ask (2026-12-19): `/compact <instructions>` lets the user talk to the
+  // compaction bot. The trailing text is appended to the standard compaction
+  // instructions for that pass, quoted verbatim in the user's own words.
+  composeInstructions(userInstructions = '') {
+    let extra = typeof userInstructions === 'string' ? userInstructions.trim() : '';
+    if (!extra)
+      return this.instructions;
+
+    return [
+      this.instructions,
+      '',
+      `During compaction, please strictly follow these guidelines from the user: ${extra}`,
+    ].join('\n');
+  }
+
+  countInstructionTokens(userInstructions = '') {
+    return this.contextBuilder.estimateTokens(this.composeInstructions(userInstructions));
   }
 
   // R2/R4: the input budget for the compactor request. The window comes from the
@@ -648,7 +666,7 @@ export class CompactionService {
     return computeCompactionBudget({
       window,
       fallbackWindow: this.compactionAgentContextTokens,
-      instructionTokens: this.countInstructionTokens(),
+      instructionTokens: this.countInstructionTokens(input.instructions),
       metadataTokens,
       outputReserveTokens: this.compactionOutputReserveTokens,
       safetyRatio,
