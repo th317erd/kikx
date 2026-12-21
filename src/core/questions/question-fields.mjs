@@ -142,6 +142,36 @@ export const QUESTION_SUMMARY_MAX_LENGTH = 160;
 const NARRATED_ASK = /^(i['’]?\s*(will|am|would like to|need to|want to|shall)\b|let me\b|going to ask\b)|\bi['’]?m asking\b|\bi am asking\b|\bi will ask\b|\basking the user\b/i;
 
 /**
+ * A "summary" that is really a truncated copy of the question body.
+ *
+ * Owner Vision 2026-12-21 (point 7): bots kept pasting the start of their full
+ * text into the summary field, cut mid-sentence. A summary OF THE QUESTION
+ * ITSELF never starts with the preamble and stops at an ellipsis. Detect the
+ * two copies that can be identified without guessing:
+ *   - the summary is a prefix of the question text that ends with an ellipsis
+ *     (an explicit slice-and-mark), or
+ *   - the summary is a long (>= 100 chars) verbatim prefix of the question text
+ *     (a raw slice at the schema cap).
+ * A short question whose summary equals its text ("Ship the fix?") is NOT a
+ * copy defect: it IS the question itself.
+ */
+function looksLikeTruncatedCopy(summary, text) {
+  let body = normalizeOptionalString(text).replace(/\s+/g, ' ');
+  if (!body)
+    return false;
+
+  let candidate = summary.replace(/\s+/g, ' ');
+  let explicitEllipsis = /(?:\.\.\.|…)$/.test(candidate);
+  if (explicitEllipsis) {
+    let stripped = candidate.replace(/(?:\.\.\.|…)$/, '').trimEnd();
+    if (stripped.length >= 20 && body.startsWith(stripped))
+      return true;
+  }
+
+  return candidate.length >= 100 && body.startsWith(candidate);
+}
+
+/**
  * Coerce and validate a bot-provided question summary.
  *
  * Throws rather than truncating. A silent slice is precisely what the owner
@@ -149,7 +179,7 @@ const NARRATED_ASK = /^(i['’]?\s*(will|am|would like to|need to|want to|shall)
  * that was cut mid-word, and the agent is never told its summary was unusable.
  * An error the agent can act on is the whole point.
  */
-export function normalizeQuestionSummary(value, { required = false } = {}) {
+export function normalizeQuestionSummary(value, { required = false, text = '' } = {}) {
   let summary = normalizeOptionalString(value);
 
   // `required` is the tool boundary. Owner wording is exact about the scope:
@@ -161,7 +191,11 @@ export function normalizeQuestionSummary(value, { required = false } = {}) {
   // was given — that is the separate bug this same function guards.
   if (summary === '') {
     if (required)
-      throw new TypeError('question summary is required: provide a SHORT one-line summary of the question itself (max 160 chars)');
+      throw new TypeError(
+        'summaryOfQuestionItself is required: provide a SHORT (max 160 chars) one-line summary '
+        + 'OF THE QUESTION ITSELF — the actual question and the decision needed, not the context/details '
+        + 'and never a truncated copy of the question text',
+      );
 
     return null;
   }
@@ -170,15 +204,23 @@ export function normalizeQuestionSummary(value, { required = false } = {}) {
   // narrates the ask is the defect, whether it arrived through the tool or not.
   if (summary.length > QUESTION_SUMMARY_MAX_LENGTH) {
     throw new TypeError(
-      `question summary must be SHORT (max ${QUESTION_SUMMARY_MAX_LENGTH} chars, got ${summary.length})`,
+      `summaryOfQuestionItself must be SHORT (max ${QUESTION_SUMMARY_MAX_LENGTH} chars, got ${summary.length})`,
     );
   }
 
   if (NARRATED_ASK.test(summary)) {
     throw new TypeError(
-      'question summary must summarize the QUESTION ITSELF, not narrate the asking '
+      'summaryOfQuestionItself must summarize the QUESTION ITSELF, not narrate the asking '
       + '(no "I will ask…" phrasing) — state the subject and the decision directly, '
       + 'e.g. "Land the five release patches now, or hold for review?"',
+    );
+  }
+
+  if (looksLikeTruncatedCopy(summary, text)) {
+    throw new TypeError(
+      'summaryOfQuestionItself must summarize THE QUESTION ITSELF — it must not be a truncated copy of the question text. '
+      + 'Write the actual question sentence(s) directly (max 160 chars); put background, context, and details in `text`. '
+      + 'Example: "Land the five release patches now, or hold for review?"',
     );
   }
 

@@ -44,13 +44,13 @@ export class AskUserTool extends PluginInterface {
           properties: {
             text: {
               type: 'string',
-              description: 'The question, phrased so it is answerable in plain prose.',
+              description: 'The full question, phrased so it is answerable in plain prose. Any background, context, evidence, or narrative belongs here; put ONLY the question sentence(s) in summaryOfQuestionItself.',
             },
-            summary: {
+            summaryOfQuestionItself: {
               type: 'string',
               minLength: 1,
               maxLength: 160,
-              description: 'REQUIRED, SHORT (max 160 chars): a one-line summary of THE QUESTION ITSELF — its subject and the decision needed — because this line replaces the full text in the collapsed transcript card. Never narrate the asking: no "I will ask…", "I am asking…", "let me ask…" — the reader already sees the card, so write the content, not the act. Example good: "Land the five release patches now, or hold for review?" Example bad: "I will ask about the release patches."',
+              description: 'REQUIRED, SHORT (max 160 chars): a one-line summary OF THE QUESTION ITSELF — the question you are actually asking and the decision needed — because this line replaces the full text in the collapsed transcript card. It is NOT a summary of the surrounding context, details, evidence, or background, and it must NEVER be a truncated copy of `text` — do not slice, paste, or otherwise copy the start of the question body into this field. Put the full background and the full question in `text`; put ONLY the question sentence(s) here. Never narrate the asking: no "I will ask…", "I am asking…", "let me ask…" — the reader already sees the card, so write the content, not the act. Example good: "Land the five release patches now, or hold for review?" Example bad: "I will ask about the release patches."',
             },
             priority: {
               type: 'string',
@@ -80,7 +80,7 @@ export class AskUserTool extends PluginInterface {
               },
             },
           },
-          required: [ 'text', 'summary' ],
+          required: [ 'text', 'summaryOfQuestionItself' ],
           additionalProperties: false,
         },
       },
@@ -116,7 +116,16 @@ export class AskUserTool extends PluginInterface {
     'only partially answered, question-list shows which ones are still open — ask',
     'about those, not the whole set again.',
     '',
-    'Use ask-user only when the user must decide: naming, priorities, scope,',
+    'EVERY question MUST include summaryOfQuestionItself: a SHORT (max 160',
+    'chars) one-line summary OF THE QUESTION ITSELF — the actual question you',
+    'are asking and the decision needed. It is NOT a summary of the surrounding',
+    'context, details, evidence, or background, and it must NEVER be a',
+    'truncated copy of the question text (never slice or paste the start of',
+    'your text into it). Put the background, evidence, and narrative in `text`;',
+    'put ONLY the question sentence(s) in summaryOfQuestionItself.',
+    'Example: "Land the five release patches now, or hold for review?"',
+    '',
+    'Use ask-user only when the user must decide: naming, priorities, scope,',,
     'ambiguous requirements, or a judgment call with real trade-offs. Ask only',
     'when missing knowledge or authority materially changes the next action;',
     'existing authorization remains valid. Do not ask what you can settle yourself',
@@ -197,10 +206,16 @@ export class AskUserTool extends PluginInterface {
     // tool rejected a missing summary while the store allow-list dropped the
     // ones it accepted.
     for (let entry of params.questions || []) {
-      // `required: true` — this IS the boundary the owner named: no summary,
-      // no ask. The store deliberately allows it to be absent (legacy rows,
-      // internal callers); only an agent asking a person is refused.
-      entry.summary = normalizeQuestionSummary(entry?.summary ?? entry?.summaryText, { required: true });
+      // `required: true` — this IS the boundary the owner named: no summary of
+      // the question itself, no ask. The store deliberately allows it to be
+      // absent (legacy rows, internal callers); only an agent asking a person
+      // is refused. The argument is named `summaryOfQuestionItself` (owner
+      // Vision 2026-12-21, point 7) so the rule is impossible to miss; the
+      // legacy `summary`/`summaryText` keys stay accepted for older callers.
+      entry.summary = normalizeQuestionSummary(
+        entry?.summaryOfQuestionItself ?? entry?.summary ?? entry?.summaryText,
+        { required: true, text: entry?.text },
+      );
     }
 
     // Look-before-you-write. Recomputed here from the same source question-list

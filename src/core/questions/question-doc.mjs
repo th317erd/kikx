@@ -75,7 +75,10 @@ export function normalizeQuestionList(value) {
       // `summary` at all, so `createQuestions` received `undefined` and stored
       // `null` — the field the whole collapsed card is built on was destroyed on
       // the way in. Optional here, never dropped, never silently shortened.
-      summary: normalizeQuestionSummary(entry.summary ?? entry.summaryText),
+      summary: normalizeQuestionSummary(
+        entry.summaryOfQuestionItself ?? entry.summary ?? entry.summaryText,
+        { text: entry.text },
+      ),
       priority: normalizePriority(entry.priority),
       defaultAnswer: normalizeOptionalString(entry.defaultAnswer ?? entry.default_answer) || null,
       timeoutMs: normalizeTimeoutMs(entry.timeoutMs ?? entry.timeout_ms

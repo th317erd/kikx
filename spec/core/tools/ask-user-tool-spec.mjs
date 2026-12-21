@@ -290,10 +290,10 @@ function withDigest(tool, context) {
 
 test('the schema REQUIRES a short bot-provided summary on every question', () => {
   const item = AskUserTool.inputSchema.properties.questions.items;
-  assert.ok(item.required.includes('summary'),
-    'summary is required — the tool cannot be called without one');
-  const summary = item.properties.summary;
-  assert.ok(summary, 'summary is a declared property (items are additionalProperties:false)');
+  assert.ok(item.required.includes('summaryOfQuestionItself'),
+    'summaryOfQuestionItself is required — the tool cannot be called without one');
+  const summary = item.properties.summaryOfQuestionItself;
+  assert.ok(summary, 'summaryOfQuestionItself is a declared property (items are additionalProperties:false)');
   assert.equal(summary.type, 'string');
   assert.equal(summary.maxLength, 160, 'SHORT — hard cap in the schema');
   assert.match(summary.description || '', /one line|short/i,
@@ -317,7 +317,7 @@ test('calling the tool without a summary is rejected', async () => {
 // what to write — and the tool must refuse narration so the agent corrects.
 
 test('the summary schema teaches WHAT to summarize and forbids narrating the ask', () => {
-  const summary = AskUserTool.inputSchema.properties.questions.items.properties.summary;
+  const summary = AskUserTool.inputSchema.properties.questions.items.properties.summaryOfQuestionItself;
   const text = `${summary.description}`;
   assert.match(text, /question itself|the question|subject/i,
     'description must say: summarize the question, not the act');
