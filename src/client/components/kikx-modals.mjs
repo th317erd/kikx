@@ -254,6 +254,13 @@ export function buildAgentEditorForm(app) {
                   )),
               ),
             ...buildAgentConfigSection(app, provider),
+            label('Coordinator'),
+            aeorCheckbox
+              .name('isCoordinator')
+              .checked(app._state.agentFormIsCoordinator === true)
+              .onChange((event) => { app._state.agentFormIsCoordinator = event.currentTarget.checked === true; })(
+                'Coordinator agent',
+              ),
             ...buildAgentTagSection(app),
             div.class('modal-footer-actions')(
               ...(app._state.agentFormMode === 'edit'

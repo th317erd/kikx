@@ -88,6 +88,7 @@ export async function onAgentFormSubmit(app, event) {
   let body = {
     name: app._state.agentFormName,
     pluginID: app._state.agentFormPluginID,
+    isCoordinator: app._state.agentFormIsCoordinator === true,
     config,
     secrets: nonEmptyValues(secrets),
     tags: buildAgentTags(app._state.agentTagDefinitions, app._state.agentFormTags),

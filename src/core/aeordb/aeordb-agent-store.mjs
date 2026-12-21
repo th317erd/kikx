@@ -85,6 +85,8 @@ export class AeorDBAgentStore {
       [CHAIN_DEPTH_RESET_FIELD]: input[CHAIN_DEPTH_RESET_FIELD],
       vision: input.vision,
       mission: input.mission,
+      // Owner Vision 2026-12-21 (§3.1.2): coordinator role is agent-level.
+      isCoordinator: input.isCoordinator === true,
     });
 
     await this.saveAgent(agent);
@@ -296,6 +298,7 @@ export class AeorDBAgentStore {
       [CHAIN_DEPTH_RESET_FIELD]: Object.hasOwn(input, CHAIN_DEPTH_RESET_FIELD) ? input[CHAIN_DEPTH_RESET_FIELD] : agent[CHAIN_DEPTH_RESET_FIELD],
       vision: Object.hasOwn(input, 'vision') ? input.vision : agent.vision,
       mission: Object.hasOwn(input, 'mission') ? input.mission : agent.mission,
+      isCoordinator: Object.hasOwn(input, 'isCoordinator') ? input.isCoordinator === true : agent.isCoordinator === true,
     });
 
     await this.saveAgent(next, agent);
@@ -589,6 +592,7 @@ export function sanitizeAgent(agent) {
     [CHAIN_DEPTH_RESET_FIELD]: agent.chainDepthReset === true,
     vision: typeof agent.vision === 'string' ? agent.vision : '',
     mission: typeof agent.mission === 'string' ? agent.mission : '',
+    isCoordinator: agent.isCoordinator === true,
   };
 }
 
@@ -616,6 +620,7 @@ function normalizeAgent(agent) {
     [CHAIN_DEPTH_RESET_FIELD]: agent.chainDepthReset === true,
     vision: typeof agent.vision === 'string' ? agent.vision : '',
     mission: typeof agent.mission === 'string' ? agent.mission : '',
+    isCoordinator: agent.isCoordinator === true,
   };
 }
 

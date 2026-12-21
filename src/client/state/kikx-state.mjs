@@ -77,6 +77,7 @@ export const kikxState = new ReactiveState({
   agentDetailsByID: {},
   agentFormConfig: {},
   agentFormErrors: {},
+  agentFormIsCoordinator: false,
   agentFormMode: 'create',
   agentFormName: '',
   agentFormPluginID: '',
@@ -643,6 +644,7 @@ export function resetAgentForm(state = kikxState) {
   state.agentFormMode = 'create';
   state.editingAgentID = '';
   state.agentFormName = '';
+  state.agentFormIsCoordinator = false;
   state.agentFormPluginID = provider?.pluginID || '';
   state.agentFormConfig = defaultConfigForProvider(provider);
   state.agentFormSecrets = {};
@@ -663,6 +665,7 @@ export function setAgentFormFromAgent(agent, state = kikxState) {
   state.agentFormMode = 'edit';
   state.editingAgentID = agent.id;
   state.agentFormName = agent.name || '';
+  state.agentFormIsCoordinator = agent.isCoordinator === true;
   state.agentFormPluginID = agent.pluginID || '';
   state.agentFormConfig = mergeAgentConfigWithProviderDefaults(provider, agent.config);
   state.agentFormSecrets = {};

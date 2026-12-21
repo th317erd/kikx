@@ -124,6 +124,10 @@ export class AgentCreateTool extends AgentTool {
         maxLength: MAX_BEHAVIOR_SCRIPT_LENGTH,
         description: `Optional Mission — the current implementation focus (a subset of the Vision). At most ${MAX_BEHAVIOR_SCRIPT_LENGTH} characters. An empty string clears it.`,
       },
+      isCoordinator: {
+        type: 'boolean',
+        description: 'Optional agent-level Coordinator role (the Coordinator Checkbox). A coordinator character gets the coordinator prompt blocks, coordinator tools/authority, and is eligible for primary-coordinator resolution (ranked by score/crown). Defaults to false.',
+      },
       config: {
         type: 'object',
         description: 'Optional non-secret provider config (for example model, baseURL).',
@@ -174,6 +178,7 @@ export class AgentCreateTool extends AgentTool {
         : normalizeBehaviorScript(params.behaviorScript),
       vision: params.vision === undefined ? '' : normalizeOptionalString(params.vision),
       mission: params.mission === undefined ? '' : normalizeOptionalString(params.mission),
+      ...(params.isCoordinator !== undefined ? { isCoordinator: params.isCoordinator === true } : {}),
       config: normalizeOptionalObject(params.config, 'config'),
       secrets: normalizeOptionalObject(params.secrets, 'secrets'),
       enabled: params.enabled === undefined ? true : params.enabled === true,
@@ -234,6 +239,10 @@ export class AgentUpdateTool extends AgentTool {
         type: 'string',
         maxLength: MAX_BEHAVIOR_SCRIPT_LENGTH,
         description: `New Mission — the current implementation focus. At most ${MAX_BEHAVIOR_SCRIPT_LENGTH} characters. An empty string clears it.`,
+      },
+      isCoordinator: {
+        type: 'boolean',
+        description: 'New agent-level Coordinator role (the Coordinator Checkbox). Omit to leave unchanged.',
       },
       pluginID: {
         type: 'string',
@@ -304,6 +313,9 @@ export class AgentUpdateTool extends AgentTool {
 
     if (params.mission !== undefined)
       patch.mission = normalizeOptionalString(params.mission);
+
+    if (params.isCoordinator !== undefined)
+      patch.isCoordinator = params.isCoordinator === true;
 
     if (params.pluginID !== undefined) {
       let pluginID = normalizeRequiredString(params.pluginID, 'pluginID');

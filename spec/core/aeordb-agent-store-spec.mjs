@@ -111,6 +111,7 @@ test('AeorDBAgentStore persists plugin-owned agent config and sanitizes secrets'
     chainDepthReset: false,
     vision: '',
     mission: '',
+    isCoordinator: false,
     config: { model: 'sonnet' },
     secretState: {
       apiKey: { present: true, last4: '1234' },

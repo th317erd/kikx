@@ -419,6 +419,12 @@ export class AgentManager {
     let chainDepthReset = hasChainReset
       ? input[CHAIN_DEPTH_RESET_FIELD] === true
       : (options.creating ? false : undefined);
+    // Owner Vision 2026-12-21 (§3.1.2): coordinator is an agent-level role.
+    // Omitted on create => false; omitted on update => unchanged.
+    let hasCoordinator = Object.hasOwn(input, 'isCoordinator');
+    let isCoordinator = hasCoordinator
+      ? input.isCoordinator === true
+      : (options.creating ? false : undefined);
 
     let errors = [];
     for (let key of Object.keys(config || {})) {
@@ -494,6 +500,7 @@ export class AgentManager {
       [BEHAVIOR_SCRIPT_PC_FIELD]: behaviorScriptPC,
       vision,
       mission,
+      isCoordinator,
       [SCRIPT_STALL_GUARD_FIELD]: scriptStallGuard,
       [CHAIN_DEPTH_RESET_FIELD]: chainDepthReset,
       config,

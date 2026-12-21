@@ -44,6 +44,9 @@ export function validateAgentBody(body, options = {}) {
   if (body.enabled != null && typeof body.enabled !== 'boolean')
     throw httpError(400, 'enabled must be a boolean');
 
+  if (body.isCoordinator != null && typeof body.isCoordinator !== 'boolean')
+    throw httpError(400, 'isCoordinator must be a boolean');
+
   if (body.tags != null) {
     if (!Array.isArray(body.tags))
       throw httpError(400, 'tags must be an array');
