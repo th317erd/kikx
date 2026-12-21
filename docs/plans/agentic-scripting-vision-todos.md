@@ -411,6 +411,7 @@ session-based — default configuration is assigned at agent create/edit time
   Master-agent / `leadership_score` specs stay green.
 
 ## 6. Changelog
+- 2026-12-21 (owner incident: "a very confused session where there are TWO coordinators", Kikx2) — root cause: boot migration inferred `isCoordinator` from crowned masters (Zav) and re-ran on every boot, resurrecting legacy session pointers next to the real coordinator (Marie). Fixed: migration never promotes crowned masters, runs once (DB marker + already-configured guard) so an explicitly unticked agent is never re-flagged; and only the resolved PRIMARY coordinator acts with the coordinator role per session (route/prompt/tool context/participant roster) even if another participant carries the flag. Specs: coordinator-flag-migration-spec (4), single-primary-coordinator-spec (2); unit 4560/0.
 
 - 2026-12-21 — plan created; P0 implemented (question summary rename).
 - 2026-12-21 — owner rulings folded: script steps bind 1:1 to todo items (one

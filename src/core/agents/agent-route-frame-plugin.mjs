@@ -67,7 +67,11 @@ export class AgentRouteFramePlugin extends AgentRouteFramePluginBase {
       agentManager,
     });
     let coordinatorAgentID = lookups.resolution.coordinatorAgentID;
-    let isCoordinatorRole = (agentID) => lookups.getAgent(agentID)?.isCoordinator === true;
+    // Exactly ONE coordinator acts per session: the resolved primary
+    // coordinator. A second agent that happens to carry the isCoordinator flag
+    // (e.g. from legacy data) runs as an ordinary participant here instead of
+    // claiming the coordinator role — the Kikx2 "TWO coordinators" incident.
+    let isCoordinatorRole = (agentID) => Boolean(coordinatorAgentID) && agentID === coordinatorAgentID;
 
     let coordinated = frame?.coordinated === true;
     let hasExplicitTarget = typeof frame?.targetAgentID === 'string' && frame.targetAgentID.trim() !== '';
@@ -275,6 +279,11 @@ export class AgentRouteFramePlugin extends AgentRouteFramePluginBase {
       if (!ProviderClass)
         throw new Error(`Unknown agent provider: ${agent.pluginID}`);
 
+      // Exactly one coordinator acts per session: the resolved primary
+      // coordinator. A second flagged agent runs as an ordinary participant in
+      // this session (Kikx2 "TWO coordinators" incident, 2026-12-21).
+      let isPrimaryCoordinator = Boolean(coordinatorAgentID) && agentID === coordinatorAgentID;
+
       frameRuntime?.markAgentRunStart?.(sessionID, agentID, frame.order);
 
       let participantAgents = await this.loadParticipantAgents({
@@ -302,7 +311,7 @@ export class AgentRouteFramePlugin extends AgentRouteFramePluginBase {
         try {
           let providerClass = pluginRegistry.getAgentProvider(agent.pluginID);
           let toolContext = {
-            isCoordinator: agent.isCoordinator === true,
+            isCoordinator: isPrimaryCoordinator,
             agent,
             contextWindowTokens: resolveEffectiveContextWindow({ agent, providerClass }),
           };
@@ -373,7 +382,7 @@ export class AgentRouteFramePlugin extends AgentRouteFramePluginBase {
         responseFrameID,
         responseFrame,
         coordinatorAgentID,
-        isCoordinator: agent.isCoordinator === true,
+        isCoordinator: isPrimaryCoordinator,
         suspensionWarning,
       };
 

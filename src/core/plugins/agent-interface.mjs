@@ -255,7 +255,9 @@ export class AgentInterface extends PluginInterface {
         coordinatorAgentID,
         selfAgentID: agentID,
       }),
-      isCoordinator: params.isCoordinator ?? (params.agent?.isCoordinator === true),
+      isCoordinator: params.isCoordinator ?? (coordinatorAgentID
+        ? agentID === coordinatorAgentID
+        : params.agent?.isCoordinator === true),
       suspensionWarning: params.suspensionWarning || null,
     };
   }

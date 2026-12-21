@@ -45,12 +45,18 @@ export function normalizeParticipantAgent(agent, options = {}) {
   let id = normalizeOptionalPromptString(agent?.id || agent);
   let name = normalizeOptionalPromptString(agent?.name || agent?.displayName || id);
   let pluginID = normalizeOptionalPromptString(agent?.pluginID || agent?.pluginId);
+  // When the session's resolved primary coordinator is known, ONLY that
+  // participant is the coordinator in this roster; a second coordinator-flagged
+  // agent does not get the coordinator role in this session.
+  let isCoordinator = options.coordinatorAgentID
+    ? id === options.coordinatorAgentID
+    : agent?.isCoordinator === true;
   let item = {
     id,
     type: 'agent',
     name: name || id,
     isSelf: id === options.selfAgentID,
-    isCoordinator: agent?.isCoordinator === true || id === options.coordinatorAgentID,
+    isCoordinator,
   };
 
   if (pluginID)
