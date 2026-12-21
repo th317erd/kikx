@@ -209,9 +209,14 @@ session-based — default configuration is assigned at agent create/edit time
   - **Precedence:** an explicit `isCoordinator` participant (primary; plural
     allowed) -> inherited coordinator from an ancestor -> score/crown-ranked
     fallback among participants -> none (user-owned root with no agents).
-  - Open detail: when a non-coordinator agent is fallback-selected as acting
-    coordinator, its agent-level script is untouched (no silent rewrite); the
-    coordinator role blocks in the dynamic prompt layer apply to it.
+  - **Resolved (owner, 2026-12-21): no script rewrite, no acting-coordinator
+    override.** The fallback-selected agent is a fully configured coordinator
+    character — the user configures their default fallback coordinator with its
+    agentic script and everything else about the character. Selecting it just
+    points the session coordinator role at that existing character; Kikx never
+    rewrites its script or supplies a coordinator prompt in place of its own.
+    Eligibility/rank comes from the score/crown system (`leadership_score`,
+    crown/master ordering).
 - The Coordinator checkbox drives the default script selection: checked =>
   Coordinator template, unchecked => Worker template (user/textarea can still
   override; text remains source of truth).
