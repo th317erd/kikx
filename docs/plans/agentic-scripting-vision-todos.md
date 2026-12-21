@@ -196,27 +196,27 @@ session-based — default configuration is assigned at agent create/edit time
       authority, badge.
     - `leadership_score` + crown/master: preference ranking the user controls
       (score + crown) so Kikx can PICK a coordinator when none is present.
-  - **Fallback selection replaces the arbitrary pick:** `coordinator-scope.mjs`
-    rule 3 currently promotes `participantAgentIDs[0]`. With the score system
-    kept, the fallback picks the highest-ranked candidate among the
-    responsible session's participants by `leadership_score`, tie-broken by
-    crown/master recency (crown sets score 10). The selection stays a
-    session-level acting-coordinator record (persisted like today's promotion)
-    — the agent's own `isCoordinator` flag is NOT mutated. The two consumption
-    points are (a) session coordinator fallback among participants and (b) the
-    deferred roadmap item: default coordinator for an empty/new session via
-    masters (`resolveDefaultAgent`).
-  - **Precedence:** an explicit `isCoordinator` participant (primary; plural
-    allowed) -> inherited coordinator from an ancestor -> score/crown-ranked
-    fallback among participants -> none (user-owned root with no agents).
+  - **Coordinator resolution algorithm (owner ruling 2026-12-21):**
+    per session `agents.filter(isCoordinator).sort(agentRank).first`, where
+    `agentRank` is the score/crown ranking (`leadership_score` priority,
+    crown/master order), **tie-breaker: earliest agent creation time**. If the
+    session has no coordinator-flagged participant, walk up to the parent
+    session, repeat the same algorithm, and continue upward until the closest
+    coordinator is found; if none anywhere => none (user-owned root). The
+    resolved agent is the session's **primary coordinator** — it routes
+    messages and is in charge of the session (route-or-answer, notifications,
+    steering/halt targeting). There is no arbitrary `participantAgentIDs[0]`
+    promotion and no non-coordinator acting coordinator.
+  - **Multiple coordinator characters:** several `isCoordinator` agents may
+    participate; all are coordinators (role/prompts/authority), and the
+    algorithm's first match is the session's primary coordinator for
+    single-target machinery (routing/notifications/halt/steering).
   - **Resolved (owner, 2026-12-21): no script rewrite, no acting-coordinator
-    override.** The fallback-selected agent is a fully configured coordinator
-    character — the user configures their default fallback coordinator with its
-    agentic script and everything else about the character. Selecting it just
-    points the session coordinator role at that existing character; Kikx never
-    rewrites its script or supplies a coordinator prompt in place of its own.
-    Eligibility/rank comes from the score/crown system (`leadership_score`,
-    crown/master ordering).
+    override.** Every selected coordinator is a fully configured coordinator
+    character — the user configures coordinator characters with their agentic
+    script and everything else. Selection just points the session coordinator
+    role at that existing character; Kikx never rewrites its script or supplies
+    a coordinator prompt in place of its own.
 - The Coordinator checkbox drives the default script selection: checked =>
   Coordinator template, unchecked => Worker template (user/textarea can still
   override; text remains source of truth).
@@ -232,15 +232,18 @@ session-based — default configuration is assigned at agent create/edit time
   `/set-coordinator-bot` and `/clear-coordinator-bot` commands, client
   participants/activities UI.
 - Planned semantics: a session's coordinators are its participating agents
-  with the coordinator flag (plural allowed — fits the "coordinator (plural)"
-  requirement), with the score/crown-ranked fallback when none is present (see
-  above — replaces participant[0] promotion); authority still flows to
-  descendant sessions. Migration: backfill the flag on agents that were session
-  coordinators; keep crowns/scores as-is.
-- Open detail: Brief A coordinator preamble currently requires
-  `isCoordinator && hasCoordinatorParties` (>=3 parties); decide whether an
-  agent-level coordinator keeps that gate or always gets its coordinator
-  block.
+  with the coordinator flag (plural allowed), resolved by the algorithm above
+  walking ancestors; authority still flows to descendant sessions. Migration:
+  backfill `isCoordinator` on agents that were session coordinators (so
+  existing sessions keep a coordinator after the session pointer is removed);
+  existing agents keep a null agentic script (no script backfill — the owner
+  will set scripts as needed); keep crowns/scores as-is.
+- **Primary coordinator stays (owner ruling 2026-12-21):** the resolved primary
+  coordinator routes messages and is in charge of the session — this is not
+  dropped. The `hasCoordinatorParties` (>=3 parties) check is a separate,
+  prose-only gate on Brief A's coordinator preamble; it does not affect the
+  coordinator role, resolution, or routing. Keep the gate as-is unless the
+  owner decides otherwise.
 
 ### 3.1.3 Role-based dynamic prompt layer (non-coordinator gap, scout 2026-12-21)
 
@@ -260,6 +263,16 @@ session-based — default configuration is assigned at agent create/edit time
   per (re)start).
 
 ### 3.2 Structured todos and the todo-as-script model (R1, R2)
+- **Script steps bind to todo items (owner ruling 2026-12-21: "bind to script
+  steps — it is literally a script and the bot is itself the runtime").**
+  Script phases ARE the steps; each step binds 1:1 to a todo item. Generated
+  plan scripts get one phase per todo node (depth-first order), with prose =
+  instructions + definitionOfDone + requiredProof. The runtime cursor is ONE
+  cursor seen two ways: active phase <-> focused todo. Completing the step's
+  todo advances the script step and the focus together (auto-advance
+  depth-first; `next-step` moves the same step); PC and focus cannot diverge.
+  The todo tree is the plan state + proof ledger for the script; the bot is the
+  runtime executing it step by step.
 - Extend todo items with optional structured fields: `owner`, `cwd`,
   `definitionOfDone`, `requiredProof`, `proof` (evidence recorded on
   completion). Tools accept and persist them; brief and notices render them.
@@ -329,19 +342,35 @@ session-based — default configuration is assigned at agent create/edit time
 - **P0 — question summary rename (R7) — DONE 2026-12-21** (`summaryOfQuestionItself`
   schema + help + brief map; rejects a truncated copy of the question text;
   legacy `summary` key still accepted at runtime).
-- **P1 — default scripts + structured todos + dynamic focus prompt + step
-  discipline (R1, R2, R6).** `worker-default` template; default application on
-  creation; null-clear severs the tie; todo structured fields; brief focus
-  line; focus auto-advance on completion; focused-path completion gate.
+- **P1a — agent-level coordinator role + resolution algorithm (3.1.2).**
+  `isCoordinator` agent field + Coordinator checkbox + API/tool fields;
+  `session.coordinatorAgentID` retired; resolution =
+  `filter(isCoordinator).sort(rank, created).first` walking up ancestors;
+  primary-coordinator targeting; role-based prompt blocks; migration backfill
+  of the flag only.
+- **P1b — default script system (R6, 3.1, 3.1.1).** `worker-default` template;
+  manager-level default at create (omitted vs explicit null/''); provenance
+  (`behaviorScriptOrigin`); null-clear severs the todo tie; Select+Textarea UI
+  + built-ins + copy-from-agent; `GET /api/v1/agent-scripts`; create-route
+  compile door.
+- **P1c — structured todos + script-step binding + focus prompt + gates
+  (R1, R2).** Todo structured fields; phase<->todo 1:1 binding (one cursor);
+  Brief B focus line; auto-advance; step discipline gates; PC/focus unified.
+- **P1d — role-based dynamic prompt layer (3.1.3).** Coordinator + Worker
+  blocks in Brief A/B, dynamic producers for focus lines.
 - **P2 — coordinator todo visibility + completion notices + verification
   prompt (R3).** Target-agent todo tools under mutation authority; todo
-  complete notice to coordinator; coordinator verification directives.
+  complete notice to the primary coordinator; coordinator verification
+  directives.
 - **P3 — coordinator prompting + coordinator-default script rewrite (R5).**
   Verbose management doctrine in prompt constants; team-setup/verify phases in
   the script.
-- **P4 — questions and updates through the coordinator; Inbox management
-  (R4).** Routing/gating, auto-answer authority, aggregated updates view.
-- **P5 — todo-tree script generation / structured branch predicates (R1).**
+- **P4 — questions and updates through the coordinator; Inbox management (R4)**
+  — DESIGN GATE FIRST: routing/gating, auto-answer authority/audit, aggregated
+  update frame, Inbox ownership must be designed before scheduling.
+- **P5 — todo-tree script generation / structured branch predicates (R1)** —
+  DESIGN GATE FIRST: structured plan schema, phase<->todo IR binding, IR
+  versioning, stale-script rule.
 
 ## 5. Verification
 
@@ -350,6 +379,11 @@ session-based — default configuration is assigned at agent create/edit time
 - Specs to extend: `agent-todo-store-spec`, `script-step-tool`/`agent-loop-tools`
   specs, `ask-user-tool-spec`, `coordinator-default-spec`,
   `coordinator-visionary-prompt-spec`, `turn-completion-spec`, brief specs.
+- Expected intentional churn (P1a/P1b): `coordinator-scope-spec` (forced
+  promotion), designation/set-clear-coordinator specs, `session-create`
+  coordinator stamping specs, `apply-coordinator-default` specs,
+  `agent-interface-spec`, `agent-model-context-spec`, brief cursor specs.
+  Master-agent / `leadership_score` specs stay green.
 
 ## 6. Changelog
 
