@@ -181,13 +181,37 @@ session-based — default configuration is assigned at agent create/edit time
   Create/Edit dialog (and `agent-create` / `agent-update` / POST / PATCH).
   A coordinator is a coordinator everywhere it participates — consistent with
   characters being static, reusable, agent-scoped.
-- **Remove the "coordinator score" system from agents**: in code that is
+- **Keep the "coordinator score" system alongside the checkbox** (owner
+  ruling 2026-12-21, revised): the score/crown system's job is to *select a
+  coordinator when the session does not have one*. It stays in place:
   `leadership_score` (CORE_TAG_DEFINITIONS "Agent roles", priority integer
-  0-10, "Crown as master agent" agentAction), `crownedAt`/`crownedClock`,
+  0-10, crown agentAction "Crown as master agent"), `crownedAt`/`crownedClock`,
   master-agent ranking (`agent-list-model.mjs` rankByTag, client "Masters"
   filter/crown button), `/api/v1/agents/masters`, `/agents/:id/crown|uncrown`,
-  and `resolveDefaultAgent`'s master selection. Replace it with the Coordinator
-  checkbox. `compaction_score` and `ocr_score` stay (they are not coordinator).
+  and `resolveDefaultAgent`'s master selection. `compaction_score` and
+  `ocr_score` also stay.
+  - **Two mechanisms, two jobs:**
+    - `isCoordinator` (Coordinator Checkbox, agent-level): explicit role
+      identity — this character IS a coordinator; coordinator script, prompts,
+      authority, badge.
+    - `leadership_score` + crown/master: preference ranking the user controls
+      (score + crown) so Kikx can PICK a coordinator when none is present.
+  - **Fallback selection replaces the arbitrary pick:** `coordinator-scope.mjs`
+    rule 3 currently promotes `participantAgentIDs[0]`. With the score system
+    kept, the fallback picks the highest-ranked candidate among the
+    responsible session's participants by `leadership_score`, tie-broken by
+    crown/master recency (crown sets score 10). The selection stays a
+    session-level acting-coordinator record (persisted like today's promotion)
+    — the agent's own `isCoordinator` flag is NOT mutated. The two consumption
+    points are (a) session coordinator fallback among participants and (b) the
+    deferred roadmap item: default coordinator for an empty/new session via
+    masters (`resolveDefaultAgent`).
+  - **Precedence:** an explicit `isCoordinator` participant (primary; plural
+    allowed) -> inherited coordinator from an ancestor -> score/crown-ranked
+    fallback among participants -> none (user-owned root with no agents).
+  - Open detail: when a non-coordinator agent is fallback-selected as acting
+    coordinator, its agent-level script is untouched (no silent rewrite); the
+    coordinator role blocks in the dynamic prompt layer apply to it.
 - The Coordinator checkbox drives the default script selection: checked =>
   Coordinator template, unchecked => Worker template (user/textarea can still
   override; text remains source of truth).
@@ -204,10 +228,10 @@ session-based — default configuration is assigned at agent create/edit time
   participants/activities UI.
 - Planned semantics: a session's coordinators are its participating agents
   with the coordinator flag (plural allowed — fits the "coordinator (plural)"
-  requirement); authority still flows to descendant sessions; **forced
-  promotion** (promote participant[0] when none designated) is dropped —
-  session mechanics must not turn a worker into a coordinator. Migration:
-  backfill the flag on agents that were session coordinators / current masters.
+  requirement), with the score/crown-ranked fallback when none is present (see
+  above — replaces participant[0] promotion); authority still flows to
+  descendant sessions. Migration: backfill the flag on agents that were session
+  coordinators; keep crowns/scores as-is.
 - Open detail: Brief A coordinator preamble currently requires
   `isCoordinator && hasCoordinatorParties` (>=3 parties); decide whether an
   agent-level coordinator keeps that gate or always gets its coordinator
