@@ -24,6 +24,7 @@ import { buildStartBrief } from '../../../src/core/plugins/agent-brief-template.
 // two different disciplines.
 
 const PHASES = [
+  '0_verify_team',
   '1_set_vision',
   '2_plan_mission',
   '3_confirm_plan',
@@ -80,7 +81,7 @@ test('the registry designates exactly one default coordinator template', () => {
   assert.ok(byId.description.length > 0);
 });
 
-test('the default coordinator source compiles to a valid seven-phase IR', () => {
+test('the default coordinator source compiles to a valid eight-phase IR', () => {
   let template = getBehaviorScript('coordinator-default');
   assert.ok(template, 'template must resolve');
   assert.ok(template.script.includes('SCRIPT coordinator_default'));
@@ -176,12 +177,12 @@ test('script-set by id materializes source, IR, and the phase-1 cursor', async (
   assert.equal(result.content.scriptID, 'coordinator-default');
   let stored = await manager.getAgent(agent.id);
   assert.ok(stored.behaviorScript.includes('SCRIPT coordinator_default'));
-  assert.equal(stored.behaviorScriptIR.phases.length, 7);
-  assert.equal(stored.behaviorScriptPC.phase, '1_set_vision');
+  assert.equal(stored.behaviorScriptIR.phases.length, 8);
+  assert.equal(stored.behaviorScriptPC.phase, '0_verify_team');
   assert.equal(stored.behaviorScriptPC.lap, 1);
 });
 
-test('movement walks all seven phases and wraps to lap 2', async () => {
+test('movement walks all eight phases and wraps to lap 2', async () => {
   let manager = createManager();
   let agent = await manager.createAgent({ name: 'Coord', pluginID: 'coord-default-test' });
   await setAgentBehaviorScript({ scriptID: 'coordinator-default' }, {
@@ -199,9 +200,9 @@ test('movement walks all seven phases and wraps to lap 2', async () => {
     let r = await tools['next-step']({});
     seen.push(r.content.phase);
   }
-  assert.deepEqual(seen, PHASES.slice(1).concat([ '1_set_vision' ]));
+  assert.deepEqual(seen, PHASES.slice(1).concat([ '0_verify_team' ]));
   let final = await manager.getAgent(agent.id);
-  assert.equal(final.behaviorScriptPC.phase, '1_set_vision');
+  assert.equal(final.behaviorScriptPC.phase, '0_verify_team');
   assert.equal(final.behaviorScriptPC.lap, 2);
 });
 
@@ -231,9 +232,9 @@ test('the brief carries cursor and the derived Vision for a default coordinator'
   });
   let stored = await manager.getAgent(agent.id);
   let text = buildStartBrief({ agent: stored, pluginRegistry: { listPromptSections: () => [] } }).text;
-  assert.match(text, /Cursor — phase: 1_set_vision \(lap 1\)/);
+  assert.match(text, /Cursor — phase: 0_verify_team \(lap 1\)/);
   assert.ok(text.includes('mimics real human thought'), 'a default coordinator starts with the project aim');
-  assert.ok(text.includes('Your Vision lives in your record field.'), 'phase prose rides the cursor');
+  assert.ok(text.includes('Verify your team is in place before you plan'), 'phase prose rides the cursor');
 });
 
 // Owner addition to the Vision (2026-12-01): a person should be able to work
