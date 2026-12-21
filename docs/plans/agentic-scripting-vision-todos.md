@@ -353,11 +353,11 @@ session-based — default configuration is assigned at agent create/edit time
   `filter(isCoordinator).sort(rank, created).first` walking up ancestors;
   primary-coordinator targeting; role-based prompt blocks; migration backfill
   of the flag only (boot repair, no script backfill).
-- **P1b — default script system (R6, 3.1, 3.1.1).** `worker-default` template;
-  manager-level default at create (omitted vs explicit null/''); provenance
-  (`behaviorScriptOrigin`); null-clear severs the todo tie; Select+Textarea UI
-  + built-ins + copy-from-agent; `GET /api/v1/agent-scripts`; create-route
-  compile door.
+- **P1b — default script system (R6, 3.1, 3.1.1) — DONE 2026-12-21.**
+  `worker-default` template; manager-level default at create (omitted vs
+  explicit null/''); provenance (`behaviorScriptOrigin`); null-clear severs the
+  todo tie; Select+Textarea UI + built-ins + copy-from-agent;
+  `GET /api/v1/agent-scripts`; create-route compile door.
 - **P1c — structured todos + script-step binding + focus prompt + gates
   (R1, R2).** Todo structured fields; phase<->todo 1:1 binding (one cursor);
   Brief B focus line; auto-advance; step discipline gates; PC/focus unified.
@@ -401,3 +401,8 @@ session-based — default configuration is assigned at agent create/edit time
   agent-level coordinator resolution (ancestor walk, ranked, tie-break earliest
   creation), session pointer retired, designation commands + apply-coordinator-
   default removed, boot flag migration, specs updated (unit 4485/0).
+- 2026-12-21 — P1b landed: worker-default built-in, role defaults at create
+  with compiled IR/PC, behaviorScriptOrigin provenance, explicit null/'' clear
+  (script-set + agent tools), Coordinator checkbox swaps untouched default only,
+  Agentic Script Select Box + Textarea in the agent editor with built-ins +
+  copy-from-agent, GET /api/v1/agent-scripts (unit 4510/0).
