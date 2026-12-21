@@ -46,8 +46,8 @@ function createContext({ isCoordinator = true, sessionSuspended = true, suspende
     },
   };
   let agents = new Map([
-    [ 'agent_1', { id: 'agent_1', name: 'Coordinator' } ],
-    [ 'agent_2', { id: 'agent_2', name: 'Worker' } ],
+    [ 'agent_1', { id: 'agent_1', name: 'Coordinator', isCoordinator: true, enabled: true, createdAt: 1 } ],
+    [ 'agent_2', { id: 'agent_2', name: 'Worker', isCoordinator: false, enabled: true, createdAt: 2 } ],
   ]);
   let agentManager = {
     async getAgent(agentID) { return agents.get(agentID) || null; },
@@ -142,7 +142,7 @@ test('session-control can target a descendant session and reports it', async () 
   };
   let agentManager = {
     async resolveAgent(reference) { return { id: reference, name: reference }; },
-    async getAgent(agentID) { return { id: agentID, name: agentID }; },
+    async getAgent(agentID) { return { id: agentID, name: agentID, isCoordinator: agentID === 'agent_1', enabled: true, createdAt: 1 }; },
   };
   let processManager = {
     async suspendSession(sessionID, options) {
@@ -198,7 +198,7 @@ test('session-control cannot reach up into the parent session', async () => {
   );
 });
 
-test('session-control kick removes a participant and reports the promoted coordinator', async () => {
+test('session-control kick removes a participant and reports the audit frame', async () => {
   let calls = [];
   let frameRuntime = {
     async ensureSessionEntry(sessionID) {
@@ -227,7 +227,7 @@ test('session-control kick removes a participant and reports the promoted coordi
   };
   let agentManager = {
     async resolveAgent(reference) { return { id: reference, name: reference }; },
-    async getAgent(agentID) { return { id: agentID, name: agentID }; },
+    async getAgent(agentID) { return { id: agentID, name: agentID, isCoordinator: agentID === 'agent_1', enabled: true, createdAt: 1 }; },
   };
   let processManager = {
     async suspendSession(sessionID, options) {
@@ -252,7 +252,6 @@ test('session-control kick removes a participant and reports the promoted coordi
   });
 
   assert.equal(result.removed, true);
-  assert.equal(result.coordinatorAgentID, 'agent_2');
   assert.equal(result.auditFrameID, 'audit_1');
   assert.deepEqual(result.suspendedCommandIDs, [ 'proc_1' ]);
   assert.deepEqual(calls.map((call) => call.method), [

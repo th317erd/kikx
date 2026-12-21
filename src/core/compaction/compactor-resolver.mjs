@@ -7,6 +7,7 @@
 // Keeping it out of the service keeps the orchestration file focused.
 
 import { resolveService } from '../agents/agent-route/normalize.mjs';
+import { resolveSessionCoordinatorFor } from '../agents/coordinator-resolution.mjs';
 import { resolveSessionWindows } from './effective-windows.mjs';
 import { selectCompactor } from './select-compactor.mjs';
 
@@ -37,17 +38,30 @@ export async function resolveCompactionAgent({
   if (typeof agentManager?.refreshCompactionBots === 'function')
     await agentManager.refreshCompactionBots();
 
+  let frameRuntime = input?.frameRuntime || resolveService(input?.services, 'frameRuntime');
+  let getSession = resolveSessionLookup(input, session);
+  let coordinatorAgentID = null;
+  try {
+    let resolved = await resolveSessionCoordinatorFor({
+      sessionID: session?.id,
+      session,
+      runtime: frameRuntime,
+      agentManager,
+      getSession,
+    });
+    coordinatorAgentID = resolved?.coordinatorAgentID || null;
+  } catch (_error) {
+    coordinatorAgentID = null;
+  }
+
   let selection = selectCompactor({
     session,
     participantAgentsWithMeta,
     agentManager,
     pluginRegistry,
     catalog,
-    // Selection needs the session TREE, not just this session's record: rung 4
-    // asks who owns the run, and the answer may live on an ancestor. Without a
-    // lookup, `selectCompactor` degrades to the local coordinator field and an
-    // inherited coordinator is invisible again.
-    getSession: resolveSessionLookup(input, session),
+    coordinatorAgentID,
+    getSession,
   });
 
   if (!selection.agentID) {

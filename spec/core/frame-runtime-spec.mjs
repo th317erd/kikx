@@ -139,7 +139,7 @@ test('FrameRuntime renames sessions and persists the manifest', async () => {
   assert.equal(aeordb.calls.at(-1).body.title, 'Project Alpha');
 });
 
-test('FrameRuntime updates explicit bot designations on session manifests', async () => {
+test('FrameRuntime updates the explicit compaction-bot designation on the manifest (no session coordinator pointer)', async () => {
   let aeordb = createClient();
   let runtime = createRuntime({ aeordb, ids: [ 'ses_1' ], now: 1000 });
 
@@ -151,54 +151,52 @@ test('FrameRuntime updates explicit bot designations on session manifests', asyn
   });
 
   assert.equal(session.title, 'Scratch');
-  assert.equal(session.coordinatorAgentID, 'agent_2');
+  // Vision §3.1.2: the session-level coordinator pointer is retired; an input
+  // coordinatorAgentID is ignored, never persisted.
+  assert.equal(Object.hasOwn(session, 'coordinatorAgentID'), false);
   assert.equal(session.compactionAgentID, 'agent_1');
   assert.equal(session.updatedAt, 2_000_000);
   assert.equal(aeordb.calls.at(-1).path, '/kikx/sessions/ses_1/session.json');
   assert.equal(aeordb.calls.at(-1).body.title, 'Scratch');
-  assert.equal(aeordb.calls.at(-1).body.coordinatorAgentID, 'agent_2');
+  assert.equal(Object.hasOwn(aeordb.calls.at(-1).body, 'coordinatorAgentID'), false);
   assert.equal(aeordb.calls.at(-1).body.compactionAgentID, 'agent_1');
 });
 
-test('FrameRuntime rejects bot designations for non-participants without mutating state', async () => {
+test('FrameRuntime rejects compaction designation for non-participants without mutating state', async () => {
   let aeordb = createClient();
   let runtime = createRuntime({ aeordb, ids: [ 'ses_1' ], now: 1000 });
 
   await runtime.createSession({ title: 'Scratch', participantAgentIDs: [ 'agent_1' ] });
 
   await assert.rejects(
-    () => runtime.updateSession('ses_1', { coordinatorAgentID: 'agent_2' }),
-    /coordinatorAgentID must be a session participant: agent_2/,
-  );
-  await assert.rejects(
     () => runtime.updateSession('ses_1', { compactionAgentID: 'agent_2' }),
     /compactionAgentID must be a session participant: agent_2/,
   );
 
   let session = runtime.getSession('ses_1');
-  assert.equal(session.coordinatorAgentID, 'agent_1');
+  assert.equal(Object.hasOwn(session, 'coordinatorAgentID'), false);
   assert.equal(session.compactionAgentID, null);
 });
 
-test('FrameRuntime clears bot designations with an explicit null and preserves the others', async () => {
+test('FrameRuntime clears the compaction designation with an explicit null and preserves it across renames', async () => {
   let aeordb = createClient();
   let runtime = createRuntime({ aeordb, ids: [ 'ses_1' ], now: 1000 });
 
   await runtime.createSession({ title: 'Scratch', participantAgentIDs: [ 'agent_1', 'agent_2' ] });
-  await runtime.updateSession('ses_1', { coordinatorAgentID: 'agent_2', compactionAgentID: 'agent_2' });
+  await runtime.updateSession('ses_1', { compactionAgentID: 'agent_2' });
 
   let cleared = await runtime.updateSession('ses_1', { compactionAgentID: null });
   assert.equal(cleared.compactionAgentID, null);
-  assert.equal(cleared.coordinatorAgentID, 'agent_2');
 
+  await runtime.updateSession('ses_1', { compactionAgentID: 'agent_2' });
   let renamed = await runtime.updateSession('ses_1', { title: 'Renamed' });
   assert.equal(renamed.title, 'Renamed');
-  assert.equal(renamed.compactionAgentID, null);
-  assert.equal(renamed.coordinatorAgentID, 'agent_2');
+  assert.equal(renamed.compactionAgentID, 'agent_2');
+  assert.equal(Object.hasOwn(renamed, 'coordinatorAgentID'), false);
 
   let manifest = await aeordb.getFile('/kikx/sessions/ses_1/session.json');
-  assert.equal(manifest.compactionAgentID, null);
-  assert.equal(manifest.coordinatorAgentID, 'agent_2');
+  assert.equal(manifest.compactionAgentID, 'agent_2');
+  assert.equal(Object.hasOwn(manifest, 'coordinatorAgentID'), false);
   assert.equal(manifest.title, 'Renamed');
 });
 
@@ -776,15 +774,14 @@ test('FrameRuntime idempotently persists invited agent participants on session m
   assert.equal(first.alreadyParticipant, false);
   assert.equal(second.alreadyParticipant, true);
   assert.deepEqual(second.session.participantAgentIDs, [ 'agent_1' ]);
-  assert.equal(first.session.coordinatorAgentID, 'agent_1');
-  assert.equal(second.session.coordinatorAgentID, 'agent_1');
+  assert.equal(Object.hasOwn(second.session, 'coordinatorAgentID'), false);
   assert.equal(second.session.updatedAt, 3000);
   assert.equal(aeordb.calls.at(-1).path, '/kikx/sessions/ses_1/session.json');
   assert.deepEqual(aeordb.calls.at(-1).body.participantAgentIDs, [ 'agent_1' ]);
-  assert.equal(aeordb.calls.at(-1).body.coordinatorAgentID, 'agent_1');
+  assert.equal(Object.hasOwn(aeordb.calls.at(-1).body, 'coordinatorAgentID'), false);
 });
 
-test('FrameRuntime assigns the first invited agent as coordinator and preserves it for later invites', async () => {
+test('FrameRuntime invites never crown a participant (no session coordinator pointer is written)', async () => {
   let aeordb = createClient();
   let runtime = createRuntime({ aeordb, ids: [ 'ses_1' ], now: 1000 });
 
@@ -798,8 +795,12 @@ test('FrameRuntime assigns the first invited agent as coordinator and preserves 
     name: 'Reviewer',
   }, { invitedAt: 3000 });
 
-  assert.equal(first.session.coordinatorAgentID, 'agent_1');
-  assert.equal(second.session.coordinatorAgentID, 'agent_1');
+  // Vision §3.1.2: coordinator resolution is agent-level; inviting writes no
+  // session pointer and grants no role.
+  assert.equal(Object.hasOwn(first.session, 'coordinatorAgentID'), false);
+  assert.equal(Object.hasOwn(second.session, 'coordinatorAgentID'), false);
+  assert.equal(first.promotedToCoordinator, undefined);
+  assert.equal(second.promotedToCoordinator, undefined);
   assert.deepEqual(second.session.participantAgentIDs, [ 'agent_1', 'agent_2' ]);
 });
 
@@ -822,7 +823,7 @@ test('FrameRuntime wakes an invited agent with a hidden targeted scheduled frame
   assert.equal(runtime.sessions.get('ses_1').frameEngine.get?.(frame.id)?.targetAgentID, 'agent_1');
 });
 
-test('FrameRuntime normalizes coordinator manifests when participant input is provided', async () => {
+test('FrameRuntime createSession ignores a legacy coordinatorAgentID input (no session pointer)', async () => {
   let runtime = createRuntime({ ids: [ 'ses_1', 'ses_2', 'ses_3' ] });
 
   let empty = await runtime.createSession({
@@ -840,9 +841,12 @@ test('FrameRuntime normalizes coordinator manifests when participant input is pr
     coordinatorAgentID: 'agent_2',
   });
 
-  assert.equal(empty.coordinatorAgentID, null);
-  assert.equal(first.coordinatorAgentID, 'agent_1');
-  assert.equal(explicit.coordinatorAgentID, 'agent_2');
+  // Vision §3.1.2: coordinator status lives on the agent record, not the
+  // session; the legacy pointer input is dropped.
+  assert.equal(Object.hasOwn(empty, 'coordinatorAgentID'), false);
+  assert.equal(Object.hasOwn(first, 'coordinatorAgentID'), false);
+  assert.equal(Object.hasOwn(explicit, 'coordinatorAgentID'), false);
+  assert.deepEqual(explicit.participantAgentIDs, [ 'agent_1', 'agent_2' ]);
 });
 
 test('FrameRuntime routes user messages through the configured frame router', async () => {
@@ -1286,7 +1290,7 @@ test('FrameRuntime routes /invite through internal command before lower priority
 
   assert.deepEqual(result.agentRoutes, []);
   assert.deepEqual(result.session.participantAgentIDs, [ 'agent_1' ]);
-  assert.equal(result.session.coordinatorAgentID, 'agent_1');
+  assert.equal(Object.hasOwn(result.session, 'coordinatorAgentID'), false);
   assert.deepEqual(result.frames.map((frame) => frame.type), [ 'UserMessage', 'CommandResult' ]);
   assert.equal(result.frames[1].content.text, 'Coder joined this session.');
 });
@@ -1854,13 +1858,12 @@ test('appendUserMessage never waits for the router from inside a routing pass', 
   assert.equal(flushCalls, 0, 'waiting on the current routing pass would deadlock the session');
 });
 
-test('FrameRuntime removes participants, promotes a coordinator, and writes an audit frame', async () => {
+test('FrameRuntime removes participants and writes an audit frame (no coordinator promotion)', async () => {
   let aeordb = createClient();
   let runtime = createRuntime({ aeordb, ids: [ 'ses_1', 'audit_1', 'audit_2', 'audit_3' ], now: 1000 });
   await runtime.createSession({
     title: 'Participants',
     participantAgentIDs: [ 'agent_1', 'agent_2', 'agent_3' ],
-    coordinatorAgentID: 'agent_1',
   });
 
   let removed = await runtime.removeAgentFromSession('ses_1', 'agent_1', {
@@ -1868,18 +1871,19 @@ test('FrameRuntime removes participants, promotes a coordinator, and writes an a
     removedAgentName: 'Coordinator One',
   });
   assert.deepEqual(removed.session.participantAgentIDs, [ 'agent_2', 'agent_3' ]);
-  assert.equal(removed.coordinatorAgentID, 'agent_2');
+  assert.equal(Object.hasOwn(removed, 'coordinatorAgentID'), false);
   assert.equal(removed.auditFrame.type, 'SystemNotice');
   assert.equal(removed.auditFrame.content.participantRemoval.removedAgentID, 'agent_1');
+  assert.equal(Object.hasOwn(removed.auditFrame.content.participantRemoval, 'coordinatorAgentID'), false);
 
   await runtime.removeAgentFromSession('ses_1', 'agent_2');
   await assert.rejects(
     () => runtime.removeAgentFromSession('ses_1', 'agent_3'),
-    /without a coordinator/,
+    /last participant/,
   );
   let entry = runtime.requireSessionEntry('ses_1');
   let audits = entry.frameEngine.toArray().filter((frame) => frame.type === 'SystemNotice');
   assert.equal(audits.length, 2);
   assert.deepEqual(entry.session.participantAgentIDs, [ 'agent_3' ]);
-  assert.equal(entry.session.coordinatorAgentID, 'agent_3');
+  assert.equal(Object.hasOwn(entry.session, 'coordinatorAgentID'), false);
 });

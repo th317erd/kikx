@@ -5,10 +5,10 @@ import { projectFrameMessages } from '../../shared/frame-manager/frame-manager.m
 import {
   normalizeDoneStatus,
   normalizeStringArray,
-  resolveCoordinatorAgentID,
   resolveService,
   shouldCleanupResponseFrame,
 } from './agent-route/normalize.mjs';
+import { buildCoordinatorLookups } from './coordinator-resolution.mjs';
 import {
   filterRedundantRouteTargets,
   resolveRouteTargets,
@@ -45,12 +45,6 @@ export class AgentRouteFramePlugin extends AgentRouteFramePluginBase {
       return;
     }
 
-    let coordinatorAgentID = resolveCoordinatorAgentID(this.context.session, participantAgentIDs);
-    if (!coordinatorAgentID) {
-      await next(this.context);
-      return;
-    }
-
     let services = this.context.services || {};
     let agentManager = resolveService(services, 'agentManager');
     let pluginRegistry = resolveService(services, 'pluginRegistry');
@@ -61,6 +55,20 @@ export class AgentRouteFramePlugin extends AgentRouteFramePluginBase {
     if (!pluginRegistry)
       throw new Error('AgentRouteFramePlugin requires pluginRegistry');
 
+    // Owner Vision 2026-12-21 (§3.1.2): the coordinator is resolved from
+    // agent-level coordinator flags (ranked, walking ancestors). No forced
+    // promotion — a session of only workers resolves to none.
+    let frameRuntime = resolveService(services, 'frameRuntime') || services?.frameRuntime || this.context.frameRuntime || null;
+    let sessionID = this.context.session?.id || frame?.sessionID || '';
+    let lookups = await buildCoordinatorLookups({
+      sessionID,
+      session: this.context.session || null,
+      runtime: frameRuntime,
+      agentManager,
+    });
+    let coordinatorAgentID = lookups.resolution.coordinatorAgentID;
+    let isCoordinatorRole = (agentID) => lookups.getAgent(agentID)?.isCoordinator === true;
+
     let coordinated = frame?.coordinated === true;
     let hasExplicitTarget = typeof frame?.targetAgentID === 'string' && frame.targetAgentID.trim() !== '';
     // The coordinator is the sole initial target for ordinary frames. An
@@ -70,14 +78,18 @@ export class AgentRouteFramePlugin extends AgentRouteFramePluginBase {
     let initialRouteTargets;
     if (hasExplicitTarget || coordinated)
       initialRouteTargets = resolveRouteTargets({ frame, participantAgentIDs, coordinatorAgentID });
+    else if (coordinatorAgentID && frame?.authorID === coordinatorAgentID)
+      // The coordinator spoke; it is never re-woken by its own message.
+      initialRouteTargets = [];
+    else if (coordinatorAgentID && participantAgentIDs.includes(coordinatorAgentID))
+      initialRouteTargets = [ coordinatorAgentID ];
     else
-      initialRouteTargets = (coordinatorAgentID !== frame?.authorID && participantAgentIDs.includes(coordinatorAgentID))
-        ? [ coordinatorAgentID ]
-        : [];
+      // Either no coordinator resolves or the resolved coordinator is not a
+      // participant of this session (inherited from an ancestor): never leave
+      // the message silently unrouted — wake the local participants instead.
+      initialRouteTargets = participantAgentIDs.filter((agentID) => agentID !== frame?.authorID);
 
     let frameRouter = resolveService(services, 'frameRouter') || services?.frameRuntime?.frameRouter;
-    let sessionID = this.context.session?.id || frame?.sessionID || '';
-    let frameRuntime = resolveService(services, 'frameRuntime') || services?.frameRuntime;
     let initialTargets = filterRedundantRouteTargets({
       frame,
       routeTargets: initialRouteTargets,
@@ -117,7 +129,7 @@ export class AgentRouteFramePlugin extends AgentRouteFramePluginBase {
     let dispatch = async () => {
       for (let agentID of initialTargets) {
         let consumedWarning = frameRuntime?.consumeAgentSuspensionWarning?.(sessionID, agentID, {
-          isCoordinator: agentID === coordinatorAgentID,
+          isCoordinator: isCoordinatorRole(agentID),
         })?.message || null;
         let suspensionWarning = precomputedSuspensionWarnings.get(agentID) || consumedWarning;
         await this.routeAgent({
@@ -158,7 +170,7 @@ export class AgentRouteFramePlugin extends AgentRouteFramePluginBase {
 
       for (let agentID of recipientTargets) {
         let suspensionWarning = frameRuntime?.consumeAgentSuspensionWarning?.(sessionID, agentID, {
-          isCoordinator: agentID === coordinatorAgentID,
+          isCoordinator: isCoordinatorRole(agentID),
         })?.message || null;
         await this.routeAgent({
           agentID,
@@ -290,7 +302,7 @@ export class AgentRouteFramePlugin extends AgentRouteFramePluginBase {
         try {
           let providerClass = pluginRegistry.getAgentProvider(agent.pluginID);
           let toolContext = {
-            isCoordinator: agent.id === coordinatorAgentID,
+            isCoordinator: agent.isCoordinator === true,
             agent,
             contextWindowTokens: resolveEffectiveContextWindow({ agent, providerClass }),
           };
@@ -361,7 +373,7 @@ export class AgentRouteFramePlugin extends AgentRouteFramePluginBase {
         responseFrameID,
         responseFrame,
         coordinatorAgentID,
-        isCoordinator: agent.id === coordinatorAgentID,
+        isCoordinator: agent.isCoordinator === true,
         suspensionWarning,
       };
 

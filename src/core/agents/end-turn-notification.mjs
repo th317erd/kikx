@@ -1,9 +1,8 @@
 'use strict';
 
-import { resolveCoordinatorChain } from './coordinator-scope.mjs';
+import { resolveCoordinatorCandidatesOnChain } from './coordinator-scope.mjs';
+import { buildCoordinatorLookups } from './coordinator-resolution.mjs';
 import { postAgentSessionMessage } from '../tools/session-tool-helpers.mjs';
-
-const MAX_ANCESTOR_DEPTH = 64;
 
 // Build the visible message the coordinator receives. The coordinator gets the
 // stopped bot's completed summary plus an explicit validation obligation: the
@@ -48,18 +47,28 @@ export async function notifyCoordinatorOfEndTurn({
   if (!runtime)
     return { posted: false, reason: 'missing-frame-runtime' };
 
-  let sessions = await loadSessionChain(runtime, session);
-  let chain = resolveCoordinatorChain({
+  // Owner Vision 2026-12-21 (§3.1.2): coordinator resolution is agent-level
+  // (coordinator-flagged participants, ranked, walking ancestors). Find the next
+  // coordinator candidate above the bot ending its turn — the bot's own session
+  // first, then ancestors.
+  let lookups = await buildCoordinatorLookups({
     sessionID,
-    getSession: (id) => sessions.get(id) || runtime.getSession?.(id) || null,
+    session,
+    runtime,
+    agentManager: context.agentManager || context.services?.agentManager || null,
+  });
+  let resolved = resolveCoordinatorCandidatesOnChain({
+    sessionID,
+    getSession: lookups.getSession,
+    getAgent: lookups.getAgent,
+    excludeAgentID: agentID,
     includeRepeatedAgents: true,
   });
+  let candidates = resolved.chain;
+  if (candidates.length === 0)
+    return { posted: false, reason: 'no-parent-coordinator', coordinatorChain: candidates };
 
-  let candidates = chain.chain.filter((entry) => normalizeID(entry.agentID) && entry.agentID !== agentID);
   let target = candidates[0];
-  if (!target)
-    return { posted: false, reason: 'no-parent-coordinator', coordinatorChain: chain.chain };
-
   // A coordinator that also holds the same role in an ancestor session belongs
   // to that ancestor, not to a child-scoped run. Without this, a child worker
   // wakes the parent coordinator inside the child, and the parent session never
@@ -83,58 +92,6 @@ export async function notifyCoordinatorOfEndTurn({
     coordinatorSessionID: target.sessionID,
     frameID: result?.frame?.id || null,
   };
-}
-
-export async function loadSessionChain(runtime, session) {
-  let sessions = new Map();
-  let current = normalizeID(session?.id);
-  let seen = new Set();
-
-  if (current)
-    sessions.set(current, session);
-
-  for (let depth = 0; current && depth < MAX_ANCESTOR_DEPTH; depth += 1) {
-    if (seen.has(current))
-      break;
-
-    seen.add(current);
-
-    if (!sessions.has(current)) {
-      let loaded = await loadSession(runtime, current);
-      if (loaded)
-        sessions.set(current, loaded);
-    }
-
-    let record = sessions.get(current);
-    if (!record)
-      break;
-
-    current = normalizeID(record.parentSessionID || record.parentSessionId);
-  }
-
-  return sessions;
-}
-
-async function loadSession(runtime, sessionID) {
-  if (typeof runtime.ensureSessionEntry === 'function') {
-    try {
-      let entry = await runtime.ensureSessionEntry(sessionID, { loadFrames: false });
-      if (entry?.session)
-        return entry.session;
-    } catch (_error) {
-      // Fall through to the read-only lookup below.
-    }
-  }
-
-  if (typeof runtime.frameStore?.loadSession === 'function') {
-    try {
-      return await runtime.frameStore.loadSession(sessionID);
-    } catch (_error) {
-      return null;
-    }
-  }
-
-  return typeof runtime.getSession === 'function' ? runtime.getSession(sessionID) : null;
 }
 
 function resolveFrameRuntime(context = {}) {

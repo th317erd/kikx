@@ -1,19 +1,15 @@
-// WHY THIS SPEC EXISTS (read before "fixing" routing to use the tree resolver).
+'use strict';
+
+// Routing vs authority under the agent-level coordinator role (Vision §3.1.2).
 //
-// Routing and authority answer two DIFFERENT questions:
+//   routing   : "who should RUN because of this frame?"      -> participants
+//   authority : "who may COMMAND in this session subtree?"    -> coordinator
+//               flag + participation on the ancestor-or-self chain
 //
-//   routing   : "who should RUN because of this frame?"      -> participants only
-//   authority : "who may COMMAND in this session subtree?"    -> ancestors-or-self
-//
-// `resolveRouteTargets` filters its output with `participantAgentIDs.includes(...)`
-// (src/core/agents/agent-route/targeting.mjs:98). A coordinator inherited from an
-// ancestor is by definition NOT a participant of the child session, so it is
-// filtered out. Pointing routing at `resolveSessionCoordinator` therefore turns
-// an unaddressed message in a coordinated-by-inheritance child into ZERO targets.
-//
-// That is the blast radius of the "flip all three sites" proposal, and it is why
-// the local rule at normalize.mjs:60 is kept for routing. This spec pins the
-// constraint so a future contributor cannot flip it without seeing the cost.
+// A coordinator inherited from an ancestor may not be a participant of the
+// child session; resolveRouteTargets filters to participants, so routing must
+// never hand it a frame it cannot run. The router wakes local participants when
+// the resolved coordinator is not among them (no silent unrouted message).
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -25,21 +21,27 @@ import {
 } from '../../../src/core/agents/coordinator-scope.mjs';
 import { resolveRouteTargets } from '../../../src/core/agents/agent-route/targeting.mjs';
 
-// Three-level tree. Z coordinates the ROOT (P) and is not a participant of C.
-//
-//   P  participants [z, p1]  coordinatorAgentID Z
-//   └── C  participants [c1]  coordinatorAgentID null   <-- inherits Z
-//
-// X and Y are local bots of C in the sibling fixture; here c1 alone is enough
-// to show the divergence.
-function tree() {
+function agent(id, isCoordinator = false, createdAt = 1) {
+  return { id, isCoordinator, enabled: true, createdAt };
+}
+
+// Three-level shape: Z coordinates the ROOT (P) and is not a participant of C.
+//   P  participants [z, p1]   z is coordinator-flagged
+//   └── C  participants [c1]  c1 is a worker
+function tree({ zInChild = false } = {}) {
   let sessions = new Map([
-    ['P', { id: 'P', parentSessionID: null, participantAgentIDs: ['z', 'p1'], coordinatorAgentID: 'z' }],
-    ['C', { id: 'C', parentSessionID: 'P', participantAgentIDs: ['c1'], coordinatorAgentID: null }],
+    [ 'P', { id: 'P', parentSessionID: null, participantAgentIDs: [ 'z', 'p1' ] } ],
+    [ 'C', { id: 'C', parentSessionID: 'P', participantAgentIDs: zInChild ? [ 'c1', 'z' ] : [ 'c1' ] } ],
+  ]);
+  let agents = new Map([
+    [ 'z', agent('z', true, 1) ],
+    [ 'p1', agent('p1', false, 2) ],
+    [ 'c1', agent('c1', false, 3) ],
   ]);
   return {
     sessions,
     getSession: (id) => sessions.get(id) || null,
+    getAgent: (id) => agents.get(id) || null,
   };
 }
 
@@ -48,24 +50,27 @@ function unaddressedUserFrame() {
 }
 
 test('tree resolver inherits the root coordinator at depth 1', () => {
-  let { getSession } = tree();
-  let resolution = resolveSessionCoordinator({ sessionID: 'C', getSession });
+  let { getSession, getAgent } = tree();
+  let resolution = resolveSessionCoordinator({ sessionID: 'C', getSession, getAgent });
 
   assert.equal(resolution.coordinatorAgentID, 'z');
   assert.equal(resolution.source, 'inherited');
+  assert.equal(resolution.ownerSessionID, 'P');
 });
 
-test('the local rule answers the routing question with the first participant', () => {
-  let { sessions } = tree();
-  let local = resolveLocalCoordinatorAgentID(sessions.get('C'), sessions.get('C').participantAgentIDs);
-
-  // This is the disagreement, stated as a fact: two different ids for one session.
-  assert.equal(local, 'c1');
+test('local coordinator resolution returns null for a worker-only session (no forced promotion)', () => {
+  let { sessions, getAgent } = tree();
+  let local = resolveLocalCoordinatorAgentID(
+    sessions.get('C'),
+    sessions.get('C').participantAgentIDs,
+    getAgent,
+  );
+  assert.equal(local, null);
 });
 
-test('FLIP HAZARD: routing to an inherited non-participant coordinator yields no targets', () => {
-  let { sessions, getSession } = tree();
-  let inherited = resolveSessionCoordinator({ sessionID: 'C', getSession });
+test('an inherited coordinator that is not a participant yields no route targets from resolveRouteTargets', () => {
+  let { sessions, getSession, getAgent } = tree();
+  let inherited = resolveSessionCoordinator({ sessionID: 'C', getSession, getAgent });
   let participants = sessions.get('C').participantAgentIDs;
 
   assert.equal(inherited.coordinatorAgentID, 'z');
@@ -76,33 +81,15 @@ test('FLIP HAZARD: routing to an inherited non-participant coordinator yields no
     coordinatorAgentID: inherited.coordinatorAgentID,
   });
 
-  // Nobody runs. The message is accepted and silently unrouted.
+  // The inherited coordinator cannot run in C; the router separately falls back
+  // to the local participants so the message is not silently unrouted.
   assert.deepEqual(targets, []);
+  assert.deepEqual(participants, [ 'c1' ]);
 });
 
-test('the local answer still routes the message to a live participant', () => {
-  let { sessions } = tree();
-  let participants = sessions.get('C').participantAgentIDs;
-  let local = resolveLocalCoordinatorAgentID(sessions.get('C'), participants);
-
-  let targets = resolveRouteTargets({
-    frame: unaddressedUserFrame(),
-    participantAgentIDs: participants,
-    coordinatorAgentID: local,
-  });
-
-  assert.deepEqual(targets, ['c1']);
-});
-
-test('the two answers diverge ONLY because the inherited coordinator is not a participant', () => {
-  // Same tree, except Z was also invited to C. Now routing and authority agree.
-  let sessions = new Map([
-    ['P', { id: 'P', parentSessionID: null, participantAgentIDs: ['z', 'p1'], coordinatorAgentID: 'z' }],
-    ['C', { id: 'C', parentSessionID: 'P', participantAgentIDs: ['c1', 'z'], coordinatorAgentID: null }],
-  ]);
-  let getSession = (id) => sessions.get(id) || null;
-
-  let inherited = resolveSessionCoordinator({ sessionID: 'C', getSession });
+test('when the coordinator is also a participant, routing targets it', () => {
+  let { sessions, getSession, getAgent } = tree({ zInChild: true });
+  let inherited = resolveSessionCoordinator({ sessionID: 'C', getSession, getAgent });
   assert.equal(inherited.coordinatorAgentID, 'z');
 
   let targets = resolveRouteTargets({
@@ -111,50 +98,48 @@ test('the two answers diverge ONLY because the inherited coordinator is not a pa
     coordinatorAgentID: inherited.coordinatorAgentID,
   });
 
-  assert.deepEqual(targets, ['z']);
+  assert.deepEqual(targets, [ 'z' ]);
 });
 
 test('authority flows DOWN: Z may command C, c1 may not', () => {
-  let { getSession } = tree();
+  let { getSession, getAgent } = tree();
 
-  let forRootCoordinator = hasCoordinatorAuthority({ agentID: 'z', targetSessionID: 'C', getSession });
+  let forRootCoordinator = hasCoordinatorAuthority({ agentID: 'z', targetSessionID: 'C', getSession, getAgent });
   assert.equal(forRootCoordinator.allowed, true);
   assert.equal(forRootCoordinator.reason, 'ancestor');
 
-  let forLocalBot = hasCoordinatorAuthority({ agentID: 'c1', targetSessionID: 'C', getSession });
+  let forLocalBot = hasCoordinatorAuthority({ agentID: 'c1', targetSessionID: 'C', getSession, getAgent });
   assert.equal(forLocalBot.allowed, false);
   assert.equal(forLocalBot.reason, 'not-coordinator');
 });
 
-test('INCOHERENCE, pinned: the routing gate admits c1 while authority denies it', () => {
-  // This is the live split-brain Zav asked about, reduced to two calls.
-  let { sessions, getSession } = tree();
-  let participants = sessions.get('C').participantAgentIDs;
+test('forward routing and authority agree on the agent-level coordinator flag', () => {
+  let { getSession, getAgent } = tree();
 
-  // 1. The forwardFrame gate (agent-route-frame-plugin-base.mjs:328-330) compares
-  //    the acting agent against the LOCAL rule. c1 is the local coordinator, so
-  //    c1 is admitted to route.
-  let local = resolveLocalCoordinatorAgentID(sessions.get('C'), participants);
-  assert.equal(local, 'c1');
-  let gateAdmits = (agentID) => agentID === local;
-  assert.equal(gateAdmits('c1'), true);
+  // The forwardFrame gate admits coordinator-flagged agents only (agent-level).
+  let gateAdmits = (agentID) => getAgent(agentID)?.isCoordinator === true;
+  assert.equal(gateAdmits('z'), true);
+  assert.equal(gateAdmits('c1'), false);
 
-  // 2. Halt authority routes through the tree rule, which refuses c1.
-  let authority = hasCoordinatorAuthority({ agentID: 'c1', targetSessionID: 'C', getSession });
-  assert.equal(authority.allowed, false);
-
-  // 3. The two gates disagree about the same agent in the same session.
-  assert.notEqual(gateAdmits('c1'), authority.allowed);
+  let zAuthority = hasCoordinatorAuthority({ agentID: 'z', targetSessionID: 'C', getSession, getAgent });
+  let c1Authority = hasCoordinatorAuthority({ agentID: 'c1', targetSessionID: 'C', getSession, getAgent });
+  assert.equal(gateAdmits('z'), zAuthority.allowed);
+  assert.equal(gateAdmits('c1'), c1Authority.allowed);
 });
 
 test('authority does not flow UP: a child coordinator cannot command its parent', () => {
   let sessions = new Map([
-    ['P', { id: 'P', parentSessionID: null, participantAgentIDs: ['p1'], coordinatorAgentID: null }],
-    ['C', { id: 'C', parentSessionID: 'P', participantAgentIDs: ['c1'], coordinatorAgentID: 'c1' }],
+    [ 'P', { id: 'P', parentSessionID: null, participantAgentIDs: [ 'p1' ] } ],
+    [ 'C', { id: 'C', parentSessionID: 'P', participantAgentIDs: [ 'c1' ] } ],
+  ]);
+  let agents = new Map([
+    [ 'c1', agent('c1', true, 1) ],
+    [ 'p1', agent('p1', false, 2) ],
   ]);
   let getSession = (id) => sessions.get(id) || null;
+  let getAgent = (id) => agents.get(id) || null;
 
-  let upward = hasCoordinatorAuthority({ agentID: 'c1', targetSessionID: 'P', getSession });
+  let upward = hasCoordinatorAuthority({ agentID: 'c1', targetSessionID: 'P', getSession, getAgent });
   assert.equal(upward.allowed, false);
   assert.equal(upward.reason, 'not-coordinator');
 });

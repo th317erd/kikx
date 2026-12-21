@@ -11,7 +11,6 @@ import { logScriptExec } from '../../scripts/script-logger.mjs';
 import {
   delayMsToClockUnits,
   normalizeStringArray,
-  resolveCoordinatorAgentID,
   resolveService,
   sanitizeParticipantAgent,
 } from './normalize.mjs';
@@ -331,9 +330,10 @@ export class AgentRouteFramePluginBase extends BaseFramePlugin {
 
   async forwardFrame({ frame, targets = [], remove = [], message = '', services = {}, agent = null }) {
     let participantAgentIDs = normalizeStringArray(this.context.session?.participantAgentIDs);
-    let coordinatorAgentID = resolveCoordinatorAgentID(this.context.session, participantAgentIDs);
-    if (!agent?.id || agent.id !== coordinatorAgentID)
-      throw new Error('Only the session coordinator can route frames');
+    // Owner Vision 2026-12-21 (§3.1.2): coordination is an agent-level role —
+    // any coordinator-flagged participant may route frames.
+    if (!agent?.id || agent.isCoordinator !== true)
+      throw new Error('Only a coordinator agent can route frames');
 
     let targetMentions = await resolveMentionActors(targets, {
       ...this.context.services,

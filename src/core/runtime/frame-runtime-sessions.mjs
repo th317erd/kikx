@@ -4,19 +4,11 @@ import { FrameEngine } from '../frames/frame-engine.mjs';
 import { finalizeStrandedStreamingFrames } from '../frames/strand-finalize.mjs';
 import { installRuntimeMethods } from './frame-runtime-mixins.mjs';
 import { sessionSuspensionMethods } from './frame-runtime-session-suspension.mjs';
-import { resolveService } from './frame-runtime-normalize.mjs';
-import { applyCoordinatorDefaultScript } from '../scripts/apply-coordinator-default.mjs';
-import {
-  COORDINATOR_MAX_ANCESTOR_DEPTH,
-  parentSessionIDOf,
-  resolveSessionCoordinator,
-} from '../agents/coordinator-scope.mjs';
+import { resolveSessionCoordinatorFor } from '../agents/coordinator-resolution.mjs';
 import {
   latestFrameClock,
   maxFrameTimestamp,
   normalizeFrameLimit,
-  normalizeCoordinatorAgentID,
-  normalizeStoredCoordinatorAgentID,
   normalizeOptionalString,
   normalizeRequiredString,
   normalizeStringArray,
@@ -105,6 +97,8 @@ const sessionMethods = {
     }
 
     let session = await this.frameStore.loadSession(sessionID);
+    if (session && typeof session === 'object' && Object.hasOwn(session, 'coordinatorAgentID'))
+      delete session.coordinatorAgentID;
     if (!session?.id) {
       let error = new Error(`Unknown session: ${sessionID}`);
       error.status = 404;
@@ -227,13 +221,22 @@ const sessionMethods = {
     };
   },
 
-  noteSteering(sessionID, frame) {
+  async noteSteering(sessionID, frame) {
     let entry = this.sessions.get(sessionID);
     if (!entry?.activeAgentRuns || entry.activeAgentRuns.size === 0)
       return false;
 
-    let targetAgentID = normalizeOptionalString(frame?.targetAgentID)
-      || normalizeOptionalString(entry.session?.coordinatorAgentID);
+    let targetAgentID = normalizeOptionalString(frame?.targetAgentID);
+    if (!targetAgentID) {
+      // An unaddressed message steers the session's primary coordinator when one
+      // resolves (agent-level resolution, Vision §3.1.2).
+      try {
+        let resolution = await resolveSessionCoordinatorFor({ sessionID, session: entry.session, runtime: this });
+        targetAgentID = normalizeOptionalString(resolution?.coordinatorAgentID);
+      } catch (_error) {
+        targetAgentID = '';
+      }
+    }
     let order = Number(frame?.order);
     let changed = false;
 
@@ -291,47 +294,6 @@ const sessionMethods = {
       participantAgentIDs.push(agentID);
 
     entry.session.participantAgentIDs = participantAgentIDs;
-    // Store the coordinator as-is unless it is no longer a participant. Inviting
-    // must not crown the newcomer: an existing coordinator stays, and a session that
-    // had none keeps none (it inherits, or is promoted by the tree resolver).
-    entry.session.coordinatorAgentID = normalizeStoredCoordinatorAgentID(
-      entry.session.coordinatorAgentID,
-      participantAgentIDs,
-    );
-
-    // Re-resolve against the tree after the participant list changed. This is
-    // what makes a root session that has just gained its first bot actually get
-    // a coordinator, and it is deliberately the full resolver: in a session
-    // below a coordinated ancestor, rules 1-2 answer before rule 3, so a child
-    // holding only non-coordinator bots is never crowned (owner requirement 1).
-    let resolution = await this.applyTreeCoordinator(entry);
-
-    // Promotion is a creation door too, and it was the one that skipped the
-    // owner's rule. The first bot invited into an uncoordinated session is
-    // crowned right here, and a crowned coordinator that carries no script is a
-    // team with a leader and no discipline -- the exact thing the other two
-    // doors (session-create, /set-coordinator-bot) were fixed to stop.
-    //
-    // Two properties keep this safe. It fires only on an actual PROMOTION, so a
-    // plain worker joining an already-led session is never handed a
-    // coordinator's script. And applyCoordinatorDefaultScript declines an
-    // authored script and never throws, so the invite cannot fail after the
-    // session already points at this agent.
-    let promotedToCoordinator =
-      resolution?.source === 'promoted' && resolution.coordinatorAgentID === agentID;
-    let coordinatorDefault;
-    if (promotedToCoordinator) {
-      let agentManager = resolveService(this.services, 'agentManager');
-      let target = agent;
-      if (typeof agentManager?.getAgent === 'function') {
-        try {
-          target = (await agentManager.getAgent(agentID)) || agent;
-        } catch (_error) {
-          target = agent;
-        }
-      }
-      coordinatorDefault = await applyCoordinatorDefaultScript({ agent: target, agentManager });
-    }
     let stamp = this.nextClockStamp();
     entry.session.updatedAt = input.updatedAt || input.invitedAt || stamp.at;
     entry.session.updatedClock = input.updatedClock || input.invitedClock || stamp.clock;
@@ -362,8 +324,6 @@ const sessionMethods = {
       session: entry.session,
       agentID,
       alreadyParticipant,
-      promotedToCoordinator,
-      ...(coordinatorDefault ? { coordinatorDefault } : {}),
     };
   },
 
@@ -382,7 +342,7 @@ const sessionMethods = {
 
     let remaining = participantAgentIDs.filter((id) => id !== targetAgentID);
     if (remaining.length === 0) {
-      let error = new Error('Refusing to remove the last participant and leave the session without a coordinator');
+      let error = new Error('Refusing to remove the last participant from the session');
       error.status = 400;
       throw error;
     }
@@ -390,9 +350,6 @@ const sessionMethods = {
     let stamp = this.nextClockStamp();
     let now = input.removedAt || input.removedClock?.at || stamp.at;
     entry.session.participantAgentIDs = remaining;
-    entry.session.coordinatorAgentID = entry.session.coordinatorAgentID === targetAgentID
-      ? normalizeCoordinatorAgentID(null, remaining)
-      : normalizeCoordinatorAgentID(entry.session.coordinatorAgentID, remaining);
     if (entry.session.compactionAgentID === targetAgentID)
       entry.session.compactionAgentID = null;
     entry.session.updatedAt = now;
@@ -429,7 +386,6 @@ const sessionMethods = {
         participantRemoval: {
           removedAgentID: targetAgentID,
           removedByAgentID: input.removedByAgentID || null,
-          coordinatorAgentID: entry.session.coordinatorAgentID,
         },
       },
     };
@@ -443,7 +399,6 @@ const sessionMethods = {
     return {
       session: entry.session,
       removedAgentID: targetAgentID,
-      coordinatorAgentID: entry.session.coordinatorAgentID,
       auditFrame: merged[0] || entry.frameEngine.get(auditFrame.id) || auditFrame,
     };
   },
@@ -558,84 +513,6 @@ const sessionMethods = {
       this.queueSessionManifestSave(entry);
 
     return entry.session;
-  },
-
-  // Ancestors are hydrated before the tree resolver runs. A cold parent looks
-  // identical to a missing one to a cache-only `getSession`, and the resolver
-  // would then treat the chain as ended and promote locally -- crowning a child
-  // under an already-coordinated ancestor, the exact inversion P1 forbids.
-  // Bounded by the resolver's own depth cap, and cycle-guarded.
-  async hydrateAncestorSessions(startParentSessionID) {
-    let current = startParentSessionID;
-    let seen = new Set();
-    let depth = 0;
-
-    while (current && depth < COORDINATOR_MAX_ANCESTOR_DEPTH) {
-      if (seen.has(current))
-        return;
-      seen.add(current);
-
-      let entry = null;
-      try {
-        entry = await this.ensureSessionEntry(current, { loadFrames: false });
-      } catch (_error) {
-        // Dangling or unreadable parent: stop here and let the resolver report
-        // it as 'missing' instead of promoting on an unknown chain.
-        return;
-      }
-
-      current = parentSessionIDOf(entry?.session) || null;
-      depth += 1;
-    }
-  },
-
-  // Resolve and RECORD the coordinator for a session that is being created. The
-  // session is not in the cache yet, so the resolver's lookup falls back to it
-  // and the injector writes to that same object, which the caller then saves.
-  async applyInitialCoordinator(session) {
-    if (!session?.id)
-      return null;
-
-    await this.hydrateAncestorSessions(parentSessionIDOf(session));
-    return this.applyCoordinatorResolution({ sessionID: session.id, session });
-  },
-
-  // Resolve and RECORD the coordinator for a session that already has an entry.
-  async applyTreeCoordinator(entry) {
-    if (!entry?.session?.id)
-      return null;
-
-    await this.hydrateAncestorSessions(parentSessionIDOf(entry.session));
-    return this.applyCoordinatorResolution({ sessionID: entry.session.id });
-  },
-
-  // The one place a promotion is written. Synchronous on purpose: the resolver
-  // takes a synchronous injector, and rule 1 must observe its own write on the
-  // very next call, or two resolutions of the same session disagree.
-  applyCoordinatorResolution({ sessionID, session = null }) {
-    let persistCoordinator = (id, agentID) => {
-      let entry = this.sessions.get(id);
-      if (entry?.session) {
-        if (entry.session.coordinatorAgentID === agentID)
-          return true;
-        entry.session.coordinatorAgentID = agentID;
-        this.queueSessionManifestSave(entry);
-        return true;
-      }
-
-      if (session && session.id === id) {
-        session.coordinatorAgentID = agentID;
-        return true;
-      }
-
-      return false;
-    };
-
-    return resolveSessionCoordinator({
-      sessionID,
-      getSession: (id) => (session && session.id === id ? session : this.getSession(id)),
-      persistCoordinator,
-    });
   },
 
   queueSessionManifestSave(entry) {

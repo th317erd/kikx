@@ -258,11 +258,10 @@ test('the Inbox duty compiles into the rendered prose, not just the source', () 
   assert.match(prose, /summary/i);
 });
 
-test('a child session created with includeSelf leaves its new coordinator on the default template', async () => {
-  // The designation command applies the default, but session-create designates
-  // a coordinator directly (session-tools.mjs: includeSelf), and that path had
-  // no template application at all — a brand new coordinator with a role and no
-  // discipline, which is exactly what the owner asked us to stop shipping.
+test('a child session created with includeSelf writes no coordinator pointer and leaves the creator script untouched', async () => {
+  // Vision §3.1.2: session-create stamps no session coordinator pointer and
+  // never rewrites an agent's script. Coordinator status + script are configured
+  // on the agent record (Coordinator checkbox + Agentic Script).
   let manager = createManager();
   let creator = await manager.createAgent({ name: 'Creator', pluginID: 'coord-default-test' });
   let child = await manager.createAgent({ name: 'Child', pluginID: 'coord-default-test' });
@@ -270,15 +269,16 @@ test('a child session created with includeSelf leaves its new coordinator on the
   let session = { id: 'ses_1', title: 'Parent', participantAgentIDs: [ creator.id ], generation: 0 };
   let sessions = new Map([ [ 'ses_1', session ] ]);
   let engines = new Map();
+  let createInputs = [];
 
   let frameRuntime = {
     async createSession(input) {
+      createInputs.push(input);
       let created = {
         id: 'ses_2',
         title: input.title || '',
         participantAgentIDs: input.participantAgentIDs || [],
         teamIDs: input.teamIDs || [],
-        coordinatorAgentID: input.coordinatorAgentID || null,
         createdByAgentID: input.createdByAgentID || null,
         parentSessionID: input.parentSessionID || null,
         generation: input.generation || 0,
@@ -321,57 +321,16 @@ test('a child session created with includeSelf leaves its new coordinator on the
     freshContext: true,
   });
 
-  assert.equal(created.session.coordinatorAgentID, creator.id, 'the creator stays accountable');
-  let stored = await manager.getAgent(creator.id);
-  assert.ok(
-    stored.behaviorScript && stored.behaviorScript.includes('SCRIPT coordinator_default'),
-    'a newly designated coordinator must receive the default template',
-  );
-  assert.equal(created.coordinatorDefault?.applied, true, 'the application outcome is reported, not swallowed');
-  assert.equal(created.coordinatorDefault?.scriptID, 'coordinator-default');
-  assert.equal(stored.behaviorScriptIR.phases.length, 7, 'and compiled, or next-step cannot step it');
-});
-
-test('the creator own script is never replaced by the session-create default', async () => {
-  let manager = createManager();
-  let own = 'SCRIPT mine\n\nphase 1_own {\n  >>>mine<<<\n  END\n}\n';
-  let creator = await manager.createAgent({ name: 'Creator', pluginID: 'coord-default-test', behaviorScript: own });
-  await manager.updateAgentScript(creator.id, own);
-
-  let session = { id: 'ses_1', title: 'Parent', participantAgentIDs: [ creator.id ], generation: 0 };
-  let sessions = new Map([ [ 'ses_1', session ] ]);
-  let engines = new Map();
-  let frameRuntime = {
-    async createSession(input) {
-      let created = { id: 'ses_2', participantAgentIDs: input.participantAgentIDs || [], coordinatorAgentID: input.coordinatorAgentID || null, generation: input.generation || 0 };
-      sessions.set(created.id, created);
-      return created;
-    },
-    async ensureSessionEntry(sessionID) {
-      if (!engines.has(sessionID)) engines.set(sessionID, { frames: [], merge() {} });
-      return { session: sessions.get(sessionID), frameEngine: engines.get(sessionID) };
-    },
-    syncSessionManifestFromEngine(entry) { return entry.session; },
-    async updateSession(sessionID, patch) { Object.assign(sessions.get(sessionID), patch); return sessions.get(sessionID); },
-  };
-  let context = {
-    agent: { id: creator.id, name: 'Creator' },
-    session,
-    frame: { id: 'frm_1', sessionID: 'ses_1' },
-    services: { frameRuntime, agentManager: manager },
-  };
-  let { SessionCreateTool } = await import('../../../src/core/tools/session-tools.mjs');
-  await new SessionCreateTool(context).execute({ title: 'Child', includeSelf: true, participantAgents: [], freshContext: true });
+  assert.equal(Object.hasOwn(created, 'coordinatorDefault'), false);
+  assert.equal(Object.hasOwn(created.session, 'coordinatorAgentID'), false);
+  assert.equal(Object.hasOwn(createInputs[0], 'coordinatorAgentID'), false, 'no session coordinator pointer is stamped');
+  assert.deepEqual([ ...created.session.participantAgentIDs ].sort(), [ child.id, creator.id ].sort());
 
   let stored = await manager.getAgent(creator.id);
-  assert.ok(stored.behaviorScript.includes('SCRIPT mine'), 'an authored script is the override');
-  assert.ok(!stored.behaviorScript.includes('SCRIPT coordinator_default'), 'never silently replaced');
+  assert.equal(stored.behaviorScript, '', 'session-create must not inject a coordinator script');
 });
 
-test('the default also lands when a same-titled child is reused, not created', async () => {
-  // The reuse branch returns early, so a rule placed after it silently misses
-  // the most common delegation shape: asking for the same titled child twice.
-  // Measured before the fix: reusedExisting true, no template, no report.
+test('reusing a same-titled child writes no coordinator default and touches no script', async () => {
   let manager = createManager();
   let creator = await manager.createAgent({ name: 'Creator', pluginID: 'coord-default-test' });
 
@@ -419,9 +378,9 @@ test('the default also lands when a same-titled child is reused, not created', a
   });
 
   assert.equal(result.reusedExisting, true, 'the reuse path was actually taken');
-  assert.equal(result.coordinatorDefault?.applied, true, 'the default still applies on reuse');
+  assert.equal(Object.hasOwn(result, 'coordinatorDefault'), false);
   let stored = await manager.getAgent(creator.id);
-  assert.ok(stored.behaviorScript.includes('SCRIPT coordinator_default'));
+  assert.equal(stored.behaviorScript, '');
 });
 
 // Defect 7 (found 2026-12-01 by dogfooding this template as a live coordinator):

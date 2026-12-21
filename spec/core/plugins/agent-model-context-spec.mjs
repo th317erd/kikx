@@ -268,15 +268,15 @@ test('Brief B carries sender, message, and compact dynamic state', () => {
       timestamp: Date.UTC(2026, 9, 1),
       content: { text: 'How are you Gemma?' },
     },
-    agent: { id: 'agent_1', name: 'Gemma' },
+    agent: { id: 'agent_1', name: 'Gemma', isCoordinator: true },
     isCoordinator: true,
+    coordinatorAgentID: 'agent_1',
     cwdState: { cwd: '/tmp/kikx-work' },
     todoState: { focus: { name: 'Review parser' }, items: [ { id: 't1', title: 'Review parser', status: 'pending' }, { id: 't2', title: 'Ship notes', status: 'complete' } ] },
     session: {
       id: 'ses_1',
       participantAgentIDs: [ 'agent_1' ],
       participantUserIDs: [ 'usr_1', 'usr_2' ],
-      coordinatorAgentID: 'agent_1',
     },
   });
 

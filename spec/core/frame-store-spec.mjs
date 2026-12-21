@@ -130,7 +130,7 @@ test('FrameStore writes global and session-local index configs', async () => {
   assert.ok(aeordb.calls[1].body.indexes.some((index) => index.name === 'updatedClock'));
   assert.ok(aeordb.calls[1].body.indexes.some((index) => index.name === 'scheduledAt'));
   assert.ok(aeordb.calls[1].body.indexes.some((index) => index.name === 'scheduledStatus'));
-  assert.ok(aeordb.calls[0].body.indexes.some((index) => index.name === 'coordinatorAgentID'));
+  assert.equal(aeordb.calls[0].body.indexes.some((index) => index.name === 'coordinatorAgentID'), false, 'retired session coordinator pointer is not indexed');
 });
 
 test('FrameStore saves session manifests after creating session-local indexes', async () => {

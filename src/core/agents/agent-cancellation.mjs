@@ -1,5 +1,7 @@
 'use strict';
 
+import { resolveSessionCoordinatorFor } from './coordinator-resolution.mjs';
+
 // Stop one mind, or stop the session — never silently widen a narrow request.
 //
 // Vision property 6 puts STOP on each brain: "Pressing it stops *that* agent and
@@ -45,7 +47,18 @@ export async function suspendSessionAgents({ sessionID, target = null, frameRunt
   let participantAgentIDs = Array.isArray(entry?.session?.participantAgentIDs)
     ? entry.session.participantAgentIDs
     : [];
-  let coordinatorAgentID = entry?.session?.coordinatorAgentID || null;
+  let coordinatorAgentID = null;
+  try {
+    let resolved = await resolveSessionCoordinatorFor({
+      sessionID,
+      session: entry?.session || null,
+      runtime: frameRuntime,
+      agentManager,
+    });
+    coordinatorAgentID = resolved?.coordinatorAgentID || null;
+  } catch (_error) {
+    coordinatorAgentID = null;
+  }
 
   // Stopping the coordinator is stopping the team. The decider is where the next
   // step is chosen, so leaving the specialists running spends against a plan
@@ -88,6 +101,7 @@ export async function suspendSessionAgents({ sessionID, target = null, frameRunt
     cancelledAgentIDs,
     suspendedAgentIDs,
     suspendedCommandIDs,
+    coordinatorAgentID,
   });
 
   return {
@@ -115,7 +129,7 @@ function targetNotFound(reference) {
 // Exported for the suspension-notice text contract (owner report 2026-12-16:
 // bots read the old notices as standing owner orders — "Leaving MoMo suspended
 // per your order" — an order the owner never gave).
-export async function appendSuspensionNotice({ frameRuntime, sessionID, target, targetAgentID, cascaded = false, cancelledAgentIDs, suspendedAgentIDs = [], suspendedCommandIDs = [] }) {
+export async function appendSuspensionNotice({ frameRuntime, sessionID, target, targetAgentID, cascaded = false, cancelledAgentIDs, suspendedAgentIDs = [], suspendedCommandIDs = [], coordinatorAgentID = null }) {
   let entry = typeof frameRuntime.requireSessionEntry === 'function'
     ? frameRuntime.requireSessionEntry(sessionID)
     : await frameRuntime.ensureSessionEntry?.(sessionID, { loadFrames: false });
@@ -173,7 +187,7 @@ export async function appendSuspensionNotice({ frameRuntime, sessionID, target, 
       kind: 'session-suspend',
       suspendedAgentIDs: suspendedAgentIDs,
       suspendedCommandIDs,
-      coordinatorAgentID: entry?.session?.coordinatorAgentID || null,
+      coordinatorAgentID,
       reason: 'user-suspend',
       commandsAborted: process.platform === 'win32',
       target: target || null,

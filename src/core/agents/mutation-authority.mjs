@@ -1,18 +1,27 @@
 'use strict';
 
+// Mutation authority: an agent may modify itself, or a coordinator-flagged
+// agent may modify agents in a session it coordinates (a participant session on
+// the target session's ancestor chain). Upstream coordinators (coordinator
+// candidates of strict ancestor sessions) are protected from below.
+//
+// Owner Vision 2026-12-21 (§3.1.2): coordinator status is agent-level
+// (`isCoordinator`), authority flows down the tree.
+
 import {
   hasCoordinatorAuthority,
   normalizeID,
   participantAgentIDsOf,
-  resolveCoordinatorChain,
+  resolveAncestorChain,
 } from './coordinator-scope.mjs';
-import { loadSessionChain } from './end-turn-notification.mjs';
+import { buildCoordinatorLookups } from './coordinator-resolution.mjs';
 
 export function checkAgentMutationAllowed(options = {}) {
   let actorAgentID = normalizeID(options.actorAgentID);
   let targetAgentID = normalizeID(options.targetAgentID);
   let currentSessionID = normalizeID(options.currentSessionID);
   let getSession = options.getSession;
+  let getAgent = options.getAgent;
 
   if (!actorAgentID || !targetAgentID)
     return { allowed: false, reason: 'missing-agent' };
@@ -27,6 +36,7 @@ export function checkAgentMutationAllowed(options = {}) {
     agentID: actorAgentID,
     targetSessionID: currentSessionID,
     getSession,
+    getAgent,
   });
 
   if (!authority.allowed)
@@ -42,16 +52,21 @@ export function checkAgentMutationAllowed(options = {}) {
   if (!participants.includes(targetAgentID))
     return { allowed: false, reason: 'not-in-session' };
 
-  let chain = resolveCoordinatorChain({ sessionID: currentSessionID, getSession });
-  let actorIndex = chain.chain.findIndex((entry) => entry.agentID === actorAgentID);
+  // Upstream coordinators: a coordinator-flagged participant of a STRICT
+  // ancestor session is above this actor and may not be modified from below.
+  let walk = resolveAncestorChain(currentSessionID, getSession);
+  for (let index = 1; index < walk.chain.length; index += 1) {
+    let ancestor = getSession(walk.chain[index]);
+    let ancestorParticipants = participantAgentIDsOf(ancestor);
+    if (!ancestorParticipants.includes(targetAgentID))
+      continue;
 
-  if (actorIndex !== -1) {
-    let upstreamIDs = chain.chain.slice(actorIndex + 1).map((entry) => entry.agentID);
-    if (upstreamIDs.includes(targetAgentID))
+    let targetAgent = typeof getAgent === 'function' ? getAgent(targetAgentID) : null;
+    if (targetAgent?.isCoordinator === true)
       return { allowed: false, reason: 'upstream-coordinator' };
   }
 
-  return { allowed: true, reason: actorIndex === -1 ? 'coordinator-promoted' : 'coordinator-descendant' };
+  return { allowed: true, reason: 'coordinator-descendant' };
 }
 
 export function assertAgentMutationAllowed(options = {}) {
@@ -71,11 +86,20 @@ export async function checkAgentMutationAllowedForSession(options = {}) {
   if (!runtime || !session)
     return { allowed: false, reason: 'missing-session' };
 
-  let sessions = await loadSessionChain(runtime, session);
+  let agentManager = options.agentManager || null;
+  let lookups = await buildCoordinatorLookups({
+    sessionID: normalizeID(session?.id),
+    session,
+    runtime,
+    agentManager,
+  });
+
   return checkAgentMutationAllowed({
     actorAgentID,
     targetAgentID,
     currentSessionID: normalizeID(session?.id),
-    getSession: sessions,
+    getSession: lookups.getSession,
+    getAgent: lookups.getAgent,
   });
 }
+

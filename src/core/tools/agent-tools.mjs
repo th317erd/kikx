@@ -56,6 +56,7 @@ class AgentTool extends PluginInterface {
       targetAgentID,
       session: this.sourceSession(),
       runtime,
+      agentManager: this.context.agentManager || this.context.services?.agentManager || null,
     });
 
     if (!result.allowed) {

@@ -18,12 +18,11 @@ import {
 import { effectiveSessionAgentIDs, effectiveSessionTeamIDs } from '../../shared/session-actors.mjs';
 import {
   buildUserMessageContent,
-  normalizeCoordinatorAgentID,
-  normalizeStoredCoordinatorAgentID,
   normalizeCount,
   normalizeDesignationAgentID,
   normalizeOptionalString,
   normalizeSessionGeneration,
+  stripLegacySessionCoordinator,
   normalizeSessionRuntimeLimit,
   normalizeStringArray,
   normalizeText,
@@ -144,7 +143,6 @@ export class FrameRuntime extends EventEmitter {
       participantAgentIDs,
       participantUserIDs,
       teamIDs: normalizeStringArray(input.teamIDs),
-      coordinatorAgentID: normalizeStoredCoordinatorAgentID(input.coordinatorAgentID, participantAgentIDs),
       compactionAgentID: normalizeDesignationAgentID(input.compactionAgentID, participantAgentIDs, 'compactionAgentID'),
       createdAt: input.createdAt || now,
       updatedAt: input.updatedAt || now,
@@ -167,9 +165,6 @@ export class FrameRuntime extends EventEmitter {
     });
 
     let disconnect = this.connectFrameEngine(frameEngine, session);
-    // Resolve the tree BEFORE the first durable write, so a promoted coordinator
-    // is recorded in one write rather than appearing only after a later read.
-    await this.applyInitialCoordinator(session);
     await this.frameStore.saveSession(session);
     this.emitRuntimeEvent('session.saved', { sessionID: session.id, session });
 
@@ -194,7 +189,7 @@ export class FrameRuntime extends EventEmitter {
 
   async updateSession(sessionID, input = {}) {
     let entry = this.sessions.get(sessionID);
-    let session = entry?.session || await this.frameStore.loadSession(sessionID);
+    let session = entry?.session || stripLegacySessionCoordinator(await this.frameStore.loadSession(sessionID));
     if (!session?.id) {
       let error = new Error(`Unknown session: ${sessionID}`);
       error.status = 404;
@@ -206,8 +201,8 @@ export class FrameRuntime extends EventEmitter {
     if (Object.hasOwn(input, 'participantAgentIDs')) {
       participantAgentIDs = normalizeStringArray(input.participantAgentIDs);
       session.participantAgentIDs = participantAgentIDs;
-      session.coordinatorAgentID = normalizeStoredCoordinatorAgentID(session.coordinatorAgentID, participantAgentIDs);
-      session.compactionAgentID = normalizeStoredCoordinatorAgentID(session.compactionAgentID, participantAgentIDs);
+      if (session.compactionAgentID && !participantAgentIDs.includes(session.compactionAgentID))
+        session.compactionAgentID = null;
     }
 
     if (Object.hasOwn(input, 'teamIDs'))
@@ -216,12 +211,9 @@ export class FrameRuntime extends EventEmitter {
     if (Object.hasOwn(input, 'title'))
       session.title = normalizeTitle(input.title);
 
-    // Explicit bot designations (compaction P2, ruling R8). Only written when the
-    // caller supplies the field, so title-only updates never disturb them. A
-    // supplied value must be a current participant; null clears it.
-    if (Object.hasOwn(input, 'coordinatorAgentID'))
-      session.coordinatorAgentID = normalizeDesignationAgentID(input.coordinatorAgentID, participantAgentIDs, 'coordinatorAgentID');
-
+    // Explicit compaction bot designation (compaction P2, ruling R8). Only
+    // written when the caller supplies the field, so title-only updates never
+    // disturb it. A supplied value must be a current participant; null clears it.
     if (Object.hasOwn(input, 'compactionAgentID'))
       session.compactionAgentID = normalizeDesignationAgentID(input.compactionAgentID, participantAgentIDs, 'compactionAgentID');
 
@@ -257,7 +249,7 @@ export class FrameRuntime extends EventEmitter {
   // session is deliberately unsupported.
   async deleteSession(sessionID, input = {}) {
     let entry = this.sessions.get(sessionID);
-    let session = entry?.session || await this.frameStore.loadSession(sessionID);
+    let session = entry?.session || stripLegacySessionCoordinator(await this.frameStore.loadSession(sessionID));
     if (!session?.id) {
       let error = new Error(`Unknown session: ${sessionID}`);
       error.status = 404;
@@ -580,7 +572,7 @@ export class FrameRuntime extends EventEmitter {
       // If an agent turn is already running, this message is a steering input.
       // The active route checks this flag between streamed outputs and yields to
       // the new turn instead of finishing its old plan first.
-      let steering = this.noteSteering(sessionID, frames[0]);
+      let steering = await this.noteSteering(sessionID, frames[0]);
       // Callers need the frame they just appended - a transport has to remember which
       // frame a message became so a later edit can update it rather than duplicate it.
       // Returning it here rather than at the end keeps the value available on every exit

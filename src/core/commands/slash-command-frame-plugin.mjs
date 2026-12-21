@@ -1,7 +1,10 @@
 'use strict';
 
 import { BaseFramePlugin } from '../routing/index.mjs';
-import { hasCoordinatorAuthority, resolveSessionCoordinator } from '../agents/coordinator-scope.mjs';
+import {
+  hasCoordinatorAuthorityFor,
+  resolveSessionCoordinatorFor,
+} from '../agents/coordinator-resolution.mjs';
 
 export class SlashCommandFramePlugin extends BaseFramePlugin {
   static pluginID = 'internal:slash-command-router';
@@ -25,7 +28,7 @@ export class SlashCommandFramePlugin extends BaseFramePlugin {
     // Opening the parser without this gate would hand every bot a stop button.
     let isAgentAuthored = frame?.authorType === 'agent';
     if (isAgentAuthored) {
-      let gate = checkAgentCommandAuthority({
+      let gate = await checkAgentCommandAuthority({
         parsed,
         frame,
         context: this.context,
@@ -128,7 +131,7 @@ const AGENT_COMMANDS = new Set([ 'cancel', 'stop', 'suspend', 'halt' ]);
  * mutates the tree (promotion is deterministic, so a read-only authority check
  * agrees with what a persisting resolve would have decided).
  */
-export function checkAgentCommandAuthority({ parsed, frame, context = {} }) {
+export async function checkAgentCommandAuthority({ parsed, frame, context = {} }) {
   let name = String(parsed?.name || '').toLowerCase();
   if (!AGENT_COMMANDS.has(name)) {
     return {
@@ -151,19 +154,22 @@ export function checkAgentCommandAuthority({ parsed, frame, context = {} }) {
   // session the command actually targets.
   let targetSessionID = resolveCommandTargetSession(parsed.args, currentSessionID, frameRuntime);
 
-  let authority = hasCoordinatorAuthority({
+  let agentManager = context.agentManager || services.agentManager || null;
+  let authority = await hasCoordinatorAuthorityFor({
     agentID: actorAgentID,
     targetSessionID,
-    getSession: (id) => frameRuntime.getSession?.(id) || null,
+    runtime: frameRuntime,
+    agentManager,
   });
 
   if (authority.allowed)
     return { allowed: true, targetSessionID, authority };
 
-  let owner = resolveSessionCoordinator({
+  let owner = (await resolveSessionCoordinatorFor({
     sessionID: targetSessionID,
-    getSession: (id) => frameRuntime.getSession?.(id) || null,
-  }).coordinatorAgentID;
+    runtime: frameRuntime,
+    agentManager,
+  })).coordinatorAgentID;
 
   let hint = owner && owner !== actorAgentID ? ` Its coordinator is ${owner}.` : '';
 

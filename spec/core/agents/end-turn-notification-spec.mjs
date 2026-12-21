@@ -10,7 +10,28 @@ import {
 
 function runtimeFor(sessions = []) {
   let byID = new Map(sessions.map((session) => [ session.id, session ]));
+  // Vision §3.1.2: coordinator is agent-level. The fixture's per-session
+  // coordinatorAgentID names become agent isCoordinator flags.
+  let agents = new Map();
+  for (let entry of sessions) {
+    let coordinatorID = entry.coordinatorAgentID || null;
+    for (let participantID of entry.participantAgentIDs || []) {
+      let existing = agents.get(participantID);
+      agents.set(participantID, {
+        id: participantID,
+        enabled: true,
+        createdAt: existing?.createdAt ?? 1,
+        isCoordinator: existing?.isCoordinator === true || participantID === coordinatorID,
+      });
+    }
+    if (coordinatorID && !agents.has(coordinatorID))
+      agents.set(coordinatorID, { id: coordinatorID, enabled: true, createdAt: 1, isCoordinator: true });
+  }
+  let agentManager = {
+    async getAgent(agentID) { return agents.get(agentID) || null; },
+  };
   return {
+    services: { agentManager },
     async ensureSessionEntry(id) {
       return { session: byID.get(id) || null };
     },

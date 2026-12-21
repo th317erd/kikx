@@ -87,7 +87,7 @@ test('mixed fleet: an explicit small coordinator wins rung 3 over the bigger bot
   });
   frameEngine.merge([ userFrame('msg_1', 'older request', 1) ], { silent: true });
   let agents = new Map([
-    [ 'small', { id: 'small', name: 'Small', pluginID: 'mixed', secrets: {}, config: { contextWindowTokens: 32768 }, enabled: true } ],
+    [ 'small', { id: 'small', name: 'Small', pluginID: 'mixed', secrets: {}, config: { contextWindowTokens: 32768 }, enabled: true, isCoordinator: true } ],
     [ 'big', { id: 'big', name: 'Big', pluginID: 'mixed', secrets: {}, config: { contextWindowTokens: 200000 }, enabled: true } ],
   ]);
   let services = { calls: [] };
@@ -102,7 +102,7 @@ test('mixed fleet: an explicit small coordinator wins rung 3 over the bigger bot
   });
 
   let frame = await service.runCompaction({
-    session: { id: 'ses_1', participantAgentIDs: [ 'small', 'big' ], coordinatorAgentID: 'small' },
+    session: { id: 'ses_1', participantAgentIDs: [ 'small', 'big' ] },
     frameEngine,
     compactionWindow: windowOf(frameEngine, [ 'msg_1' ]),
     agent: { id: 'small' },

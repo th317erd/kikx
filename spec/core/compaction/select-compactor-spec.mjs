@@ -54,20 +54,23 @@ test('selectCompactor rung 2 uses a designated compaction bot that is a particip
 
 test('selectCompactor skips rung 2 when the manager exposes no compaction-bot list', () => {
   let result = selectCompactor({
-    session: { id: 'ses_1', participantAgentIDs: [ 'a', 'b' ], coordinatorAgentID: 'a' },
-    participantAgentsWithMeta: participants(100000, 200000),
+    session: { id: 'ses_1', participantAgentIDs: [ 'a', 'b' ] },
+    participantAgentsWithMeta: [
+      { id: 'a', window: 100000, agent: { id: 'a', isCoordinator: true } },
+      { id: 'b', window: 200000, agent: { id: 'b' } },
+    ],
     agentManager: {},
   });
 
   assert.deepEqual(result, { agentID: 'a', reason: COMPACTOR_REASON.COORDINATOR });
 });
 
-test('selectCompactor rung 3 falls back to the explicit coordinator when it is smaller than another participant', () => {
+test('selectCompactor coordinator rung picks the coordinator-flagged participant even when it has a smaller window', () => {
   let result = selectCompactor({
-    session: { id: 'ses_1', participantAgentIDs: [ 'coord', 'big' ], coordinatorAgentID: 'coord' },
+    session: { id: 'ses_1', participantAgentIDs: [ 'coord', 'big' ] },
     participantAgentsWithMeta: [
-      { id: 'coord', window: 32768 },
-      { id: 'big', window: 200000 },
+      { id: 'coord', window: 32768, agent: { id: 'coord', isCoordinator: true } },
+      { id: 'big', window: 200000, agent: { id: 'big' } },
     ],
   });
 
@@ -202,60 +205,53 @@ function createStoreClient() {
   };
 }
 
-// --- rung 4: tree-aware coordinator resolution -----------------------------
+// --- coordinator rung: agent-level coordinator role -------------------------
 //
-// The residue this closes: rung 4 used to read `session.coordinatorAgentID`
-// only, so a coordinator INHERITED from an ancestor session was invisible to
-// selection even when it was a participant of the compacting session and named
-// as owner by `resolveSessionCoordinator`. These three tests pin the boundary:
-// inherited counts as a designation, forced promotion does NOT, and without a
-// session lookup the rung degrades to the local field as before.
+// Vision §3.1.2: the coordinator is a coordinator-flagged agent. The async
+// resolver passes the tree-aware coordinator in (`coordinatorAgentID`); without
+// one, the local best-ranked coordinator-flagged participant is used, and with
+// none the rung falls through to the largest window (no forced promotion).
 
-test('rung 4 accepts a coordinator INHERITED from an ancestor session', () => {
-  // 'root' coordinates the parent and is a participant of the child. The child
-  // stores no coordinator of its own -- resolution derives it.
-  let sessions = new Map([
-    [ 'P', { id: 'P', parentSessionID: null, participantAgentIDs: [ 'root' ], coordinatorAgentID: 'root' } ],
-    [ 'C', { id: 'C', parentSessionID: 'P', participantAgentIDs: [ 'root', 'big' ], coordinatorAgentID: null } ],
-  ]);
-
+test('coordinator rung uses a pre-resolved coordinator (inherited from an ancestor) passed by the async resolver', () => {
   let result = selectCompactor({
-    session: sessions.get('C'),
-    participantAgentsWithMeta: [ { id: 'root', window: 32768 }, { id: 'big', window: 200000 } ],
-    getSession: (id) => sessions.get(id) || null,
+    session: { id: 'C', parentSessionID: 'P', participantAgentIDs: [ 'root', 'big' ] },
+    participantAgentsWithMeta: [
+      { id: 'root', window: 32768, agent: { id: 'root' } },
+      { id: 'big', window: 200000, agent: { id: 'big' } },
+    ],
+    coordinatorAgentID: 'root',
   });
 
-  // Before this change: reason LARGEST, agentID 'big'.
   assert.deepEqual(result, { agentID: 'root', reason: COMPACTOR_REASON.COORDINATOR });
 });
 
-test('rung 4 does NOT treat a forced promotion as a designation', () => {
-  // No session in the chain names a coordinator, so resolution force-promotes
-  // the highest participant-holding session's first bot. That fallback is not
-  // an assignment (same rule the old comment encoded), so rung 5 must still win.
+test('with no coordinator anywhere, selection falls through to the largest window (no forced promotion)', () => {
   let sessions = new Map([
-    [ 'C', { id: 'C', parentSessionID: null, participantAgentIDs: [ 'a', 'b' ], coordinatorAgentID: null } ],
+    [ 'C', { id: 'C', parentSessionID: null, participantAgentIDs: [ 'a', 'b' ] } ],
   ]);
 
   let result = selectCompactor({
     session: sessions.get('C'),
-    participantAgentsWithMeta: [ { id: 'a', window: 50000 }, { id: 'b', window: 200000 } ],
+    participantAgentsWithMeta: [
+      { id: 'a', window: 50000, agent: { id: 'a' } },
+      { id: 'b', window: 200000, agent: { id: 'b' } },
+    ],
     getSession: (id) => sessions.get(id) || null,
   });
 
   assert.deepEqual(result, { agentID: 'b', reason: COMPACTOR_REASON.LARGEST });
 });
 
-test('rung 4 without a session lookup still honours only the local field', () => {
-  // Documents the degradation: no tree in scope means an inherited coordinator
-  // is simply not visible, and selection stays on the largest window. This is
-  // the pre-existing behaviour, kept deliberately rather than inferred.
+test('without a pre-resolved coordinator, the local coordinator-flagged participant is used before largest-window', () => {
   let result = selectCompactor({
-    session: { id: 'C', parentSessionID: 'P', participantAgentIDs: [ 'root', 'big' ], coordinatorAgentID: null },
-    participantAgentsWithMeta: [ { id: 'root', window: 32768 }, { id: 'big', window: 200000 } ],
+    session: { id: 'C', parentSessionID: 'P', participantAgentIDs: [ 'root', 'big' ] },
+    participantAgentsWithMeta: [
+      { id: 'root', window: 32768, agent: { id: 'root', isCoordinator: true } },
+      { id: 'big', window: 200000, agent: { id: 'big' } },
+    ],
   });
 
-  assert.deepEqual(result, { agentID: 'big', reason: COMPACTOR_REASON.LARGEST });
+  assert.deepEqual(result, { agentID: 'root', reason: COMPACTOR_REASON.COORDINATOR });
 });
 
 function participants(...windows) {

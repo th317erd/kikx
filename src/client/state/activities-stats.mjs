@@ -35,9 +35,7 @@ function textOrNull(value) {
 // Only verified manifest fields: `id`, `title`, `parentSessionID`, `messageCount`,
 // `participantAgentIDs`, `updatedAt` (`frame-runtime.mjs:74-95`). `sessionID` is a string
 // because the walk and counts Map key on it; id-less manifests are dropped, so '' never
-// reaches a rollup and `buildSessionStats` reports null. `coordinatorAgentID` is by
-// construction a participant (`frame-runtime-normalize.mjs:143-151`), so counting it
-// changes nothing.
+// reaches a rollup and `buildSessionStats` reports null.
 function normalizeSession(session) {
   let source = session && typeof session === 'object' && !Array.isArray(session) ? session : {};
   let agentIDs = [];

@@ -38,10 +38,17 @@ function buildRuntime({ participants = [ COORDINATOR_ID, 'agent_a', 'agent_b' ],
     notices: [],
   };
 
-  let session = { id: SESSION_ID, participantAgentIDs: participants, coordinatorAgentID };
+  let session = { id: SESSION_ID, participantAgentIDs: participants };
 
   let runtime = {
     calls,
+    services: {
+      agentManager: {
+        async getAgent(agentID) {
+          return { id: agentID, isCoordinator: agentID === coordinatorAgentID, enabled: true, createdAt: 1 };
+        },
+      },
+    },
     requireSessionEntry() {
       return {
         session,
@@ -72,6 +79,9 @@ function buildRuntime({ participants = [ COORDINATOR_ID, 'agent_a', 'agent_b' ],
 // exactly what the real agent manager does when a name does not match.
 function buildAgentManager(known = { 'agent_a': 'agent_a', 'agent_b': 'agent_b', 'Zav': COORDINATOR_ID }) {
   return {
+    async getAgent(agentID) {
+      return { id: agentID, isCoordinator: agentID === COORDINATOR_ID, enabled: true, createdAt: 1 };
+    },
     async resolveAgent(reference) {
       let id = known[reference];
       return id ? { id, name: reference } : null;

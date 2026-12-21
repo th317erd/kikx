@@ -2,7 +2,10 @@
 
 import { PluginInterface } from '../plugins/index.mjs';
 import { builtInToolComponent } from './tool-client-components.mjs';
-import { hasCoordinatorAuthority, resolveSessionCoordinator } from '../agents/coordinator-scope.mjs';
+import {
+  hasCoordinatorAuthorityFor,
+  resolveSessionCoordinatorFor,
+} from '../agents/coordinator-resolution.mjs';
 import { describeHaltResult, haltSessionTree } from '../agents/coordinator-tree-halt.mjs';
 import { resolveSubtreeSessionIDs } from '../agents/session-subtree.mjs';
 import { normalizeOptionalString } from './session-tool-helpers.mjs';
@@ -67,22 +70,19 @@ export class SessionControlTool extends PluginInterface {
 
     let actorAgentID = this.context.agent?.id || null;
     let selfCoordinator = this.context?.isCoordinator === true;
-    // The tool context does not always name the acting agent (a boot-time context
-    // and most fixtures carry only `isCoordinator`). Since `isCoordinator` already
-    // asserts that the caller IS this session's coordinator, the session's own
-    // recorded coordinator is the honest identity for the authority walk. Without
-    // this fallback the halt path refused its own coordinator and returned an
-    // empty, successful-looking result.
     let actingAgentID = this.context.agent?.id || null;
     if (!actingAgentID && selfCoordinator) {
-      actingAgentID = getSession(currentSessionID)?.coordinatorAgentID || null;
-      if (!actingAgentID && typeof frameRuntime.ensureSessionEntry === 'function') {
-        try {
-          let own = await frameRuntime.ensureSessionEntry(currentSessionID, { loadFrames: false });
-          actingAgentID = own?.session?.coordinatorAgentID || null;
-        } catch (_error) {
-          actingAgentID = null;
-        }
+      // A context that asserts isCoordinator without naming the acting agent
+      // (boot/test contexts): resolve the current session's coordinator to act as.
+      try {
+        let resolution = await resolveSessionCoordinatorFor({
+          sessionID: currentSessionID,
+          runtime: frameRuntime,
+          agentManager,
+        });
+        actingAgentID = resolution.coordinatorAgentID || null;
+      } catch (_error) {
+        actingAgentID = null;
       }
     }
 
@@ -102,17 +102,19 @@ export class SessionControlTool extends PluginInterface {
       // does not say who DOES hold authority, which is the actionable half.
       // Re-throw through the authority refusal, then restate the canonical rule
       // so every caller (old wording and new) matches one message.
-      let refusalAuthority = hasCoordinatorAuthority({
+      let refusalAuthority = await hasCoordinatorAuthorityFor({
         agentID: this.context.agent?.id || null,
         targetSessionID: sessionID,
-        getSession,
+        runtime: frameRuntime,
+        agentManager,
       });
-      let detail = buildAuthorityRefusal({
+      let detail = await buildAuthorityRefusal({
         actorAgentID: this.context.agent?.id || null,
         sessionID,
         currentSessionID,
         authority: refusalAuthority,
-        getSession,
+        frameRuntime,
+        agentManager,
       });
       throw new Error(detail
         + ' session-control may only target the current session or one of its descendants.');
@@ -129,10 +131,12 @@ export class SessionControlTool extends PluginInterface {
     // Authorisation is authority-over-the-target, not "is this my session".
     // A coordinator commands its own session and every descendant; naming a
     // parent, a sibling branch or an unrelated session is refused with a reason.
-    let authority = hasCoordinatorAuthority({
+    let authority = await hasCoordinatorAuthorityFor({
       agentID: actingAgentID,
       targetSessionID: sessionID,
-      getSession,
+      session,
+      runtime: frameRuntime,
+      agentManager,
     });
 
     // The legacy self-check is kept as a floor so an agent that is somehow not
@@ -141,12 +145,14 @@ export class SessionControlTool extends PluginInterface {
     // above, next to `actingAgentID`.)
 
     if (!authority.allowed && !selfCoordinator) {
-      throw new Error(buildAuthorityRefusal({
+      throw new Error(await buildAuthorityRefusal({
         actorAgentID,
         sessionID,
         currentSessionID,
         authority,
-        getSession,
+        frameRuntime,
+        agentManager,
+        session,
       }));
     }
 
@@ -303,7 +309,6 @@ export class SessionControlTool extends PluginInterface {
         agentID: agent.id,
         agentName: agent.name || agent.id,
         removed: true,
-        coordinatorAgentID: removed.coordinatorAgentID,
         suspendedCommandIDs,
         auditFrameID: removed.auditFrame?.id || null,
         message: `${agent.name || agent.id} was removed from ${removed.session.title || sessionID}.`,
@@ -368,13 +373,17 @@ async function listAgents({
     }
   }
 
-  let reachable = actorAgentID
-    ? sessionIDs.filter((candidateID) => hasCoordinatorAuthority({
+  let reachable = sessionIDs;
+  if (actorAgentID) {
+    let flags = await Promise.all(sessionIDs.map(async (candidateID) => (await hasCoordinatorAuthorityFor({
       agentID: actorAgentID,
       targetSessionID: candidateID,
-      getSession: lookup,
-    }).allowed)
-    : sessionIDs;
+      session: candidateID === sessionID ? session : null,
+      runtime: frameRuntime,
+      agentManager,
+    })).allowed));
+    reachable = sessionIDs.filter((_, index) => flags[index]);
+  }
 
   let reported = [];
   for (let candidateID of reachable) {
@@ -383,7 +392,13 @@ async function listAgents({
     let participantAgentIDs = Array.isArray(targetSession?.participantAgentIDs) ? targetSession.participantAgentIDs : [];
     let suspended = new Set(suspend?.suspendedAgentIDs || []);
     let active = new Set(frameRuntime.listActiveAgentRuns?.(candidateID) || []);
-    let coordinatorAgentID = suspend?.coordinatorAgentID || targetSession?.coordinatorAgentID || null;
+    let resolution = await resolveSessionCoordinatorFor({
+      sessionID: candidateID,
+      session: targetSession,
+      runtime: frameRuntime,
+      agentManager,
+    });
+    let coordinatorAgentID = resolution.coordinatorAgentID || null;
     let agents = [];
     for (let agentID of participantAgentIDs) {
       let agent = null;
@@ -434,8 +449,22 @@ async function listAgents({
  * named session. Names the reason and, where it can, who does hold authority, so
  * the agent can act instead of retrying blindly.
  */
-function buildAuthorityRefusal({ actorAgentID, sessionID, currentSessionID, authority, getSession }) {
-  let owner = resolveSessionCoordinator({ sessionID, getSession }).coordinatorAgentID;
+async function buildAuthorityRefusal({ actorAgentID, sessionID, currentSessionID, authority, frameRuntime = null, agentManager = null, session = null, getSession = null }) {
+  let owner = null;
+  if (frameRuntime) {
+    try {
+      let resolution = await resolveSessionCoordinatorFor({
+        sessionID,
+        session,
+        runtime: frameRuntime,
+        agentManager,
+        getSession,
+      });
+      owner = resolution.coordinatorAgentID || null;
+    } catch (_error) {
+      owner = null;
+    }
+  }
 
   let why = authority.reason === 'not-coordinator'
     ? `${actorAgentID || 'this agent'} does not coordinate ${sessionID} or any of its ancestors`

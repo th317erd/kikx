@@ -1338,7 +1338,7 @@ test('Session tools list, create, inspect frames, and post messages through Fram
   assert.equal(created.session.title, 'Branch');
   assert.deepEqual(created.session.participantAgentIDs, [ 'agent_2', 'agent_1' ]);
   assert.equal(created.session.createdByAgentID, 'agent_1');
-  assert.equal(created.session.coordinatorAgentID, 'agent_1', 'includeSelf keeps accountability with the creator');
+  assert.equal(Object.hasOwn(created.session, 'coordinatorAgentID'), false, 'no session-level coordinator pointer; agent-level role governs');
   assert.equal(created.session.parentSessionID, 'ses_1');
   assert.equal(created.session.generation, 1);
   assert.equal(created.initialFrame.type, 'AgentMessage');

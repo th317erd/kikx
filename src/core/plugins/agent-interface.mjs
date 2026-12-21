@@ -11,7 +11,6 @@ import {
 } from './agent-context-budget.mjs';
 import {
   iterateAgentResult,
-  normalizeCoordinatorAgentID,
   normalizeConfigFields,
   normalizeStringArray,
   normalizeToolResponseContent,
@@ -238,7 +237,12 @@ export class AgentInterface extends PluginInterface {
 
   createAgentLoopContext(params = {}) {
     let participantAgentIDs = normalizeStringArray(params.session?.participantAgentIDs);
-    let coordinatorAgentID = normalizeCoordinatorAgentID(params.coordinatorAgentID || params.session?.coordinatorAgentID, participantAgentIDs);
+    // Owner Vision 2026-12-21 (§3.1.2): the coordinator role is agent-level
+    // (`agent.isCoordinator`), and the resolved primary coordinator id is passed
+    // in by the router. The retired session pointer is never consulted.
+    let coordinatorAgentID = typeof params.coordinatorAgentID === 'string' && params.coordinatorAgentID.trim() !== ''
+      ? params.coordinatorAgentID.trim()
+      : null;
     let agentID = params.agent?.id || null;
     return {
       ...params,
@@ -249,7 +253,7 @@ export class AgentInterface extends PluginInterface {
         coordinatorAgentID,
         selfAgentID: agentID,
       }),
-      isCoordinator: params.isCoordinator ?? Boolean(agentID && coordinatorAgentID === agentID),
+      isCoordinator: params.isCoordinator ?? (params.agent?.isCoordinator === true),
       suspensionWarning: params.suspensionWarning || null,
     };
   }

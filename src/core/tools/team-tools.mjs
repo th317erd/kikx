@@ -431,7 +431,6 @@ function sanitizeSession(session = {}) {
     participantAgentIDs: normalizeStringArray(session.participantAgentIDs),
     participantUserIDs: normalizeStringArray(session.participantUserIDs),
     teamIDs: normalizeStringArray(session.teamIDs),
-    coordinatorAgentID: session.coordinatorAgentID || null,
     messageCount: normalizeNonNegativeInteger(session.messageCount, 0),
     createdAt: session.createdAt || null,
     updatedAt: session.updatedAt || null,

@@ -60,7 +60,7 @@ import { registerBuiltInTagDefinitions, TagsStore } from '../core/tags/index.mjs
 import { OcrService } from '../core/ocr/index.mjs';
 import { QuestionAnswerService, QuestionsStore } from '../core/questions/index.mjs';
 import { registerFrameFeedServices } from '../core/aeordb/frame-feed-store.mjs';
-import { scheduleQuestionIndexRepair } from './boot-repair.mjs';
+import { scheduleCoordinatorFlagMigration, scheduleQuestionIndexRepair } from './boot-repair.mjs';
 import { registerQuestionScheduleRouting } from '../core/questions/question-schedule-plugin.mjs';
 import { registerRecurringTimerRouting } from '../core/scheduling/recurring-timer-frame-plugin.mjs';
 import { CommandRegistry, registerInternalCommands } from '../core/commands/index.mjs';
@@ -710,6 +710,7 @@ export async function createServer(options = {}) {
   // (800-line hard cap); the readiness gate below still awaits the same
   // questionIndexRepairPromise context key.
   scheduleQuestionIndexRepair(context, options.logger || console);
+  scheduleCoordinatorFlagMigration(context, options.logger || console);
 
   // Plugin services are constructed only after every core service they may depend
   // on exists. A required service failure stops boot rather than producing a
@@ -728,6 +729,7 @@ export async function createServer(options = {}) {
     Promise.all([
       Promise.resolve(context.require('scheduledFrameWorkerPromise')).catch(() => {}),
       Promise.resolve(context.require('questionIndexRepairPromise')).catch(() => {}),
+      Promise.resolve(context.require('coordinatorFlagMigrationPromise')).catch(() => {}),
     ]).then(() => {
       context.set('startupReady', true);
     });

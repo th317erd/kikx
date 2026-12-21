@@ -1,7 +1,5 @@
 'use strict';
 
-import { resolveLocalCoordinatorAgentID } from '../agents/coordinator-scope.mjs';
-
 const DEFAULT_SESSION_FRAME_LIMIT = 1000;
 export const MAX_SESSION_FRAME_LIMIT = 5000;
 
@@ -142,49 +140,24 @@ export function normalizeStringArray(values) {
   return normalized;
 }
 
-// Local, non-inheriting rule. This used to be a second copy of the exact body in
-// src/core/agents/agent-route/normalize.mjs:46; both now delegate to the one
-// named definition in src/core/agents/coordinator-scope.mjs, so they cannot drift.
-//
-// This function cannot see the session tree, so it cannot inherit from a parent
-// or promote across it. A caller that holds a tree wants
-// `resolveSessionCoordinator` there instead.
-export function normalizeCoordinatorAgentID(coordinatorAgentID, participantAgentIDs) {
-  return resolveLocalCoordinatorAgentID(
-    { coordinatorAgentID, participantAgentIDs },
-    participantAgentIDs,
-  );
-}
-
+// Explicit-bot designation fields (compaction P2, ruling R8). An absent/blank
+// value clears the designation (returns null) and there is no implicit
+// first-participant fallback: these are only ever written when a user runs an
+// explicit `set-*` command. A non-empty value must name a current participant,
+// otherwise a clear error is thrown.
 /**
- * The value to STORE on a session when it is created or when a bot joins.
- *
- * Deliberately not `normalizeCoordinatorAgentID`: an absent or non-participant
- * coordinator becomes `null` rather than the first participant. Crowning the first
- * invited bot at creation is what made every session appear to have a coordinator
- * of its own, which in turn made inheritance unreachable and made it impossible
- * for a session to hold bots that are not coordinators (owner requirement 1).
- *
- * A session with participants and no coordinator is now legal and intended; the
- * tree resolver promotes one only when nothing above the session has one, and it
- * records that promotion on the session it chose.
+ * Owner Vision 2026-12-21 (§3.1.2): the session-level coordinator pointer is
+ * retired; coordinator is resolved from agent-level `isCoordinator` flags. Old
+ * manifests may still carry `coordinatorAgentID` — drop it on load so a stale
+ * pointer can never masquerade as authority.
  */
-export function normalizeStoredCoordinatorAgentID(coordinatorAgentID, participantAgentIDs) {
-  if (typeof coordinatorAgentID !== 'string')
-    return null;
+export function stripLegacySessionCoordinator(session) {
+  if (session && typeof session === 'object' && Object.hasOwn(session, 'coordinatorAgentID'))
+    delete session.coordinatorAgentID;
 
-  let trimmed = coordinatorAgentID.trim();
-  if (!trimmed)
-    return null;
-
-  return participantAgentIDs.includes(trimmed) ? trimmed : null;
+  return session;
 }
 
-// Explicit-bot designation fields (compaction P2, ruling R8). Unlike
-// `normalizeCoordinatorAgentID`, an absent/blank value clears the designation
-// (returns null) and there is no implicit first-participant fallback: these are
-// only ever written when a user runs an explicit `set-*` command. A non-empty
-// value must name a current participant, otherwise a clear error is thrown.
 export function normalizeDesignationAgentID(agentID, participantAgentIDs, fieldName) {
   if (agentID == null)
     return null;

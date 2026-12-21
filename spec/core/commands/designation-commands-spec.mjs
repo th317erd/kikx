@@ -3,27 +3,19 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import * as Commands from '../../../src/core/commands/index.mjs';
 import {
   ClearCompactionBotCommand,
-  ClearCoordinatorBotCommand,
   SetCompactionBotCommand,
-  SetCoordinatorBotCommand,
 } from '../../../src/core/commands/index.mjs';
 
-test('/set-coordinator-bot assigns and reassigns the session coordinator', async () => {
-  let session = createSession([ 'agent_1', 'agent_2' ]);
-  let frameRuntime = createFrameRuntime(session);
-  let services = createServices(frameRuntime, { Agent2: { id: 'agent_2', name: 'Agent Two' } });
-  let command = new SetCoordinatorBotCommand();
+// Owner Vision 2026-12-21 (§3.1.2): the session-level coordinator designation
+// commands are retired — coordinator status is the agent-level Coordinator
+// checkbox. The compaction-bot designation commands stay.
 
-  let first = await command.execute({ args: 'Agent2', frame: createFrame(), session, services });
-  assert.equal(first.status, 'ok');
-  assert.equal(session.coordinatorAgentID, 'agent_2');
-  assert.deepEqual(frameRuntime.calls, [ { sessionID: 'ses_1', input: { coordinatorAgentID: 'agent_2' } } ]);
-
-  let second = await command.execute({ args: 'Agent2', frame: createFrame(), session, services });
-  assert.equal(second.status, 'ok');
-  assert.equal(session.coordinatorAgentID, 'agent_2');
+test('the coordinator designation commands are retired from the command surface', () => {
+  assert.equal(Commands.SetCoordinatorBotCommand, undefined);
+  assert.equal(Commands.ClearCoordinatorBotCommand, undefined);
 });
 
 test('/set-compaction-bot assigns the session compaction bot', async () => {
@@ -52,24 +44,6 @@ test('/set-compaction-bot accepts quoted and spaced agent names', async () => {
   assert.equal(session.compactionAgentID, 'agent_1');
 });
 
-test('/clear-coordinator-bot clears the assignment and is idempotent', async () => {
-  let session = createSession([ 'agent_1' ]);
-  session.coordinatorAgentID = 'agent_1';
-  let frameRuntime = createFrameRuntime(session);
-  let services = createServices(frameRuntime, {});
-  let command = new ClearCoordinatorBotCommand();
-
-  let cleared = await command.execute({ frame: createFrame(), session, services });
-  assert.equal(cleared.status, 'ok');
-  assert.equal(session.coordinatorAgentID, null);
-  assert.match(cleared.message, /Coordinator bot cleared/);
-
-  let again = await command.execute({ frame: createFrame(), session, services });
-  assert.equal(again.status, 'ok');
-  assert.match(again.message, /No coordinator bot was set/);
-  assert.equal(session.coordinatorAgentID, null);
-});
-
 test('/clear-compaction-bot clears an unset field with a clear message', async () => {
   let session = createSession([ 'agent_1' ]);
   let frameRuntime = createFrameRuntime(session);
@@ -83,26 +57,19 @@ test('/clear-compaction-bot clears an unset field with a clear message', async (
   assert.deepEqual(frameRuntime.calls, [ { sessionID: 'ses_1', input: { compactionAgentID: null } } ]);
 });
 
-test('argless set-* commands explain usage and never mutate session state', async () => {
-  let cases = [
-    [ new SetCoordinatorBotCommand(), 'coordinatorAgentID', '/set-coordinator-bot <agent>' ],
-    [ new SetCompactionBotCommand(), 'compactionAgentID', '/set-compaction-bot <agent>' ],
-  ];
+test('argless set-compaction-bot explains usage and never mutates session state', async () => {
+  let session = createSession([ 'agent_1' ]);
+  let frameRuntime = createFrameRuntime(session);
+  let services = createServices(frameRuntime, {});
+  let result = await new SetCompactionBotCommand().execute({ args: '', frame: createFrame(), session, services });
 
-  for (let [ command, field, usage ] of cases) {
-    let session = createSession([ 'agent_1' ]);
-    let frameRuntime = createFrameRuntime(session);
-    let services = createServices(frameRuntime, {});
-    let result = await command.execute({ args: '', frame: createFrame(), session, services });
-
-    assert.equal(result.status, 'error');
-    assert.equal(result.message, `Usage: ${usage}`);
-    assert.equal(session[field], null);
-    assert.deepEqual(frameRuntime.calls, []);
-  }
+  assert.equal(result.status, 'error');
+  assert.equal(result.message, 'Usage: /set-compaction-bot <agent>');
+  assert.equal(session.compactionAgentID, null);
+  assert.deepEqual(frameRuntime.calls, []);
 });
 
-test('/set-*-bot rejects a target that is not a session participant and lists the current ones', async () => {
+test('/set-compaction-bot rejects a target that is not a session participant and lists the current ones', async () => {
   let session = createSession([ 'agent_1', 'agent_2' ]);
   let frameRuntime = createFrameRuntime(session);
   let services = createServices(frameRuntime, { Outsider: { id: 'agent_outsider', name: 'Outsider' } });
@@ -117,7 +84,7 @@ test('/set-*-bot rejects a target that is not a session participant and lists th
   assert.deepEqual(frameRuntime.calls, []);
 });
 
-test('/set-*-bot rejects an unknown agent reference with a 404', async () => {
+test('/set-compaction-bot rejects an unknown agent reference with a 404', async () => {
   let session = createSession([ 'agent_1' ]);
   let frameRuntime = createFrameRuntime(session);
   let services = createServices(frameRuntime, {});
@@ -136,17 +103,16 @@ test('designation commands fall back to the runtime session when none is passed'
   let frameRuntime = createFrameRuntime(session);
   let services = createServices(frameRuntime, { Agent2: { id: 'agent_2', name: 'Agent Two' } });
 
-  let result = await new SetCoordinatorBotCommand().execute({ args: 'Agent2', frame: createFrame(), services });
+  let result = await new SetCompactionBotCommand().execute({ args: 'Agent2', frame: createFrame(), services });
 
   assert.equal(result.status, 'ok');
-  assert.equal(session.coordinatorAgentID, 'agent_2');
+  assert.equal(session.compactionAgentID, 'agent_2');
 });
 
 function createSession(participantAgentIDs) {
   return {
     id: 'ses_1',
     participantAgentIDs: participantAgentIDs.slice(),
-    coordinatorAgentID: null,
     compactionAgentID: null,
   };
 }
@@ -164,9 +130,6 @@ function createFrameRuntime(session) {
     },
     async updateSession(sessionID, input) {
       calls.push({ sessionID, input });
-      if (Object.hasOwn(input, 'coordinatorAgentID'))
-        session.coordinatorAgentID = input.coordinatorAgentID;
-
       if (Object.hasOwn(input, 'compactionAgentID'))
         session.compactionAgentID = input.compactionAgentID;
 
@@ -175,11 +138,10 @@ function createFrameRuntime(session) {
   };
 }
 
-function createServices(frameRuntime, agentsByReference, agentManagerExtras = {}) {
+function createServices(frameRuntime, agentsByReference) {
   return {
     frameRuntime,
     agentManager: {
-      ...agentManagerExtras,
       async resolveAgent(reference) {
         let agent = agentsByReference[reference];
         if (!agent) {
@@ -193,72 +155,3 @@ function createServices(frameRuntime, agentsByReference, agentManagerExtras = {}
     },
   };
 }
-
-// Owner ruling (2026-12-01): "New coordinators should start with it by
-// default" — coordinator-default is the designated default template, but
-// naming it the default is not the same as a new coordinator *getting* it: the
-// session field only records who the coordinator is. These pin the missing half.
-//
-// The rule is deliberately a DEFAULT, not an override: an agent that already
-// carries its own script keeps it (the same derive/override rule the Vision
-// uses). Designation must also never fail because of this: the coordinator was
-// already assigned, so a script promotion problem may not undo the role.
-test('designating a scriptless agent as coordinator gives it the default template', async () => {
-  let session = createSession([ 'agent_1', 'agent_2' ]);
-  let frameRuntime = createFrameRuntime(session);
-  let promoted = [];
-  let services = createServices(frameRuntime, {
-    Agent2: { id: 'agent_2', name: 'Agent Two', behaviorScript: '' },
-  }, {
-    async updateAgentScript(agentID, script, options) {
-      promoted.push({ agentID, scriptID: null, hasIR: Boolean(options?.ir) });
-      return { id: agentID, behaviorScript: 'materialized' };
-    },
-  });
-
-  let result = await new SetCoordinatorBotCommand().execute({ args: 'Agent2', frame: createFrame(), session, services });
-
-  assert.equal(result.status, 'ok');
-  assert.equal(session.coordinatorAgentID, 'agent_2');
-  assert.equal(promoted.length, 1);
-  assert.equal(promoted[0].agentID, 'agent_2');
-  assert.equal(promoted[0].hasIR, true, 'the default must be written compiled, or next-step cannot step it');
-});
-
-test('designation leaves an agent that already has its own script alone', async () => {
-  let session = createSession([ 'agent_1', 'agent_2' ]);
-  let frameRuntime = createFrameRuntime(session);
-  let promoted = [];
-  let services = createServices(frameRuntime, {
-    Agent2: { id: 'agent_2', name: 'Agent Two', behaviorScript: 'SCRIPT mine\n\nphase 1_own {\n  >>>mine<<<\n  END\n}\n' },
-  }, {
-    async updateAgentScript(agentID) {
-      promoted.push(agentID);
-      return { id: agentID };
-    },
-  });
-
-  let result = await new SetCoordinatorBotCommand().execute({ args: 'Agent2', frame: createFrame(), session, services });
-
-  assert.equal(result.status, 'ok');
-  assert.equal(session.coordinatorAgentID, 'agent_2');
-  assert.deepEqual(promoted, [], 'an authored script is the override — never replace it');
-});
-
-test('a script promotion failure still assigns the coordinator', async () => {
-  let session = createSession([ 'agent_1', 'agent_2' ]);
-  let frameRuntime = createFrameRuntime(session);
-  let services = createServices(frameRuntime, {
-    Agent2: { id: 'agent_2', name: 'Agent Two', behaviorScript: '' },
-  }, {
-    async updateAgentScript() {
-      throw new Error('store offline');
-    },
-  });
-
-  let result = await new SetCoordinatorBotCommand().execute({ args: 'Agent2', frame: createFrame(), session, services });
-
-  assert.equal(result.status, 'ok');
-  assert.equal(session.coordinatorAgentID, 'agent_2');
-});
-

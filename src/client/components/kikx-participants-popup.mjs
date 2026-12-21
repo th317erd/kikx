@@ -168,7 +168,6 @@ export function participantsForSession(appState, sessionID) {
   let agentIDs = Array.isArray(session.participantAgentIDs) ? session.participantAgentIDs : [];
   let userIDs = Array.isArray(session.participantUserIDs) ? session.participantUserIDs : [];
   let accountID = appState?.account?.id || '';
-  let coordinatorID = session.coordinatorAgentID || '';
   let userNames = collectUserNames(appState, sessionID);
   let participants = [];
   let seen = new Set();
@@ -178,12 +177,14 @@ export function participantsForSession(appState, sessionID) {
       continue;
     seen.add(`agent:${agentID}`);
     let agent = appState?.agentDetailsByID?.[agentID] || {};
+    // Owner Vision 2026-12-21 (§3.1.2): coordinator is agent-level.
+    let coordinator = agent.isCoordinator === true;
     participants.push({
       kind: 'agent',
       id: agentID,
       name: agent.name || agentID,
-      role: agentID === coordinatorID ? 'Coordinator' : 'Agent',
-      coordinator: agentID === coordinatorID,
+      role: coordinator ? 'Coordinator' : 'Agent',
+      coordinator,
     });
   }
 

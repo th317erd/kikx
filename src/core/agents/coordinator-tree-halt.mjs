@@ -19,10 +19,12 @@
 import { descendantSessionIDs, resolveSubtreeSessionIDs } from './session-subtree.mjs';
 import {
   COORDINATOR_MAX_ANCESTOR_DEPTH,
-  hasCoordinatorAuthority,
   parentSessionIDOf,
-  resolveSessionCoordinator,
 } from './coordinator-scope.mjs';
+import {
+  hasCoordinatorAuthorityFor,
+  resolveSessionCoordinatorFor,
+} from './coordinator-resolution.mjs';
 
 /**
  * Work out what `actorAgentID` may halt, without performing any cancellation.
@@ -38,9 +40,13 @@ export async function resolveHaltScope({
   currentSessionID,
   includeSubtree = true,
   frameRuntime,
+  agentManager = null,
   listSessions = null,
   sessions = null,
 } = {}) {
+  if (!agentManager)
+    agentManager = frameRuntime?.services?.agentManager || null;
+
   let target = normalizeID(targetSessionID) || normalizeID(currentSessionID);
 
   if (!target)
@@ -147,9 +153,11 @@ export async function resolveHaltScope({
       refused: [],
     };
 
-  let authority = hasCoordinatorAuthority({
+  let authority = await hasCoordinatorAuthorityFor({
     agentID: actorAgentID,
     targetSessionID: target,
+    runtime: frameRuntime,
+    agentManager,
     getSession,
   });
 
@@ -157,11 +165,12 @@ export async function resolveHaltScope({
     return {
       allowed: false,
       reason: authority.reason,
-      message: buildRefusalMessage({
+      message: await buildRefusalMessage({
         actorAgentID,
         targetSessionID: target,
         authority,
         frameRuntime,
+        agentManager,
         getSession,
       }),
       targetSessionID: target,
@@ -193,9 +202,11 @@ export async function resolveHaltScope({
   let sessionIDs = [];
   let refused = [];
   for (let sessionID of subtree.sessionIDs) {
-    let sessionAuthority = hasCoordinatorAuthority({
+    let sessionAuthority = await hasCoordinatorAuthorityFor({
       agentID: actorAgentID,
       targetSessionID: sessionID,
+      runtime: frameRuntime,
+      agentManager,
       getSession,
     });
     if (sessionAuthority.allowed)
@@ -237,7 +248,7 @@ export async function haltSessionTree({
   services = {},
 } = {}) {
   let frameRuntime = services.frameRuntime;
-  let agentManager = services.agentManager;
+  let agentManager = services.agentManager || frameRuntime?.services?.agentManager || null;
   let processManager = services.processManager;
 
   let scope = await resolveHaltScope({
@@ -246,6 +257,7 @@ export async function haltSessionTree({
     currentSessionID,
     includeSubtree,
     frameRuntime,
+    agentManager,
     listSessions: services.listSessions || null,
     sessions: services.sessions || null,
   });
@@ -312,7 +324,6 @@ export async function haltSessionTree({
     if (effectiveAgentIDs.length > 0) {
       frameRuntime?.suspendSession?.(sessionID, {
         agentIDs: effectiveAgentIDs,
-        coordinatorAgentID: frameRuntime?.getSession?.(sessionID)?.coordinatorAgentID || null,
         userID: null,
         reason,
       });
@@ -390,10 +401,21 @@ export function describeHaltResult(result) {
   return parts.join(' ');
 }
 
-function buildRefusalMessage({ actorAgentID, targetSessionID, authority, frameRuntime, getSession }) {
-  let actorCoordinatorOf = authority.chain.length > 0
-    ? resolveSessionCoordinator({ sessionID: targetSessionID, getSession }).coordinatorAgentID
-    : null;
+async function buildRefusalMessage({ actorAgentID, targetSessionID, authority, frameRuntime, agentManager = null, getSession = null }) {
+  let actorCoordinatorOf = null;
+  if (authority.chain.length > 0) {
+    try {
+      let resolved = await resolveSessionCoordinatorFor({
+        sessionID: targetSessionID,
+        runtime: frameRuntime,
+        agentManager,
+        getSession,
+      });
+      actorCoordinatorOf = resolved.coordinatorAgentID;
+    } catch (_error) {
+      actorCoordinatorOf = null;
+    }
+  }
 
   let reasonText = authority.reason === 'not-coordinator'
     ? `${actorAgentID} is not the coordinator of ${targetSessionID} or of any of its ancestors.`

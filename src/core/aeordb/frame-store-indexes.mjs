@@ -12,7 +12,6 @@ export function buildGlobalIndexConfigs(rootPath) {
           { name: 'id', type: 'string' },
           { name: 'organizationID', type: 'string' },
           { name: 'title', type: [ 'string', 'trigram' ] },
-          { name: 'coordinatorAgentID', type: 'string' },
           { name: 'compactionAgentID', type: 'string' },
           { name: 'createdByAgentID', type: 'string' },
           { name: 'parentSessionID', type: 'string' },

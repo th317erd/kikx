@@ -31,6 +31,7 @@ import {
 function context(overrides = {}) {
   return {
     agent: { id: 'agent_1' },
+    coordinatorAgentID: 'agent_1',
     frame: { id: 'msg_1', type: 'UserMessage', authorType: 'user', authorID: 'usr_1' },
     session: {
       id: 'ses_1',

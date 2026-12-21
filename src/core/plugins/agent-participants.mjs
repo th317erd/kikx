@@ -50,7 +50,7 @@ export function normalizeParticipantAgent(agent, options = {}) {
     type: 'agent',
     name: name || id,
     isSelf: id === options.selfAgentID,
-    isCoordinator: id === options.coordinatorAgentID,
+    isCoordinator: agent?.isCoordinator === true || id === options.coordinatorAgentID,
   };
 
   if (pluginID)
@@ -65,7 +65,7 @@ export function normalizeParticipantAgent(agent, options = {}) {
 export function collectPartyActors(context = {}) {
   let agents = normalizeParticipantAgents(context.participantAgents || context.sessionAgents, {
     participantAgentIDs: context.participantAgentIDs || context.session?.participantAgentIDs,
-    coordinatorAgentID: context.coordinatorAgentID || context.session?.coordinatorAgentID,
+    coordinatorAgentID: context.coordinatorAgentID,
     selfAgentID: context.agent?.id,
   });
 
@@ -116,7 +116,7 @@ export function resolveParticipantName(context = {}, actorID = '') {
 
   for (let agent of normalizeParticipantAgents(context.participantAgents || context.sessionAgents, {
     participantAgentIDs: context.participantAgentIDs || context.session?.participantAgentIDs,
-    coordinatorAgentID: context.coordinatorAgentID || context.session?.coordinatorAgentID,
+    coordinatorAgentID: context.coordinatorAgentID,
     selfAgentID: context.agent?.id,
   })) {
     if (agent.id === id)

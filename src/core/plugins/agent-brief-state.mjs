@@ -146,7 +146,7 @@ export function shouldSendStartBrief(context = {}) {
   if ((entry.boundaryKey || '') !== boundaryKey)
     return { send: true, reason: 'compaction' };
 
-  let coordinatorID = context.coordinatorAgentID || session?.coordinatorAgentID || '';
+  let coordinatorID = context.coordinatorAgentID || '';
   if ((entry.coordinatorID || '') !== coordinatorID)
     return { send: true, reason: 'coordinator-changed' };
 
@@ -168,7 +168,7 @@ export function markStartBriefSent(context = {}) {
   let agents = { ...(previous?.agents || {}) };
   let agentID = context.agent?.id || '';
   agents[agentID] = {
-    coordinatorID: context.coordinatorAgentID || session.coordinatorAgentID || '',
+    coordinatorID: context.coordinatorAgentID || '',
     boundaryKey: compactionBoundaryKey(latest),
     parties: partySignature(context),
     updatedAt: Date.now(),

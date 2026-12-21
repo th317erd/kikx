@@ -156,6 +156,7 @@ export async function setAgentBehaviorScript(input, context = {}) {
       targetAgentID,
       session: context.session || null,
       runtime,
+      agentManager: context.agentManager || context.services?.agentManager || null,
     });
     if (!result.allowed) {
       let error = new TypeError(`${actorID} may not modify ${targetAgentID} (${result.reason}). Only the agent itself, or a coordinator over descendants, may do that.`);

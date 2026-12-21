@@ -27,21 +27,47 @@ import {
 // runtime state (`getSessionSuspension`, `listActiveAgentRuns`), not by a mock of
 // the module under test.
 
+// Vision §3.1.2: coordinator is agent-level. The fixture's tree names a
+// coordinator per session; here that is the agent table's isCoordinator flag.
+function setCoordinator(runtime, agentID) {
+  runtime.testAgents.set(agentID, {
+    id: agentID,
+    isCoordinator: true,
+    enabled: true,
+    createdAt: 1,
+  });
+}
+
 async function buildTree() {
   let aeordb = createMemoryClient();
+  let agents = new Map([
+    [ 'z', { id: 'z', isCoordinator: true, enabled: true, createdAt: 1 } ],
+    [ 'p2', { id: 'p2', isCoordinator: false, enabled: true, createdAt: 2 } ],
+    [ 'c1', { id: 'c1', isCoordinator: false, enabled: true, createdAt: 3 } ],
+    [ 'c2', { id: 'c2', isCoordinator: false, enabled: true, createdAt: 4 } ],
+    [ 'qx', { id: 'qx', isCoordinator: false, enabled: true, createdAt: 5 } ],
+    [ 'x', { id: 'x', isCoordinator: false, enabled: true, createdAt: 6 } ],
+    [ 'y', { id: 'y', isCoordinator: false, enabled: true, createdAt: 7 } ],
+    [ 'r1', { id: 'r1', isCoordinator: false, enabled: true, createdAt: 8 } ],
+  ]);
+  let agentManager = {
+    async getAgent(agentID) { return agents.get(agentID) || null; },
+    async resolveAgent() { return null; },
+  };
   let runtime = new FrameRuntime({
     aeordb,
     clock: () => 1000,
     idGenerator: createIDGenerator([
       'P', 'C', 'C2', 'G', 'G2',
     ]),
+    services: { agentManager },
   });
+  runtime.testAgents = agents;
 
   await runtime.createSession({
     id: 'P',
     title: 'Grandparent',
     participantAgentIDs: [ 'z', 'p2' ],
-    coordinatorAgentID: 'z',
   });
   await runtime.createSession({
     id: 'C',
@@ -117,7 +143,7 @@ test('a coordinator halting a descendant actually freezes that session\'s agent'
   startRun(runtime, 'G', 'x');
   assert.equal(isRunActive(runtime, 'G', 'x'), true, 'precondition: the run is live');
   assert.deepEqual(runtime.getSession('G').participantAgentIDs, [ 'z', 'p2', 'c1', 'c2', 'x', 'y' ]);
-  assert.equal(runtime.getSession('G').coordinatorAgentID, null);
+  assert.equal(Object.hasOwn(runtime.getSession('G'), 'coordinatorAgentID'), false);
 
   let result = await haltSessionTree({
     actorAgentID: 'z',
@@ -148,7 +174,7 @@ test('a coordinator halting an ancestor is refused, with a named reason', async 
 
   // Give the child its own coordinator so the actor has authority that must stop
   // at the parent boundary rather than authority that does not exist at all.
-  runtime.sessions.get('C').session.coordinatorAgentID = 'c1';
+  setCoordinator(runtime, 'c1');
   startRun(runtime, 'P', 'p2');
 
   let result = await haltSessionTree({
@@ -176,7 +202,7 @@ test('a coordinator halting an ancestor is refused, with a named reason', async 
 
 test('the grandchild coordinator cannot reach the sibling branch', async () => {
   let runtime = await buildTree();
-  runtime.sessions.get('C').session.coordinatorAgentID = 'c1';
+  setCoordinator(runtime, 'c1');
   startRun(runtime, 'G2', 'r1');
 
   let result = await haltSessionTree({
@@ -263,6 +289,7 @@ test('a caller that cannot enumerate children is told the walk was incomplete', 
     currentSessionID: 'P',
     includeSubtree: true,
     frameRuntime: blindRuntime,
+    agentManager: runtime.services.agentManager,
   });
 
   assert.equal(scope.allowed, true);
@@ -284,7 +311,7 @@ test('session-control names a descendant session and freezes it', async () => {
     agent: { id: 'z' },
     session: { id: 'P' },
     frameRuntime: runtime,
-    agentManager: { async resolveAgent() { return null; }, async getAgent() { return null; } },
+    agentManager: runtime.services.agentManager,
     processManager: { async suspendSession() { return []; } },
   });
 
@@ -296,14 +323,14 @@ test('session-control names a descendant session and freezes it', async () => {
 
 test('session-control refuses an ancestor session and names who holds authority', async () => {
   let runtime = await buildTree();
-  runtime.sessions.get('C').session.coordinatorAgentID = 'c1';
+  setCoordinator(runtime, 'c1');
 
   let tool = new SessionControlTool({
     isCoordinator: true,
     agent: { id: 'c1' },
     session: { id: 'C' },
     frameRuntime: runtime,
-    agentManager: { async resolveAgent() { return null; }, async getAgent() { return null; } },
+    agentManager: runtime.services.agentManager,
     processManager: { async suspendSession() { return []; } },
   });
 
@@ -327,7 +354,7 @@ test('/halt session:<id> from a bot reaches into the named descendant', async ()
     frame: { sessionID: 'P', authorType: 'agent', authorID: 'z' },
     services: {
       frameRuntime: runtime,
-      agentManager: { async resolveAgent() { return null; } },
+      agentManager: runtime.services.agentManager,
       processManager: { async suspendSession() { return []; } },
     },
   });
@@ -339,7 +366,7 @@ test('/halt session:<id> from a bot reaches into the named descendant', async ()
 
 test('/halt session:<ancestor> from a bot is refused, and freezes nothing', async () => {
   let runtime = await buildTree();
-  runtime.sessions.get('C').session.coordinatorAgentID = 'c1';
+  setCoordinator(runtime, 'c1');
   startRun(runtime, 'P', 'p2');
 
   let command = new CancelCommand({});
@@ -348,7 +375,7 @@ test('/halt session:<ancestor> from a bot is refused, and freezes nothing', asyn
     frame: { sessionID: 'C', authorType: 'agent', authorID: 'c1' },
     services: {
       frameRuntime: runtime,
-      agentManager: { async resolveAgent() { return null; } },
+      agentManager: runtime.services.agentManager,
       processManager: { async suspendSession() { return []; } },
     },
   });
@@ -395,8 +422,8 @@ test('a human /halt with no session argument keeps the original single-session b
 // G2: bot-authored slash commands
 // ---------------------------------------------------------------------------
 
-test('a bot may not type a non-halt command at all', () => {
-  let gate = checkAgentCommandAuthority({
+test('a bot may not type a non-halt command at all', async () => {
+  let gate = await checkAgentCommandAuthority({
     parsed: { name: 'compact', args: '' },
     frame: { sessionID: 'P', authorType: 'agent', authorID: 'z' },
     context: { services: {} },
@@ -410,7 +437,7 @@ test('a bot that coordinates nothing cannot type /halt; the coordinator of an an
   let context = { services: { frameRuntime: runtime } };
 
   // x is a participant of G but coordinates nothing.
-  let denied = checkAgentCommandAuthority({
+  let denied = await checkAgentCommandAuthority({
     parsed: { name: 'halt', args: '' },
     frame: { sessionID: 'G', authorType: 'agent', authorID: 'x' },
     context,
@@ -419,7 +446,7 @@ test('a bot that coordinates nothing cannot type /halt; the coordinator of an an
   assert.match(denied.message, /does not coordinate/);
 
   // z coordinates the grandparent, so its authority reaches down to G.
-  let allowed = checkAgentCommandAuthority({
+  let allowed = await checkAgentCommandAuthority({
     parsed: { name: 'halt', args: '' },
     frame: { sessionID: 'G', authorType: 'agent', authorID: 'z' },
     context,

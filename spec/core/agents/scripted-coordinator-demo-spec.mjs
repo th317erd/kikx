@@ -12,9 +12,13 @@ import { createLoopState } from '../../../src/core/plugins/agent-loop-state.mjs'
 import { notifyCoordinatorOfEndTurn } from '../../../src/core/agents/end-turn-notification.mjs';
 import { checkAgentMutationAllowed } from '../../../src/core/agents/mutation-authority.mjs';
 
-function runtimeFor(sessions) {
+function runtimeFor(sessions, agents = new Map()) {
   let byID = new Map(sessions.map((session) => [ session.id, session ]));
+  let agentManager = {
+    async getAgent(agentID) { return agents.get(agentID) || null; },
+  };
   return {
+    services: { agentManager },
     async ensureSessionEntry(id) {
       return { session: byID.get(id) || null };
     },
@@ -68,17 +72,22 @@ test('acceptance demo: scripted coordinator drives a multi-turn loop to task-com
       id: 'child',
       parentSessionID: 'root',
       participantAgentIDs: [ 'worker-1', 'coord-1' ],
-      coordinatorAgentID: 'coord-1',
     },
-    { id: 'root', participantAgentIDs: [ 'coord-1' ], coordinatorAgentID: 'coord-1' },
+    { id: 'root', participantAgentIDs: [ 'coord-1' ] },
   ];
   const getSession = (id) => sessions.find((entry) => entry.id === id) || null;
+  const agents = new Map([
+    [ 'coord-1', { id: 'coord-1', isCoordinator: true, enabled: true, createdAt: 1 } ],
+    [ 'worker-1', { id: 'worker-1', isCoordinator: false, enabled: true, createdAt: 2 } ],
+  ]);
+  const getAgent = (id) => agents.get(id) || null;
 
   let denied = checkAgentMutationAllowed({
     actorAgentID: 'worker-1',
     targetAgentID: 'coord-1',
     currentSessionID: 'child',
     getSession,
+    getAgent,
   });
   assert.equal(denied.allowed, false);
 
@@ -125,7 +134,7 @@ test('acceptance demo: scripted coordinator drives a multi-turn loop to task-com
     context: {
       agent: worker,
       session: sessions[0],
-      services: { frameRuntime: runtimeFor(sessions) },
+      services: { frameRuntime: runtimeFor(sessions, agents) },
     },
     summary: workerState.endTurnNotice.summary,
     reason: workerState.endTurnNotice.reason,
@@ -164,7 +173,7 @@ test('acceptance demo: scripted coordinator drives a multi-turn loop to task-com
     context: {
       agent: coordinator,
       session: sessions[1],
-      services: { frameRuntime: runtimeFor(sessions) },
+      services: { frameRuntime: runtimeFor(sessions, agents) },
     },
     summary: coordinatorState.endTurnNotice.summary,
     reason: coordinatorState.endTurnNotice.reason,

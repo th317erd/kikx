@@ -125,13 +125,13 @@ test('/clear-compaction-bot removes the assignment so selection falls through ru
   let saved = await aeordb.getFile('/kikx/sessions/ses_1/session.json');
   assert.equal(saved.compactionAgentID, null);
 
-  // Rung 1 is empty now; the auto-assigned first-participant coordinator wins
-  // rung 3, proving the cleared field no longer drives selection.
+  // Rung 1 is empty now; the coordinator-flagged participant wins the
+  // coordinator rung, proving the cleared field no longer drives selection.
   let decision = selectCompactor({
     session: saved,
     participantAgentsWithMeta: [
-      { id: 'agent_1', window: 32768 },
-      { id: 'agent_2', window: 400000 },
+      { id: 'agent_1', window: 32768, agent: { id: 'agent_1', isCoordinator: true } },
+      { id: 'agent_2', window: 400000, agent: { id: 'agent_2' } },
     ],
   });
 

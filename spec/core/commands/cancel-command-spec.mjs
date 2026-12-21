@@ -178,7 +178,7 @@ test('cancellation suspends every participant and its running commands', async (
     sessionID: 's1',
     options: {
       agentIDs: [ 'agent_1', 'agent_2' ],
-      coordinatorAgentID: 'agent_1',
+      coordinatorAgentID: null,
       userID: null,
       reason: 'user-suspend',
     },

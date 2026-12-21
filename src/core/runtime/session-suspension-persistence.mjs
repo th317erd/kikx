@@ -19,7 +19,7 @@ export function createSuspensionReplayState(snapshot = null, session = {}) {
     suspendedByUserID: typeof snapshot?.suspendedByUserID === 'string'
       ? snapshot.suspendedByUserID
       : (typeof snapshot?.haltedByUserID === 'string' ? snapshot.haltedByUserID : null),
-    coordinatorAgentID: normalizeOptional(snapshot?.coordinatorAgentID) || normalizeOptional(session.coordinatorAgentID),
+    coordinatorAgentID: normalizeOptional(snapshot?.coordinatorAgentID),
     reason: normalizeOptional(snapshot?.reason) || (active ? 'user-suspend' : null),
     suspendedAgentIDs: new Set(active ? normalizeSuspendedAgentIDs(snapshot?.suspendedAgentIDs) : []),
     pendingWarningAgentIDs: new Set(normalizeSuspendedAgentIDs(snapshot?.pendingWarningAgentIDs)),
@@ -97,7 +97,7 @@ export function buildSessionSuspensionSnapshot(entry) {
     active: Boolean(suspend),
     suspendedAt: suspend?.suspendedAt || null,
     suspendedByUserID: suspend?.suspendedByUserID || null,
-    coordinatorAgentID: suspend?.coordinatorAgentID || entry?.session?.coordinatorAgentID || null,
+    coordinatorAgentID: suspend?.coordinatorAgentID || null,
     reason: suspend?.reason || null,
     suspendedAgentIDs: suspend ? [ ...suspend.suspendedAgentIDs ] : [],
     pendingWarningAgentIDs,
@@ -120,7 +120,7 @@ export function buildHydratedSuspension(entry, snapshot, frames = []) {
       active: true,
       suspendedAt: state.suspendedAt || Date.now(),
       suspendedByUserID: state.suspendedByUserID,
-      coordinatorAgentID: state.coordinatorAgentID || entry?.session?.coordinatorAgentID || null,
+      coordinatorAgentID: state.coordinatorAgentID || null,
       reason: state.reason || 'user-suspend',
       suspendedAgentIDs: state.suspendedAgentIDs,
       warnedAgentIDs: state.warnedAgentIDs,
@@ -138,8 +138,7 @@ export function buildHydratedSuspension(entry, snapshot, frames = []) {
 }
 
 export function buildPendingSuspensionWarning(entry, state, agentID) {
-  let isCoordinator = agentID === state.coordinatorAgentID
-    || agentID === entry?.session?.coordinatorAgentID;
+  let isCoordinator = agentID === state.coordinatorAgentID;
   let suspendedAgentIDs = [ ...state.suspendedAgentIDs ]
     .filter((suspendedAgentID) => !isCoordinator || suspendedAgentID !== agentID);
   return {

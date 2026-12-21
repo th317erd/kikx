@@ -23,11 +23,10 @@ function state() {
         id: 'ses_1',
         participantAgentIDs: [ 'agent_2', 'agent_1' ],
         participantUserIDs: [ 'usr_1' ],
-        coordinatorAgentID: 'agent_1',
       },
     },
     agentDetailsByID: {
-      agent_1: { id: 'agent_1', name: 'Zav' },
+      agent_1: { id: 'agent_1', name: 'Zav', isCoordinator: true },
       agent_2: { id: 'agent_2', name: 'Reviewer' },
     },
     framesBySessionID: { ses_1: [] },

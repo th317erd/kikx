@@ -504,6 +504,7 @@ test('AgentRouteFramePlugin dispatches normal user messages to invited provider 
         config: { model: 'test-model' },
         secrets: { apiKey: 'sk-test' },
         enabled: true,
+        isCoordinator: true,
       } ],
     ]),
   });
@@ -1470,7 +1471,7 @@ test('AgentRouteFramePlugin rejects forwarded-frame requeue from non-coordinator
   assert.equal(agentFrames[0].hidden, false);
   assert.equal(agentFrames[0].deleted, false);
   assert.equal(agentFrames[0].content.status, 'error');
-  assert.match(agentFrames[0].content.text, /Only the session coordinator can route frames/);
+  assert.match(agentFrames[0].content.text, /Only a coordinator agent can route frames/);
 });
 
 test('AgentRouteFramePlugin cleans up silent response placeholders', async () => {
@@ -2013,7 +2014,7 @@ test('AgentRouteFramePlugin requests agent secrets through AgentManager', async 
   await runtime.createSession({ title: 'Scratch', participantAgentIDs: [ 'agent_1' ] });
   await runtime.appendUserMessage('ses_1', { text: 'hello' });
 
-  assert.deepEqual(calls, [{
+  assert.deepEqual(calls.filter((call) => call.options?.includeSecrets === true), [{
     agentID: 'agent_1',
     options: { includeSecrets: true },
   }]);
@@ -2544,6 +2545,23 @@ function createRuntime(options = {}) {
     idGenerator: () => ids.shift() || `generated_${++generatedID}`,
   });
   runtime.services = services;
+
+  // Fixture compatibility for the agent-level coordinator model (Vision
+  // 2026-12-21): tests name the coordinator through createSession's legacy
+  // coordinatorAgentID input. Mark that fixture agent as isCoordinator so the
+  // agent-level resolver picks it, and drop the retired session field.
+  let createSession = runtime.createSession.bind(runtime);
+  runtime.createSession = async (input = {}) => {
+    let { coordinatorAgentID, ...rest } = input || {};
+    if (coordinatorAgentID && agents.has(coordinatorAgentID)) {
+      let current = agents.get(coordinatorAgentID);
+      agents.set(coordinatorAgentID, { ...current, isCoordinator: true });
+      if (typeof agentManager.getAgent !== 'function') {
+        agentManager.getAgent = async (agentID) => agents.get(agentID) || null;
+      }
+    }
+    return createSession(rest);
+  };
   return runtime;
 }
 

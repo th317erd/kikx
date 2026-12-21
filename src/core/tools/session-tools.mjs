@@ -6,7 +6,6 @@ import { createLocatorSearchRequest, formatSearchResponse } from './database-too
 import { builtInToolComponent } from './tool-client-components.mjs';
 import { wakeInvitedAgent } from './session-invite-wake.mjs';
 import { planSessionFork } from '../context/session-fork.mjs';
-import { applyCoordinatorDefaultScript } from '../scripts/apply-coordinator-default.mjs';
 import { resolveForkParentFrames } from '../context/session-fork-source.mjs';
 import { WHERE_SHAPE_HELP } from '../database/where-clause.mjs';
 import { effectiveSessionAgentIDs, effectiveSessionTeamIDs } from '../../shared/session-actors.mjs';
@@ -253,7 +252,7 @@ export class SessionCreateTool extends SessionTool {
     },
     additionalProperties: false,
   };
-  static help = 'Use session-create to create a new session. Set includeSelf when you should participate; with includeSelf:true the calling agent becomes coordinator. A delegated child starts with a copy of the parent context by default (freshContext:false); set freshContext:true for an intentionally empty child. initialMessage is still the explicit task handoff and is strongly recommended for delegated work. Parent and child can then communicate explicitly with session-message using the other session ID; a child can reply to its parentSessionID. Agent-created child sessions reuse an existing same-title child under the same parent/creator by default; set reuseExisting false only for an intentional duplicate-title session.';
+  static help = 'Use session-create to create a new session. Set includeSelf when you should participate; the session coordinator is resolved from participating agents that carry the Coordinator role (agent-level isCoordinator flag) by rank, walking ancestors — a calling coordinator agent is the coordinator automatically. A delegated child starts with a copy of the parent context by default (freshContext:false); set freshContext:true for an intentionally empty child. initialMessage is still the explicit task handoff and is strongly recommended for delegated work. Parent and child can then communicate explicitly with session-message using the other session ID; a child can reply to its parentSessionID. Agent-created child sessions reuse an existing same-title child under the same parent/creator by default; set reuseExisting false only for an intentional duplicate-title session.';
 
   async _execute(params = {}) {
     this.assertFirstGenerationDelegation('session-create');
@@ -279,25 +278,6 @@ export class SessionCreateTool extends SessionTool {
     participantAgentIDs = uniqueStrings([ ...inheritedAgentIDs, ...participantAgentIDs ]);
     let createdByAgentID = normalizeOptionalString(this.context.agent?.id);
     let title = typeof params.title === 'string' && params.title.trim() ? params.title.trim() : '';
-    // includeSelf makes this caller the coordinator of the child it is about to
-    // create OR reuse — see the designation passed to createSession below. The
-    // rule has to run before the reuse branch returns, or the common case
-    // (re-delegating to the same titled child) never gets a template at all.
-    //
-    // It cannot fail this call: the child either already exists or is created
-    // next, and the coordinator is already decided. A problem is reported and
-    // the caller continues.
-    let coordinatorDefault = null;
-    if (params.includeSelf === true && createdByAgentID) {
-      let coordinatorAgent = null;
-      try {
-        coordinatorAgent = await this.agentManager().getAgent(createdByAgentID);
-      } catch (_error) {
-        coordinatorAgent = null;
-      }
-      if (coordinatorAgent)
-        coordinatorDefault = await applyCoordinatorDefaultScript({ agent: coordinatorAgent, agentManager: this.agentManager() });
-    }
 
     if (params.reuseExisting !== false) {
       let reusable = await findReusableChildSession(this.frameRuntime(), {
@@ -310,7 +290,6 @@ export class SessionCreateTool extends SessionTool {
           session: sanitizeSession(reusable),
           created: false,
           reusedExisting: true,
-          ...(coordinatorDefault ? { coordinatorDefault } : {}),
           initialFrame: null,
         };
       }
@@ -331,10 +310,6 @@ export class SessionCreateTool extends SessionTool {
       ...(title ? { title } : {}),
       participantAgentIDs,
       teamIDs: inheritedTeamIDs,
-      // A caller that joins the child owns accountability for it. Without this
-      // explicit designation, createSession would promote the first invitee to
-      // coordinator and silently transfer the caller's role to a worker.
-      ...(params.includeSelf === true && createdByAgentID ? { coordinatorAgentID: createdByAgentID } : {}),
       ...(createdByAgentID ? {
         createdByAgentID,
         parentSessionID: sourceSession?.id || null,
@@ -379,10 +354,6 @@ export class SessionCreateTool extends SessionTool {
       session: sanitizeSession(session),
       created: true,
       reusedExisting: false,
-      // Reported, not swallowed: if the default could not be applied the child
-      // still exists and the creator is still its coordinator, but the caller
-      // can see that the new coordinator started without a discipline.
-      ...(coordinatorDefault ? { coordinatorDefault } : {}),
       fork: {
         mode: forkPlan.mode,
         inheritedCount: forkPlan.inheritedCount,
@@ -461,7 +432,6 @@ export class SessionInviteAgentsTool extends SessionTool {
     let invited = [];
     let wokeAgentIDs = [];
     let session = null;
-    let coordinatorDefault;
 
     for (let agent of agents) {
       let result = await runtime.inviteAgentToSession(sessionID, agent, {
@@ -472,13 +442,6 @@ export class SessionInviteAgentsTool extends SessionTool {
         agent: sanitizeAgent(agent),
         alreadyParticipant: result.alreadyParticipant === true,
       });
-
-      // An invite is a coordinator-creation door: the first bot into an
-      // uncoordinated session is crowned by the runtime resolver. The runtime
-      // applies the default template there, and this tool must report it or the
-      // door is silent from the outside (the defect this fixes).
-      if (result.coordinatorDefault)
-        coordinatorDefault = { agentID: agent.id, ...result.coordinatorDefault };
 
       if (!result.alreadyParticipant && params.wake !== false && agent.id !== this.context.agent?.id) {
         await wakeInvitedAgent(runtime, {
@@ -497,7 +460,6 @@ export class SessionInviteAgentsTool extends SessionTool {
       invited,
       invitedAgentIDs: invited.map((entry) => entry.agent.id),
       wokeAgentIDs,
-      ...(coordinatorDefault ? { coordinatorDefault } : {}),
     };
   }
 }

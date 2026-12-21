@@ -863,7 +863,9 @@ test('end-turn with a summary notifies the nearest non-self coordinator after th
   let postedFrames = [];
   let sequence = [];
   let sessions = new Map([ [ child.id, child ], [ parent.id, parent ] ]);
+  let agentManager = { async getAgent(id) { return { id, isCoordinator: true, enabled: true, createdAt: 1 }; } };
   let runtime = {
+    services: { agentManager },
     async ensureSessionEntry(id) {
       return {
         session: sessions.get(id) || null,
@@ -926,7 +928,9 @@ test('a failed coordinator notice does not prevent the final end-turn report', a
   };
   let sessions = new Map([ [ child.id, child ], [ parent.id, parent ] ]);
   let warnings = [];
+  let agentManager = { async getAgent(id) { return { id, isCoordinator: true, enabled: true, createdAt: 1 }; } };
   let runtime = {
+    services: { agentManager },
     async ensureSessionEntry(id) {
       return {
         session: sessions.get(id) || null,

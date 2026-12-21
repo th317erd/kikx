@@ -78,6 +78,7 @@ function createRuntime({ services = {} } = {}) {
       config: {},
       secrets: {},
       enabled: true,
+      isCoordinator: true,
     } ],
     [ 'agent_w', {
       id: 'agent_w',
@@ -86,6 +87,7 @@ function createRuntime({ services = {} } = {}) {
       config: {},
       secrets: {},
       enabled: true,
+      isCoordinator: true,
     } ],
   ]);
 
@@ -162,13 +164,11 @@ async function buildTree(runtime) {
   await runtime.createSession({
     title: 'P',
     participantAgentIDs: [ 'agent_z' ],
-    coordinatorAgentID: 'agent_z',
   });
   await runtime.createSession({
     title: 'C',
     parentSessionID: 'ses_p',
     participantAgentIDs: [ 'agent_w' ],
-    coordinatorAgentID: 'agent_w',
   });
   await runtime.createSession({
     title: 'G',

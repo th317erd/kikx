@@ -3,51 +3,44 @@
 // Coordinator resolution across the session tree, and the authority predicate
 // derived from it.
 //
-// THE RULE (owner ruling, 2026-10-25):
+// THE RULE (owner Vision 2026-12-21, §3.1.2 — agent-level coordinator role):
 //
-//   1. A session's coordinator is its own `coordinatorAgentID`, if that agent is
-//      still a participant.
-//   2. Otherwise it is the coordinator of the nearest ANCESTOR session that
-//      resolves to one. A child may inherit from any depth.
-//   3. If no ancestor resolves to a coordinator, one is FORCE-PROMOTED from the
-//      participants and persisted, so a tree always has a coordinator.
-//   4. Only a chain with no participants anywhere resolves to null.
+//   1. A session's coordinator is the highest-ranked participant whose agent
+//      record carries the coordinator flag (`isCoordinator === true`):
+//        candidates = participants.filter(isCoordinator)
+//        sorted by agentRank (leadership_score descending, crown/master order),
+//        tie-breaker: earliest createdAt (then id for determinism).
+//      Picking one is purely derived — nothing is written to the session.
+//   2. If the session has no coordinator-flagged participant, walk up to the
+//      parent session, repeat, and continue upward until the closest
+//      coordinator is found.
+//   3. If no session on the chain has one, the answer is null (`none`) — there
+//      is NO forced promotion of an arbitrary participant. A session of only
+//      worker characters is legal and has no coordinator.
 //
-// Authority then flows DOWN the tree: if Z coordinates session S, Z may
-// coordinate every descendant of S, at any depth, whether or not Z is a
-// participant there. Presence is required to *run* in a session, not to command
-// it.
+// The session-level `coordinatorAgentID` pointer is retired. Authority still
+// flows DOWN the tree: a coordinator-flagged agent participating in a session
+// may act on that session and every descendant of it, whether or not it
+// participates in the descendant.
 //
 // ---------------------------------------------------------------------------
 // Two walks that look alike and are not
 // ---------------------------------------------------------------------------
 // The predicate below walks UP from the *target* session, checking whether the
-// actor coordinates any session on that chain. The near-identical-looking
+// actor participates in any session on that chain. The near-identical-looking
 // `resolveVisibleSessionIDs` (src/core/questions/question-dedupe.mjs:120)
 // computes the DESCENDANTS of a viewer, and `visibleOwnerIDsFor`
 // (src/core/ownership/session-ownership.mjs) walks up from a *viewer* for the
-// ownership rule. Both are the opposite direction from what authority needs,
-// and a two-level fixture cannot tell them apart: with P -> C only,
-// "coordinator of an ancestor" and "coordinator of a descendant" both reduce to
-// the same pair of ids. The distinguishing test needs a third level, and
-// `spec/core/agents/coordinator-scope-spec.mjs` has one.
+// ownership rule. Both are the opposite direction from what authority needs.
 //
 // ---------------------------------------------------------------------------
-// Why this module is pure, and how promotion can both be pure and persist
+// Purity
 // ---------------------------------------------------------------------------
-// Every function here takes a `getSession(id)` lookup and reads participants off
-// the session record; nothing reaches into the runtime store. Promotion is the
-// one rule that must WRITE (a resolver that returns a promoted bot without
-// recording it can disagree with itself on the next call), so the write is
-// injected as `persistCoordinator(sessionID, agentID)` and performed by the
-// caller that owns storage.
-//
-// Resolution stays deterministic without that callback, which is what makes a
-// read-only caller safe: promotion always picks `participantAgentIDs[0]` of the
-// highest session in the chain that has participants, and participants are
-// stored in join order. So an authority check that does not persist still
-// returns exactly what a persisting resolve would have returned. The spec
-// asserts that agreement rather than assuming it.
+// Every function takes lookups (`getSession`, `getAgent`) and reads facts off
+// the records; nothing here reaches into a store. Callers load agents into a
+// synchronously-readable map (see coordinator-resolution.mjs) or pass direct
+// lookups. `getAgent(id)` returns an agent-like record:
+//   { id, isCoordinator, enabled, createdAt, tags?, crownedAt?, crownedClock? }
 
 // ---------------------------------------------------------------------------
 // Small normalizers (local; this module imports nothing)
@@ -101,10 +94,128 @@ function toLookup(getSession) {
   return (id) => byID.get(id);
 }
 
+function toAgentLookup(getAgent) {
+  if (typeof getAgent === 'function')
+    return getAgent;
+
+  if (getAgent instanceof Map)
+    return (id) => getAgent.get(id);
+
+  let byID = new Map();
+  for (let agent of Array.isArray(getAgent) ? getAgent : []) {
+    let id = normalizeID(agent?.id);
+    if (id && !byID.has(id))
+      byID.set(id, agent);
+  }
+
+  return (id) => byID.get(id);
+}
+
 // How far ancestry may be walked before the tree is assumed corrupt. Deep enough
 // for any real tree, shallow enough that a malformed cycle cannot run away even
 // if the visited-set check is ever bypassed.
 export const COORDINATOR_MAX_ANCESTOR_DEPTH = 64;
+
+// ---------------------------------------------------------------------------
+// Coordinator candidates and ranking (agent-level)
+// ---------------------------------------------------------------------------
+
+/** A coordinator character: the agent-level flag (selection ignores enabled). */
+export function isCoordinatorAgent(agent) {
+  return agent?.isCoordinator === true;
+}
+
+function numericTag(agent, name) {
+  let tags = Array.isArray(agent?.tags) ? agent.tags : [];
+  for (let tag of tags) {
+    if (!tag || tag.name !== name)
+      continue;
+    if (tag.target_type && tag.target_type !== 'agent')
+      continue;
+    let value = Number(tag.value);
+    if (Number.isFinite(value) && value > 0)
+      return value;
+  }
+  return 0;
+}
+
+/** The agent's selection rank: leadership_score (crown sets 10). */
+export function coordinatorScoreOf(agent) {
+  return numericTag(agent, 'leadership_score');
+}
+
+function crownTimeOf(agent) {
+  let at = Number(agent?.crownedAt);
+  let hasAt = Number.isFinite(at) && at > 0;
+  let clock = typeof agent?.crownedClock === 'string' ? agent.crownedClock : '';
+  if (!hasAt && !clock)
+    return 0;
+  return hasAt ? at : 0;
+}
+
+function compareCrownRank(a, b) {
+  let clockA = typeof a?.crownedClock === 'string' ? a.crownedClock : '';
+  let clockB = typeof b?.crownedClock === 'string' ? b.crownedClock : '';
+  if (clockA !== clockB)
+    return clockB.localeCompare(clockA); // newest crown first
+
+  let atA = crownTimeOf(a);
+  let atB = crownTimeOf(b);
+  if (atA !== atB)
+    return atB - atA;
+
+  return 0;
+}
+
+function compareCreatedAt(a, b) {
+  let createdA = Number(a?.createdAt);
+  let createdB = Number(b?.createdAt);
+  let hasA = Number.isFinite(createdA);
+  let hasB = Number.isFinite(createdB);
+  if (hasA && hasB && createdA !== createdB)
+    return createdA - createdB; // earliest creation wins (owner tie-breaker)
+  if (hasA !== hasB)
+    return hasA ? -1 : 1;
+
+  return String(a?.id || '').localeCompare(String(b?.id || ''));
+}
+
+/**
+ * Compare two coordinator candidates: higher leadership_score first; crown
+ * recency breaks equal scores; owner tie-breaker is earliest creation time.
+ */
+export function compareCoordinatorCandidates(a, b) {
+  let scoreDiff = coordinatorScoreOf(b) - coordinatorScoreOf(a);
+  if (scoreDiff !== 0)
+    return scoreDiff;
+
+  let crownDiff = compareCrownRank(a, b);
+  if (crownDiff !== 0)
+    return crownDiff;
+
+  return compareCreatedAt(a, b);
+}
+
+/** The coordinator-flagged participants of one session, best candidate first. */
+export function sessionCoordinatorCandidates(session, getAgent) {
+  let lookup = toAgentLookup(getAgent);
+  let participants = participantAgentIDsOf(session);
+  let candidates = [];
+
+  for (let agentID of participants) {
+    let agent = lookup(agentID);
+    if (isCoordinatorAgent(agent))
+      candidates.push(agent);
+  }
+
+  candidates.sort(compareCoordinatorCandidates);
+  return candidates;
+}
+
+/** The best coordinator-flagged participant of one session, or null. */
+export function pickSessionCoordinatorAgent(session, getAgent) {
+  return sessionCoordinatorCandidates(session, getAgent)[0] || null;
+}
 
 // ---------------------------------------------------------------------------
 // The ancestor chain
@@ -172,17 +283,15 @@ export function ancestorSessionIDs(sessionID, getSession, options = {}) {
 // ---------------------------------------------------------------------------
 
 /**
- * Resolve a session's coordinator per rules 1-4 above.
+ * Resolve a session's coordinator per the agent-level rule above.
  *
- * `options.getSession`      (id) => session | null            [required]
- * `options.persistCoordinator` (sessionID, agentID) => void  [optional]
+ * `options.getSession` (id) => session | null   [required]
+ * `options.getAgent`   (id) => agent | null     [required]
  *
  * Returns:
  *   coordinatorAgentID  string | null
- *   source              'explicit' | 'inherited' | 'promoted' | 'none'
+ *   source              'explicit' | 'inherited' | 'none'
  *   ownerSessionID      the session the coordinator was taken from
- *   promoted            true when rule 3 chose a bot
- *   persisted           true when the promotion was actually written
  *   chain               ancestor ids walked, nearest first
  *   stopped             why the walk ended (see resolveAncestorChain)
  *   cycleDetected       boolean
@@ -191,7 +300,7 @@ export function ancestorSessionIDs(sessionID, getSession, options = {}) {
 export function resolveSessionCoordinator(options = {}) {
   let sessionID = normalizeID(options.sessionID);
   let getSession = toLookup(options.getSession);
-  let persist = typeof options.persistCoordinator === 'function' ? options.persistCoordinator : null;
+  let getAgent = toAgentLookup(options.getAgent);
 
   let walk = resolveAncestorChain(sessionID, getSession, options);
   let result = {
@@ -199,8 +308,6 @@ export function resolveSessionCoordinator(options = {}) {
     coordinatorAgentID: null,
     source: 'none',
     ownerSessionID: null,
-    promoted: false,
-    persisted: false,
     chain: walk.chain,
     stopped: walk.stopped,
     cycleDetected: walk.cycleDetected,
@@ -210,83 +317,17 @@ export function resolveSessionCoordinator(options = {}) {
   if (walk.chain.length === 0)
     return result;
 
-  // Rule 1: the session's own explicit coordinator, while it is still a
-  // participant. This deliberately does NOT fall back to "first participant"
-  // here -- see rule 3, which is where promotion happens and where it is
-  // recorded. The old fallback lived at this exact spot in two copies and is
-  // why the first invited bot silently became coordinator.
-  let nearest = walk.chain[0];
-  let nearestSession = getSession(nearest);
-  let nearestParticipants = participantAgentIDsOf(nearestSession);
-  let explicit = normalizeID(nearestSession?.coordinatorAgentID);
+  for (let index = 0; index < walk.chain.length; index += 1) {
+    let chainSessionID = walk.chain[index];
+    let session = getSession(chainSessionID);
+    let agent = pickSessionCoordinatorAgent(session, getAgent);
+    if (!agent)
+      continue;
 
-  if (explicit && nearestParticipants.includes(explicit)) {
-    result.coordinatorAgentID = explicit;
-    result.source = 'explicit';
-    result.ownerSessionID = nearest;
+    result.coordinatorAgentID = agent.id;
+    result.source = index === 0 ? 'explicit' : 'inherited';
+    result.ownerSessionID = chainSessionID;
     return result;
-  }
-
-  // Rule 2: walk ancestors upward (nearest first) looking for one that resolves.
-  for (let ancestorID of walk.chain.slice(1)) {
-    let ancestor = getSession(ancestorID);
-    let ancestorParticipants = participantAgentIDsOf(ancestor);
-    let ancestorExplicit = normalizeID(ancestor?.coordinatorAgentID);
-
-    if (ancestorExplicit && ancestorParticipants.includes(ancestorExplicit)) {
-      result.coordinatorAgentID = ancestorExplicit;
-      result.source = 'inherited';
-      result.ownerSessionID = ancestorID;
-      return result;
-    }
-  }
-
-  // Rule 3: forced promotion. Pick the highest session in the chain that has
-  // participants -- nearest first would crown a local bot even when a parent
-  // above it is merely uncoordinated, and the owner's rule is that a parent
-  // takes responsibility for its children. Choosing the highest participant-
-  // holding session keeps one bot accountable for the whole run below it.
-  //
-  // A session full of non-coordinator bots is legal (req 1): it must not be
-  // crowned merely for being non-empty *as a child of nothing*. It only gets a
-  // coordinator because nothing above it had one.
-  let promotionSessionID = null;
-  let promotionParticipants = [];
-
-  for (let index = walk.chain.length - 1; index >= 0; index -= 1) {
-    let candidateID = walk.chain[index];
-    let candidateParticipants = participantAgentIDsOf(getSession(candidateID));
-
-    if (candidateParticipants.length > 0) {
-      promotionSessionID = candidateID;
-      promotionParticipants = candidateParticipants;
-      break;
-    }
-  }
-
-  // Rule 4: no participants anywhere in the chain.
-  if (!promotionSessionID)
-    return result;
-
-  let promotedAgentID = promotionParticipants[0];
-  result.coordinatorAgentID = promotedAgentID;
-  result.source = 'promoted';
-  result.ownerSessionID = promotionSessionID;
-  result.promoted = true;
-
-  if (persist) {
-    try {
-      // `false` means the injector could not reach a writable record. Treat that
-      // as not-persisted rather than not-throwing-as-success: a caller that
-      // trusts `persisted` would otherwise believe the store agrees with an
-      // answer that only exists in this stack frame.
-      result.persisted = persist(promotionSessionID, promotedAgentID) !== false;
-    } catch (_error) {
-      // A failed write must not turn a resolvable session into an unusable one.
-      // The answer is still deterministic (see the header note), so the caller
-      // keeps working and `persisted` reports that the store disagrees.
-      result.persisted = false;
-    }
   }
 
   return result;
@@ -298,55 +339,67 @@ export function coordinatorAgentIDFor(sessionID, options = {}) {
 }
 
 /**
- * The coordinators responsible for `sessionID`, nearest first: the session's own
- * resolution followed by every ancestor session that has a coordinator of its
- * own. This is the chain a UI renders as "who is in charge here".
+ * Every coordinator candidate along the chain, nearest session first, ranked
+ * within each session. Excludes `options.excludeAgentID` when given (used to
+ * find the next coordinator above a bot ending its turn). Distinct agents only
+ * unless `includeRepeatedAgents` is true.
  */
-export function resolveCoordinatorChain(options = {}) {
+export function resolveCoordinatorCandidatesOnChain(options = {}) {
   let sessionID = normalizeID(options.sessionID);
   let getSession = toLookup(options.getSession);
-  let walk = resolveAncestorChain(sessionID, getSession, options);
-  let seen = new Set();
+  let getAgent = toAgentLookup(options.getAgent);
+  let excludeAgentID = normalizeID(options.excludeAgentID);
   let includeRepeatedAgents = options.includeRepeatedAgents === true;
-  let chain = [];
+  let walk = resolveAncestorChain(sessionID, getSession, options);
 
+  let seen = new Set();
+  let chain = [];
   for (let chainSessionID of walk.chain) {
     let session = getSession(chainSessionID);
-    let participants = participantAgentIDsOf(session);
-    let explicit = normalizeID(session?.coordinatorAgentID);
-    if (!explicit || !participants.includes(explicit))
-      continue;
-
-    if (!includeRepeatedAgents && seen.has(explicit))
-      continue;
-
-    seen.add(explicit);
-    chain.push({ agentID: explicit, sessionID: chainSessionID });
+    for (let agent of sessionCoordinatorCandidates(session, getAgent)) {
+      let agentID = normalizeID(agent?.id);
+      if (!agentID || agentID === excludeAgentID)
+        continue;
+      if (!includeRepeatedAgents && seen.has(agentID))
+        continue;
+      seen.add(agentID);
+      chain.push({ agentID, sessionID: chainSessionID });
+    }
   }
 
-  return {
-    sessionID,
-    chain,
-    ancestors: walk,
-  };
+  return { sessionID, chain, ancestors: walk };
 }
 
 /**
- * The nearest ancestor session (excluding `sessionID` itself) whose own
- * explicit coordinator is `agentID`. Used to report *why* an ancestor grants
- * authority, which the refusal messages need.
+ * The coordinators responsible for `sessionID`, nearest first. Each entry is a
+ * coordinator-flagged participant of a session on the chain (ranked first
+ * within its session); distinct agents unless `includeRepeatedAgents`.
+ */
+export function resolveCoordinatorChain(options = {}) {
+  return resolveCoordinatorCandidatesOnChain(options);
+}
+
+/**
+ * The nearest ancestor session (excluding `sessionID` itself) where `agentID`
+ * is a coordinator-flagged participant. Used to report *why* an ancestor grants
+ * authority, which refusal messages need.
  */
 export function nearestAncestorCoordinator(options = {}) {
   let sessionID = normalizeID(options.sessionID);
   let agentID = normalizeID(options.agentID);
   let getSession = toLookup(options.getSession);
+  let getAgent = toAgentLookup(options.getAgent);
   let walk = resolveAncestorChain(sessionID, getSession, options);
 
   for (let ancestorID of walk.chain.slice(1)) {
     let ancestor = getSession(ancestorID);
-    let explicit = normalizeID(ancestor?.coordinatorAgentID);
-    if (explicit && participantAgentIDsOf(ancestor).includes(explicit) && explicit === agentID) {
-      return { found: true, sessionID: ancestorID, agentID: explicit, ancestors: walk };
+    let participants = participantAgentIDsOf(ancestor);
+    if (!participants.includes(agentID))
+      continue;
+
+    let agent = getAgent(agentID);
+    if (isCoordinatorAgent(agent)) {
+      return { found: true, sessionID: ancestorID, agentID, ancestors: walk };
     }
   }
 
@@ -361,24 +414,17 @@ export function nearestAncestorCoordinator(options = {}) {
  * May `actorAgentID` exercise coordinator authority over `targetSessionID`?
  *
  *   hasCoordinatorAuthority(actor, target)
- *     for each A in [target] + ancestors(target):
- *        if resolveCoordinator(A) === actor  ->  true
- *     return false
+ *     actor must be a coordinator-flagged agent (agent.isCoordinator === true),
+ *     AND must participate in target or some ancestor of target.
  *
  * The walk goes UP from the target, so the actor's own session must be an
- * ANCESTOR-OR-SELF of the target: authority flows down. An ancestor-of-the-viewer
- * question ("may my coordinator command my parent?") is the opposite set and
- * must answer false here -- `spec/core/agents/coordinator-scope-spec.mjs` asserts
- * both directions on a three-level tree.
- *
- * Read-only: never promotes, never writes. A promoted-but-unpersisted coordinator
- * still answers identically here, because promotion is deterministic, so a
- * permission check cannot be the thing that silently changes the tree.
+ * ANCESTOR-OR-SELF of the target: authority flows down.
  *
  * Returns `{ allowed, reason, ownerSessionID, chain }` where `reason` is one of
  *   'self'            -- actor coordinates the target session itself
  *   'ancestor'        -- actor coordinates an ancestor of the target
- *   'not-coordinator' -- no session on the chain names this actor
+ *   'not-coordinator' -- the actor is not a coordinator-flagged participant on
+ *                        the chain
  *   'unknown-session' -- the target session could not be loaded
  * and `ownerSessionID` names the session that actually grants the authority.
  */
@@ -386,6 +432,7 @@ export function hasCoordinatorAuthority(options = {}) {
   let actorAgentID = normalizeID(options.agentID);
   let targetSessionID = normalizeID(options.targetSessionID ?? options.sessionID);
   let getSession = toLookup(options.getSession);
+  let getAgent = toAgentLookup(options.getAgent);
 
   let empty = { allowed: false, reason: 'unknown-session', ownerSessionID: null, chain: [] };
 
@@ -396,16 +443,22 @@ export function hasCoordinatorAuthority(options = {}) {
   if (walk.chain.length === 0)
     return { ...empty, chain: walk.chain };
 
+  let actor = getAgent(actorAgentID);
+  if (!isCoordinatorAgent(actor)) {
+    return {
+      allowed: false,
+      reason: 'not-coordinator',
+      ownerSessionID: null,
+      chain: walk.chain,
+    };
+  }
+
   for (let index = 0; index < walk.chain.length; index += 1) {
     let chainSessionID = walk.chain[index];
     let session = getSession(chainSessionID);
     let participants = participantAgentIDsOf(session);
-    let explicit = normalizeID(session?.coordinatorAgentID);
 
-    // Only a *recorded* coordinator grants authority. An inherited coordinator is
-    // already recorded on the ancestor that owns it, and that ancestor is itself
-    // on this chain, so it is found on a later iteration -- no need to recurse.
-    if (explicit && participants.includes(explicit) && explicit === actorAgentID) {
+    if (participants.includes(actorAgentID)) {
       return {
         allowed: true,
         reason: index === 0 ? 'self' : 'ancestor',
@@ -413,25 +466,6 @@ export function hasCoordinatorAuthority(options = {}) {
         chain: walk.chain,
       };
     }
-  }
-
-  // Forced promotion is the last thing that can make this actor the coordinator
-  // of the target: if the chain has participants and this actor is the one
-  // promotion would pick, a persisting resolve would have made it so.
-  let resolution = resolveSessionCoordinator({
-    sessionID: targetSessionID,
-    getSession,
-    maxDepth: options.maxDepth,
-  });
-
-  if (resolution.source === 'promoted' && resolution.coordinatorAgentID === actorAgentID) {
-    return {
-      allowed: true,
-      reason: resolution.ownerSessionID === targetSessionID ? 'self' : 'ancestor',
-      ownerSessionID: resolution.ownerSessionID,
-      chain: walk.chain,
-      promoted: true,
-    };
   }
 
   return {
@@ -443,27 +477,16 @@ export function hasCoordinatorAuthority(options = {}) {
 }
 
 // ---------------------------------------------------------------------------
-// The local (single-session) rule, and the join override
+// The local (single-session) rule
 // ---------------------------------------------------------------------------
 
 /**
- * The single-session rule, with no tree walk: the session's own coordinator while
- * it is still a participant, otherwise its first participant.
- *
- * This is the body that used to be copy-pasted into three files
- * (`agent-route/normalize.mjs:46`, `frame-runtime-normalize.mjs:143`,
- * `plugins/agent-normalizers.mjs:164`). It is kept as the *named* local rule
- * because some callers genuinely have no session tree in scope, and it must
- * never be confused with `resolveSessionCoordinator`, which inherits and
- * promotes. Callers holding a tree want the latter.
+ * The single-session rule, with no tree walk: the highest-ranked
+ * coordinator-flagged participant of THIS session, or null.
  */
-export function resolveLocalCoordinatorAgentID(session, participantAgentIDs) {
+export function resolveLocalCoordinatorAgentID(session, participantAgentIDs, getAgent) {
   let participants = normalizeIDList(participantAgentIDs ?? session?.participantAgentIDs);
-  let explicit = normalizeID(session?.coordinatorAgentID);
-
-  if (explicit && participants.includes(explicit))
-    return explicit;
-
-  return participants[0] || null;
+  let scoped = { ...(session || {}), participantAgentIDs: participants };
+  let agent = pickSessionCoordinatorAgent(scoped, getAgent);
+  return agent ? agent.id : null;
 }
-
