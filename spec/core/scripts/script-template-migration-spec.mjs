@@ -26,7 +26,7 @@ const MIGRATED = {
 
 test('every advertised template compiles from its own source text', () => {
   let scripts = listBehaviorScripts();
-  assert.equal(scripts.length, 6, 'registry advertises every template it ships (five migrated + the designated default)');
+  assert.equal(scripts.length, 7, 'registry advertises every template it ships (five migrated + the designated default + worker-default)');
   for (let entry of scripts) {
     let full = getBehaviorScript(entry.id);
     assert.doesNotThrow(

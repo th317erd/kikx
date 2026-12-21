@@ -1,6 +1,20 @@
 'use strict';
 
-import { getAgents, getScopeSessionID, navigateView, navigateBack, removeAgent, resetAgentForm, setAgentFormFromAgent, setAgentFormProvider, upsertAgent, upsertSession } from '../state/kikx-state.mjs';
+import {
+  getAgents,
+  getScopeSessionID,
+  navigateView,
+  navigateBack,
+  removeAgent,
+  resetAgentForm,
+  selectAgentFormScriptTemplate,
+  setAgentFormBehaviorScript,
+  setAgentFormFromAgent,
+  setAgentFormProvider,
+  toggleAgentFormCoordinator,
+  upsertAgent,
+  upsertSession,
+} from '../state/kikx-state.mjs';
 import { masterRankByAgentID } from './master-agent-helpers.mjs';
 import {
   compactionBotButtonAriaLabel,
@@ -85,10 +99,20 @@ export async function onAgentFormSubmit(app, event) {
   let config = values ? values.config : app._state.agentFormConfig;
   let secrets = values ? values.secrets : app._state.agentFormSecrets;
 
+  let scriptText = typeof app._state.agentFormBehaviorScript === 'string'
+    ? app._state.agentFormBehaviorScript
+    : '';
+  let scriptOrigin = app._state.agentFormScriptOrigin || '';
+  // Select Box + Textarea (Vision 2026-12-21 §3.1.1): the textarea is the
+  // source of truth. When the options have not loaded and the textarea is still
+  // untouched, omit the key so the server applies the role default.
+  let includeBehaviorScript = !(scriptText === '' && scriptOrigin === '');
+
   let body = {
     name: app._state.agentFormName,
     pluginID: app._state.agentFormPluginID,
     isCoordinator: app._state.agentFormIsCoordinator === true,
+    ...(includeBehaviorScript ? { behaviorScript: scriptText } : {}),
     config,
     secrets: nonEmptyValues(secrets),
     tags: buildAgentTags(app._state.agentTagDefinitions, app._state.agentFormTags),
@@ -473,4 +497,22 @@ export function repaintAgentManagerBody(app) {
   manager.replaceChildren(...nodes);
   syncAgentStatusText(app);
   return true;
+}
+
+
+// Agentic Script Select Box + Textarea handlers (Vision 2026-12-21 §3.1.1).
+export function selectAgentScriptTemplate(app, optionID) {
+  let changed = selectAgentFormScriptTemplate(optionID, app._state);
+  if (changed)
+    app._render();
+}
+
+export function setAgentBehaviorScriptDraft(app, value) {
+  setAgentFormBehaviorScript(value, app._state);
+}
+
+export function toggleAgentCoordinator(app, checked) {
+  let swapped = toggleAgentFormCoordinator(checked, app._state);
+  if (swapped)
+    app._render();
 }

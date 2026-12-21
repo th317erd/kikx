@@ -87,7 +87,7 @@ test('inviting bots writes no session coordinator pointer and never mutates scri
   let runtime = createRuntime({ agentManager: manager, sessionIDs: [ 'ses_root' ] });
   let session = await runtime.createSession({ id: 'ses_root', title: 'Root' });
 
-  let worker = await manager.createAgent({ name: 'Worker', pluginID: 'coord-invite-test' });
+  let worker = await manager.createAgent({ name: 'Worker', pluginID: 'coord-invite-test', behaviorScript: '' });
   assert.equal(worker.behaviorScript, '', 'precondition: the bot starts scriptless');
 
   let result = await runtime.inviteAgentToSession(session.id, worker, {});
@@ -127,7 +127,7 @@ test('session-invite-agents result carries no coordinatorDefault field', async (
   let manager = createManager(store);
   let runtime = createRuntime({ agentManager: manager, sessionIDs: [ 'ses_root' ] });
   let session = await runtime.createSession({ id: 'ses_root', title: 'Root' });
-  let worker = await manager.createAgent({ name: 'Worker', pluginID: 'coord-invite-test' });
+  let worker = await manager.createAgent({ name: 'Worker', pluginID: 'coord-invite-test', behaviorScript: '' });
 
   let result = await runtime.inviteAgentToSession(session.id, worker, {});
   assert.equal(Object.hasOwn(result, 'coordinatorDefault'), false);

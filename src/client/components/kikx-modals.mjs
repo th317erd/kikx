@@ -9,6 +9,7 @@ import {
   getSessions,
   getTeams,
 } from '../state/kikx-state.mjs';
+import { buildAgentScriptSection } from './agent-script-form.mjs';
 import { effectiveSessionAgentIDs, effectiveSessionTeamIDs } from '../../shared/session-actors.mjs';
 
 // Owner (2026-12-19): the Agents/Teams bodies scope BY DEFAULT. The views
@@ -254,11 +255,12 @@ export function buildAgentEditorForm(app) {
                   )),
               ),
             ...buildAgentConfigSection(app, provider),
+            ...buildAgentScriptSection(app),
             label('Coordinator'),
             aeorCheckbox
               .name('isCoordinator')
               .checked(app._state.agentFormIsCoordinator === true)
-              .onChange((event) => { app._state.agentFormIsCoordinator = event.currentTarget.checked === true; })(
+              .onChange((event) => app._toggleAgentCoordinator(event.currentTarget.checked === true))(
                 'Coordinator agent',
               ),
             ...buildAgentTagSection(app),

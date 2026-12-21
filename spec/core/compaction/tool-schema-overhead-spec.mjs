@@ -46,7 +46,7 @@ test('the counted schemas are the ones a small window actually sends', () => {
     selectLoopToolDefinitionsWithinBudget(createLoopToolDefinitions(largeContext), largeContext));
   let smallTokens = toolDefinitionsTokens(
     selectLoopToolDefinitionsWithinBudget(createLoopToolDefinitions(smallContext), smallContext));
-  assert.equal(largeTokens, 3039);
+  assert.equal(largeTokens, 3053);
   assert.ok(smallTokens < largeTokens);
 
   let without = estimateRequestOverheadTokens(base);

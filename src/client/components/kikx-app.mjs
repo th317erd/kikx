@@ -200,11 +200,14 @@ import {
   repaintAgentCrowns,
   repaintAgentManagerBody,
   selectAgentProvider,
+  selectAgentScriptTemplate,
+  setAgentBehaviorScriptDraft,
   setAgentCompactionBotBusy,
   setAgentCrownBusy,
   setAgentFilter,
   syncAgentStatusText,
   toggleAgentCompactionBot,
+  toggleAgentCoordinator,
   toggleAgentCrown,
   toggleAgentTagAction,
 } from './kikx-agent-controller.mjs';
@@ -380,6 +383,9 @@ export class KikxApp extends HTMLElement {
     this._onTeamFormSubmit = async (event) => onTeamFormSubmit(this, event);
     this._deleteTeam = async (teamID) => deleteTeam(this, teamID);
     this._selectAgentProvider = (pluginID) => selectAgentProvider(this, pluginID);
+    this._selectAgentScriptTemplate = (optionID) => selectAgentScriptTemplate(this, optionID);
+    this._setAgentFormBehaviorScript = (value) => setAgentBehaviorScriptDraft(this, value);
+    this._toggleAgentCoordinator = (checked) => toggleAgentCoordinator(this, checked);
     this._applyAgentConfigValues = (values) => applyAgentConfigValues(this._state, values);
     this._onAgentFormSubmit = async (event) => onAgentFormSubmit(this, event);
     this._buildAgentDeleteButton = () => buildAgentDeleteButton(this);

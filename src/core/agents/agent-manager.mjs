@@ -9,10 +9,24 @@ import {
   BEHAVIOR_SCRIPT_FIELD,
   BEHAVIOR_SCRIPT_COMPILED_AT_FIELD,
   BEHAVIOR_SCRIPT_IR_FIELD,
+  BEHAVIOR_SCRIPT_ORIGIN_FIELD,
   BEHAVIOR_SCRIPT_PC_FIELD,
   SCRIPT_STALL_GUARD_FIELD,
   normalizeBehaviorScript,
+  normalizeBehaviorScriptOrigin,
 } from './script-limits.mjs';
+import {
+  clearedScriptPatch,
+  scriptOriginForText,
+  scriptPatchForSource,
+  scriptPatchForTemplate,
+} from './agent-script-defaults.mjs';
+import {
+  DEFAULT_COORDINATOR_SCRIPT_ID,
+  DEFAULT_WORKER_SCRIPT_ID,
+  getBehaviorScript,
+  getDefaultBehaviorScriptForRole,
+} from '../scripts/script-registry.mjs';
 import {
   initializeScriptPC,
   normalizeScriptIRFieldValue,
@@ -68,6 +82,47 @@ export class AgentManager {
 
   async createAgent(input = {}) {
     let normalized = await this.normalizeInput(input, { creating: true });
+
+    // Owner Vision 2026-12-21 (§3.1, §3.1.1): all bots get default scripts by
+    // default — coordinator-flagged agents get coordinator-default, workers get
+    // worker-default. An explicit behaviorScript (including '' / null => clear)
+    // overrides the default; provenance records which case applied.
+    let scriptPatch;
+    try {
+      let hasSource = Object.hasOwn(normalized, BEHAVIOR_SCRIPT_FIELD);
+      let providedIR = Object.hasOwn(normalized, BEHAVIOR_SCRIPT_IR_FIELD)
+        ? normalized[BEHAVIOR_SCRIPT_IR_FIELD]
+        : undefined;
+      let hasIR = providedIR != null;
+
+      if (!hasSource) {
+        if (hasIR)
+          throw new TypeError('behaviorScriptIR requires a non-empty behaviorScript');
+        let template = getDefaultBehaviorScriptForRole(normalized.isCoordinator === true);
+        scriptPatch = template ? scriptPatchForTemplate(template) : clearedScriptPatch();
+      } else {
+        let text = normalizeBehaviorScript(normalized[BEHAVIOR_SCRIPT_FIELD]);
+        if (text.trim() === '') {
+          if (hasIR)
+            throw new TypeError('behaviorScriptIR requires a non-empty behaviorScript');
+          scriptPatch = clearedScriptPatch();
+        } else {
+          scriptPatch = scriptPatchForSource({
+            source: text,
+            explicitIR: hasIR ? providedIR : undefined,
+            compiledAt: normalized[BEHAVIOR_SCRIPT_COMPILED_AT_FIELD],
+            origin: normalized[BEHAVIOR_SCRIPT_ORIGIN_FIELD],
+          });
+        }
+      }
+    } catch (error) {
+      if (error && typeof error === 'object' && !error.status)
+        error.status = 400;
+      throw error;
+    }
+
+    Object.assign(normalized, scriptPatch);
+
     let created = await this.agentStore.createAgent(normalized);
     if (Array.isArray(normalized.tags) && this.tagsStore?.applyTags)
       await this.tagsStore.applyTags('agent', created.id, normalized.tags);
@@ -124,6 +179,52 @@ export class AgentManager {
     let current = await this.agentStore.getAgent(agentID);
     let pluginID = input.pluginID ?? current.pluginID;
     let normalized = await this.normalizeInput({ ...input, pluginID }, { creating: false });
+
+    let hasScriptSource = Object.hasOwn(input, BEHAVIOR_SCRIPT_FIELD);
+    let scriptPreResolved = hasScriptSource
+      && Object.hasOwn(input, BEHAVIOR_SCRIPT_IR_FIELD)
+      && Object.hasOwn(input, BEHAVIOR_SCRIPT_PC_FIELD)
+      && Object.hasOwn(input, BEHAVIOR_SCRIPT_ORIGIN_FIELD);
+
+    try {
+      if (hasScriptSource && !scriptPreResolved) {
+        // Explicit script source (agent-update tool, direct manager call): run
+        // the same compile/validate door as script-set and PATCH.
+        let text = normalizeBehaviorScript(input[BEHAVIOR_SCRIPT_FIELD]);
+        let patch = text.trim() === ''
+          ? clearedScriptPatch()
+          : scriptPatchForSource({
+            source: text,
+            explicitIR: input[BEHAVIOR_SCRIPT_IR_FIELD],
+            compiledAt: input[BEHAVIOR_SCRIPT_COMPILED_AT_FIELD],
+            origin: input[BEHAVIOR_SCRIPT_ORIGIN_FIELD],
+          });
+        Object.assign(normalized, patch);
+      } else if (Object.hasOwn(input, 'isCoordinator') && !hasScriptSource) {
+        // Owner Vision 2026-12-21 (§3.1.1): toggling the Coordinator Checkbox
+        // proposes the matching role template ONLY while the text is still an
+        // untouched default; custom or cleared scripts are never overwritten.
+        let nextCoordinator = input.isCoordinator === true;
+        let currentText = typeof current?.[BEHAVIOR_SCRIPT_FIELD] === 'string' ? current[BEHAVIOR_SCRIPT_FIELD] : '';
+        let currentOrigin = normalizeBehaviorScriptOrigin(current?.[BEHAVIOR_SCRIPT_ORIGIN_FIELD], currentText);
+        let workerTemplate = getBehaviorScript(DEFAULT_WORKER_SCRIPT_ID);
+        let coordinatorTemplate = getBehaviorScript(DEFAULT_COORDINATOR_SCRIPT_ID);
+        let untouchedWorker = currentOrigin === 'default-worker'
+          && workerTemplate && currentText === workerTemplate.script;
+        let untouchedCoordinator = currentOrigin === 'default-coordinator'
+          && coordinatorTemplate && currentText === coordinatorTemplate.script;
+
+        if (nextCoordinator && untouchedWorker && coordinatorTemplate)
+          Object.assign(normalized, scriptPatchForTemplate(coordinatorTemplate));
+        else if (!nextCoordinator && untouchedCoordinator && workerTemplate)
+          Object.assign(normalized, scriptPatchForTemplate(workerTemplate));
+      }
+    } catch (error) {
+      if (error && typeof error === 'object' && !error.status)
+        error.status = 400;
+      throw error;
+    }
+
     await this.agentStore.updateAgent(agentID, normalized);
     if (Array.isArray(normalized.tags) && this.tagsStore?.applyTags)
       await this.tagsStore.applyTags('agent', agentID, normalized.tags);
@@ -146,9 +247,16 @@ export class AgentManager {
   }
 
   async updateAgentScript(agentID, script, options = {}) {
+    let text = normalizeBehaviorScript(script);
     let patch = {
-      [BEHAVIOR_SCRIPT_FIELD]: normalizeBehaviorScript(script),
+      [BEHAVIOR_SCRIPT_FIELD]: text,
     };
+
+    if (text.trim() === '') {
+      // Explicit clear (script-set null / ''): "just a bot". Provenance 'none'.
+      Object.assign(patch, clearedScriptPatch());
+      return await this.updateAgent(agentID, patch);
+    }
 
     if (options?.ir !== undefined && options.ir !== null) {
       let validation = validateScriptIR(options.ir);
@@ -163,6 +271,9 @@ export class AgentManager {
       patch[BEHAVIOR_SCRIPT_PC_FIELD] = initializeScriptPC(options.ir, now);
       patch[SCRIPT_STALL_GUARD_FIELD] = null;
       patch[CHAIN_DEPTH_RESET_FIELD] = true;
+      patch[BEHAVIOR_SCRIPT_ORIGIN_FIELD] = typeof options.origin === 'string'
+        ? normalizeBehaviorScriptOrigin(options.origin, text)
+        : scriptOriginForText(text);
     }
     else {
       // Text without IR: the source changed, so any stored IR is stale until
@@ -172,6 +283,7 @@ export class AgentManager {
       patch[BEHAVIOR_SCRIPT_PC_FIELD] = null;
       patch[SCRIPT_STALL_GUARD_FIELD] = null;
       patch[CHAIN_DEPTH_RESET_FIELD] = false;
+      patch[BEHAVIOR_SCRIPT_ORIGIN_FIELD] = scriptOriginForText(text);
     }
 
     return await this.updateAgent(agentID, patch);
@@ -388,21 +500,25 @@ export class AgentManager {
     let hasScript = Object.hasOwn(input, BEHAVIOR_SCRIPT_FIELD);
     let behaviorScript = hasScript
       ? normalizeBehaviorScript(input[BEHAVIOR_SCRIPT_FIELD])
-      : (options.creating ? '' : undefined);
+      : undefined;
     let hasScriptIR = Object.hasOwn(input, BEHAVIOR_SCRIPT_IR_FIELD);
     let behaviorScriptIR = hasScriptIR
       ? normalizeScriptIRFieldValue(input[BEHAVIOR_SCRIPT_IR_FIELD])
-      : (options.creating ? null : undefined);
+      : undefined;
     let hasCompiledAt = Object.hasOwn(input, BEHAVIOR_SCRIPT_COMPILED_AT_FIELD);
     let behaviorScriptCompiledAt = hasCompiledAt
       ? (typeof input[BEHAVIOR_SCRIPT_COMPILED_AT_FIELD] === 'string'
         ? input[BEHAVIOR_SCRIPT_COMPILED_AT_FIELD]
         : null)
-      : (options.creating ? null : undefined);
+      : undefined;
     let hasScriptPC = Object.hasOwn(input, BEHAVIOR_SCRIPT_PC_FIELD);
     let behaviorScriptPC = hasScriptPC
       ? normalizeScriptPCFieldValue(input[BEHAVIOR_SCRIPT_PC_FIELD])
-      : (options.creating ? null : undefined);
+      : undefined;
+    let hasScriptOrigin = Object.hasOwn(input, BEHAVIOR_SCRIPT_ORIGIN_FIELD);
+    let behaviorScriptOrigin = hasScriptOrigin
+      ? normalizeBehaviorScriptOrigin(input[BEHAVIOR_SCRIPT_ORIGIN_FIELD], behaviorScript ?? '')
+      : undefined;
     let hasVision = Object.hasOwn(input, 'vision');
     let vision = hasVision
       ? normalizeBehaviorScript(input.vision, 'vision')
@@ -414,11 +530,11 @@ export class AgentManager {
     let hasStallGuard = Object.hasOwn(input, SCRIPT_STALL_GUARD_FIELD);
     let scriptStallGuard = hasStallGuard
       ? normalizeStallGuardFieldValue(input[SCRIPT_STALL_GUARD_FIELD])
-      : (options.creating ? null : undefined);
+      : undefined;
     let hasChainReset = Object.hasOwn(input, CHAIN_DEPTH_RESET_FIELD);
     let chainDepthReset = hasChainReset
       ? input[CHAIN_DEPTH_RESET_FIELD] === true
-      : (options.creating ? false : undefined);
+      : undefined;
     // Owner Vision 2026-12-21 (§3.1.2): coordinator is an agent-level role.
     // Omitted on create => false; omitted on update => unchanged.
     let hasCoordinator = Object.hasOwn(input, 'isCoordinator');
@@ -498,6 +614,7 @@ export class AgentManager {
       [BEHAVIOR_SCRIPT_IR_FIELD]: behaviorScriptIR,
       [BEHAVIOR_SCRIPT_COMPILED_AT_FIELD]: behaviorScriptCompiledAt,
       [BEHAVIOR_SCRIPT_PC_FIELD]: behaviorScriptPC,
+      [BEHAVIOR_SCRIPT_ORIGIN_FIELD]: behaviorScriptOrigin,
       vision,
       mission,
       isCoordinator,

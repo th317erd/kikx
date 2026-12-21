@@ -14,6 +14,7 @@ import {
   setAccount,
   setAccountFormFromAccount,
   setAgentProviders,
+  setAgentScriptOptions,
   setAgentTagDefinitions,
   setAgents,
   setClientComponents,
@@ -182,9 +183,10 @@ export async function restoreSession(app, sessionID) {
 
 export async function loadAgents(app) {
   try {
-    let [ providersResult, agentsResult ] = await Promise.all([
+    let [ providersResult, agentsResult, scriptsResult ] = await Promise.all([
       getJSON(app, '/api/v1/agent-providers'),
       getJSON(app, '/api/v1/agents'),
+      getJSON(app, '/api/v1/agent-scripts').catch(() => ({ data: { builtIns: [], fromAgents: [] } })),
     ]);
     let tags = [];
     try {
@@ -195,6 +197,7 @@ export async function loadAgents(app) {
       // usable instead of failing the whole load.
     }
     setAgentProviders(providersResult.data.providers || [], app._state);
+    setAgentScriptOptions(scriptsResult?.data || {}, app._state);
     setAgentTagDefinitions(tags, app._state);
     setAgents(agentsResult.data.agents || [], app._state);
     if (!app._state.agentFormPluginID)

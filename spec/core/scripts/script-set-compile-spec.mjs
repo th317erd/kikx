@@ -71,7 +71,7 @@ function createManager() {
 
 async function createScriptedAgent() {
   let manager = createManager();
-  let agent = await manager.createAgent({ name: 'Scripted', pluginID: 'compile-test' });
+  let agent = await manager.createAgent({ name: 'Scripted', pluginID: 'compile-test', behaviorScript: '' });
   return { manager, agent, context: { services: { agentManager: manager }, agent: { id: agent.id } } };
 }
 

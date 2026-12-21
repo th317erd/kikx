@@ -12,8 +12,10 @@ import {
   BEHAVIOR_SCRIPT_FIELD,
   BEHAVIOR_SCRIPT_COMPILED_AT_FIELD,
   BEHAVIOR_SCRIPT_IR_FIELD,
+  BEHAVIOR_SCRIPT_ORIGIN_FIELD,
   BEHAVIOR_SCRIPT_PC_FIELD,
   SCRIPT_STALL_GUARD_FIELD,
+  normalizeBehaviorScriptOrigin,
 } from '../agents/script-limits.mjs';
 import { CHAIN_DEPTH_RESET_FIELD } from '../runtime/autonomous-chain.mjs';
 import { writeIndexConfigs } from '../database/index-configs.mjs';
@@ -81,6 +83,7 @@ export class AeorDBAgentStore {
       [BEHAVIOR_SCRIPT_IR_FIELD]: input[BEHAVIOR_SCRIPT_IR_FIELD],
       [BEHAVIOR_SCRIPT_COMPILED_AT_FIELD]: input[BEHAVIOR_SCRIPT_COMPILED_AT_FIELD],
       [BEHAVIOR_SCRIPT_PC_FIELD]: input[BEHAVIOR_SCRIPT_PC_FIELD],
+      [BEHAVIOR_SCRIPT_ORIGIN_FIELD]: input[BEHAVIOR_SCRIPT_ORIGIN_FIELD],
       [SCRIPT_STALL_GUARD_FIELD]: input[SCRIPT_STALL_GUARD_FIELD],
       [CHAIN_DEPTH_RESET_FIELD]: input[CHAIN_DEPTH_RESET_FIELD],
       vision: input.vision,
@@ -294,6 +297,9 @@ export class AeorDBAgentStore {
       [BEHAVIOR_SCRIPT_IR_FIELD]: Object.hasOwn(input, BEHAVIOR_SCRIPT_IR_FIELD) ? input[BEHAVIOR_SCRIPT_IR_FIELD] : agent[BEHAVIOR_SCRIPT_IR_FIELD],
       [BEHAVIOR_SCRIPT_COMPILED_AT_FIELD]: Object.hasOwn(input, BEHAVIOR_SCRIPT_COMPILED_AT_FIELD) ? input[BEHAVIOR_SCRIPT_COMPILED_AT_FIELD] : agent[BEHAVIOR_SCRIPT_COMPILED_AT_FIELD],
       [BEHAVIOR_SCRIPT_PC_FIELD]: Object.hasOwn(input, BEHAVIOR_SCRIPT_PC_FIELD) ? input[BEHAVIOR_SCRIPT_PC_FIELD] : agent[BEHAVIOR_SCRIPT_PC_FIELD],
+      [BEHAVIOR_SCRIPT_ORIGIN_FIELD]: Object.hasOwn(input, BEHAVIOR_SCRIPT_ORIGIN_FIELD)
+        ? input[BEHAVIOR_SCRIPT_ORIGIN_FIELD]
+        : agent[BEHAVIOR_SCRIPT_ORIGIN_FIELD],
       [SCRIPT_STALL_GUARD_FIELD]: Object.hasOwn(input, SCRIPT_STALL_GUARD_FIELD) ? input[SCRIPT_STALL_GUARD_FIELD] : agent[SCRIPT_STALL_GUARD_FIELD],
       [CHAIN_DEPTH_RESET_FIELD]: Object.hasOwn(input, CHAIN_DEPTH_RESET_FIELD) ? input[CHAIN_DEPTH_RESET_FIELD] : agent[CHAIN_DEPTH_RESET_FIELD],
       vision: Object.hasOwn(input, 'vision') ? input.vision : agent.vision,
@@ -588,6 +594,7 @@ export function sanitizeAgent(agent) {
     [BEHAVIOR_SCRIPT_IR_FIELD]: isPlainObject(agent.behaviorScriptIR) ? agent.behaviorScriptIR : null,
     [BEHAVIOR_SCRIPT_COMPILED_AT_FIELD]: typeof agent.behaviorScriptCompiledAt === 'string' ? agent.behaviorScriptCompiledAt : null,
     [BEHAVIOR_SCRIPT_PC_FIELD]: isPlainObject(agent.behaviorScriptPC) ? agent.behaviorScriptPC : null,
+    [BEHAVIOR_SCRIPT_ORIGIN_FIELD]: normalizeBehaviorScriptOrigin(agent[BEHAVIOR_SCRIPT_ORIGIN_FIELD], agent[BEHAVIOR_SCRIPT_FIELD]),
     [SCRIPT_STALL_GUARD_FIELD]: isPlainObject(agent.scriptStallGuard) ? agent.scriptStallGuard : null,
     [CHAIN_DEPTH_RESET_FIELD]: agent.chainDepthReset === true,
     vision: typeof agent.vision === 'string' ? agent.vision : '',
@@ -616,6 +623,7 @@ function normalizeAgent(agent) {
     [BEHAVIOR_SCRIPT_IR_FIELD]: isPlainObject(agent.behaviorScriptIR) ? agent.behaviorScriptIR : null,
     [BEHAVIOR_SCRIPT_COMPILED_AT_FIELD]: typeof agent.behaviorScriptCompiledAt === 'string' ? agent.behaviorScriptCompiledAt : null,
     [BEHAVIOR_SCRIPT_PC_FIELD]: isPlainObject(agent.behaviorScriptPC) ? agent.behaviorScriptPC : null,
+    [BEHAVIOR_SCRIPT_ORIGIN_FIELD]: normalizeBehaviorScriptOrigin(agent[BEHAVIOR_SCRIPT_ORIGIN_FIELD], agent[BEHAVIOR_SCRIPT_FIELD]),
     [SCRIPT_STALL_GUARD_FIELD]: isPlainObject(agent.scriptStallGuard) ? agent.scriptStallGuard : null,
     [CHAIN_DEPTH_RESET_FIELD]: agent.chainDepthReset === true,
     vision: typeof agent.vision === 'string' ? agent.vision : '',

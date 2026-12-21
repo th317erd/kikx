@@ -292,6 +292,24 @@ kikx-typing-indicator {
   min-height: 36px;
 }
 
+.kikx-agent-form__script-template {
+  width: 100%;
+}
+
+.kikx-agent-form__script {
+  width: 100%;
+  min-height: 180px;
+  padding: 8px 10px;
+  border: 1px solid #3c444d;
+  border-radius: 6px;
+  background: #15191d;
+  color: #dce3ea;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.45;
+  resize: vertical;
+}
+
 .kikx-team-member-list {
   display: grid;
   gap: 8px;

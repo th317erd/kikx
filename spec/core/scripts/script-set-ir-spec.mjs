@@ -77,7 +77,7 @@ function createManager() {
 
 test('updateAgentScript stores validated IR with compiledAt', async () => {
   let manager = createManager();
-  let agent = await manager.createAgent({ name: 'Scripted', pluginID: 'ir-test' });
+  let agent = await manager.createAgent({ name: 'Scripted', pluginID: 'ir-test', behaviorScript: '' });
 
   await manager.updateAgentScript(agent.id, 'SCRIPT v1', { ir: VALID_IR, compiledAt: '2026-11-17T00:00:00.000Z' });
 
@@ -89,7 +89,7 @@ test('updateAgentScript stores validated IR with compiledAt', async () => {
 
 test('text-only script-set clears stale IR (recompile required)', async () => {
   let manager = createManager();
-  let agent = await manager.createAgent({ name: 'Scripted', pluginID: 'ir-test' });
+  let agent = await manager.createAgent({ name: 'Scripted', pluginID: 'ir-test', behaviorScript: '' });
 
   await manager.updateAgentScript(agent.id, 'SCRIPT v1', { ir: VALID_IR });
   await manager.updateAgentScript(agent.id, 'SCRIPT v2');
@@ -102,7 +102,7 @@ test('text-only script-set clears stale IR (recompile required)', async () => {
 
 test('invalid IR is rejected at the manager and the record is unchanged', async () => {
   let manager = createManager();
-  let agent = await manager.createAgent({ name: 'Scripted', pluginID: 'ir-test' });
+  let agent = await manager.createAgent({ name: 'Scripted', pluginID: 'ir-test', behaviorScript: '' });
   await manager.updateAgentScript(agent.id, 'SCRIPT v1', { ir: VALID_IR });
 
   await assert.rejects(
@@ -117,7 +117,7 @@ test('invalid IR is rejected at the manager and the record is unchanged', async 
 
 test('script-set tool passes IR through and reports validation', async () => {
   let manager = createManager();
-  let agent = await manager.createAgent({ name: 'Scripted', pluginID: 'ir-test' });
+  let agent = await manager.createAgent({ name: 'Scripted', pluginID: 'ir-test', behaviorScript: '' });
   let context = { services: { agentManager: manager }, agent: { id: agent.id } };
 
   let result = await setAgentBehaviorScript(
@@ -136,7 +136,7 @@ test('script-set tool passes IR through and reports validation', async () => {
 
 test('script-set tool refuses invalid IR with a validation message', async () => {
   let manager = createManager();
-  let agent = await manager.createAgent({ name: 'Scripted', pluginID: 'ir-test' });
+  let agent = await manager.createAgent({ name: 'Scripted', pluginID: 'ir-test', behaviorScript: '' });
   let context = { services: { agentManager: manager }, agent: { id: agent.id } };
 
   await assert.rejects(
@@ -150,7 +150,7 @@ test('script-set tool refuses invalid IR with a validation message', async () =>
 
 test('storing valid IR initializes the program counter at the first phase', async () => {
   let manager = createManager();
-  let agent = await manager.createAgent({ name: 'Scripted', pluginID: 'ir-test' });
+  let agent = await manager.createAgent({ name: 'Scripted', pluginID: 'ir-test', behaviorScript: '' });
   await manager.updateAgentScript(agent.id, 'SCRIPT v1', { ir: VALID_IR });
 
   let stored = await manager.getAgent(agent.id);
@@ -163,7 +163,7 @@ test('storing valid IR initializes the program counter at the first phase', asyn
 
 test('text-only script-set clears the program counter', async () => {
   let manager = createManager();
-  let agent = await manager.createAgent({ name: 'Scripted', pluginID: 'ir-test' });
+  let agent = await manager.createAgent({ name: 'Scripted', pluginID: 'ir-test', behaviorScript: '' });
   await manager.updateAgentScript(agent.id, 'SCRIPT v1', { ir: VALID_IR });
   await manager.updateAgentScript(agent.id, 'SCRIPT v2');
 
@@ -173,7 +173,7 @@ test('text-only script-set clears the program counter', async () => {
 
 test('an unrelated update preserves the stored IR and PC (field-gate class)', async () => {
   let manager = createManager();
-  let agent = await manager.createAgent({ name: 'Scripted', pluginID: 'ir-test' });
+  let agent = await manager.createAgent({ name: 'Scripted', pluginID: 'ir-test', behaviorScript: '' });
   await manager.updateAgentScript(agent.id, 'SCRIPT v1', { ir: VALID_IR });
 
   await manager.updateAgent(agent.id, { name: 'Renamed' });
@@ -187,7 +187,7 @@ test('an unrelated update preserves the stored IR and PC (field-gate class)', as
 
 test('re-setting IR restarts the PC at lap 1', async () => {
   let manager = createManager();
-  let agent = await manager.createAgent({ name: 'Scripted', pluginID: 'ir-test' });
+  let agent = await manager.createAgent({ name: 'Scripted', pluginID: 'ir-test', behaviorScript: '' });
   await manager.updateAgentScript(agent.id, 'SCRIPT v1', { ir: VALID_IR });
   let bumped = { ...VALID_IR, phases: [ { id: 'p1', branch: VALID_IR.phases[0].branch }, { id: 'p2', branch: VALID_IR.phases[0].branch } ] };
   await manager.updateAgentScript(agent.id, 'SCRIPT v2', { ir: bumped });

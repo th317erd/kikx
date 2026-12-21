@@ -113,7 +113,7 @@ export class AgentCreateTool extends AgentTool {
       behaviorScript: {
         type: 'string',
         maxLength: MAX_BEHAVIOR_SCRIPT_LENGTH,
-        description: `Optional AGIS behavioral script the agent follows, at most ${MAX_BEHAVIOR_SCRIPT_LENGTH} characters. An empty string clears it.`,
+        description: `Optional AGIS behavioral script the agent follows, at most ${MAX_BEHAVIOR_SCRIPT_LENGTH} characters. OMIT it to get the role default (coordinator-flagged agents get the Coordinator template, workers the Worker template); an explicit empty string/null clears the script so the agent is "just a bot".`,
       },
       vision: {
         type: 'string',
@@ -174,9 +174,9 @@ export class AgentCreateTool extends AgentTool {
       [CHARACTER_COMPRESSED_FIELD]: params.compressedCharacter === undefined
         ? ''
         : normalizeCompressedCharacter(params.compressedCharacter),
-      [BEHAVIOR_SCRIPT_FIELD]: params.behaviorScript === undefined
-        ? ''
-        : normalizeBehaviorScript(params.behaviorScript),
+      ...(params.behaviorScript !== undefined
+        ? { [BEHAVIOR_SCRIPT_FIELD]: normalizeBehaviorScript(params.behaviorScript) }
+        : {}),
       vision: params.vision === undefined ? '' : normalizeOptionalString(params.vision),
       mission: params.mission === undefined ? '' : normalizeOptionalString(params.mission),
       ...(params.isCoordinator !== undefined ? { isCoordinator: params.isCoordinator === true } : {}),
@@ -229,7 +229,7 @@ export class AgentUpdateTool extends AgentTool {
       behaviorScript: {
         type: 'string',
         maxLength: MAX_BEHAVIOR_SCRIPT_LENGTH,
-        description: `New AGIS behavioral script, at most ${MAX_BEHAVIOR_SCRIPT_LENGTH} characters. An empty string clears it.`,
+        description: `New AGIS behavioral script, at most ${MAX_BEHAVIOR_SCRIPT_LENGTH} characters. It is compiled and validated on set; an empty string clears it (the agent becomes "just a bot" with no forced todo tie). Omit it to leave the script untouched.`,
       },
       vision: {
         type: 'string',
@@ -358,9 +358,13 @@ function sanitizeAgent(agent = {}) {
     character: typeof agent.character === 'string' ? agent.character : '',
     [CHARACTER_COMPRESSED_FIELD]: typeof agent[CHARACTER_COMPRESSED_FIELD] === 'string' ? agent[CHARACTER_COMPRESSED_FIELD] : '',
     [BEHAVIOR_SCRIPT_FIELD]: typeof agent[BEHAVIOR_SCRIPT_FIELD] === 'string' ? agent[BEHAVIOR_SCRIPT_FIELD] : '',
+    behaviorScriptOrigin: typeof agent.behaviorScriptOrigin === 'string'
+      ? agent.behaviorScriptOrigin
+      : (typeof agent[BEHAVIOR_SCRIPT_FIELD] === 'string' && agent[BEHAVIOR_SCRIPT_FIELD].trim() !== '' ? 'custom' : 'none'),
     config: isPlainObject(agent.config) ? { ...agent.config } : {},
     secretState: agent.secretState || null,
     enabled: agent.enabled !== false,
+    isCoordinator: agent.isCoordinator === true,
     crownedAt: agent.crownedAt || null,
     crownedClock: agent.crownedClock || null,
     tags: Array.isArray(agent.tags) ? agent.tags.map((tag) => ({ ...tag })) : [],

@@ -263,9 +263,9 @@ export const AGENT_TOOL_DEFINITIONS = [
     description: 'Persistently update a behavioral script (AGIS) — for yourself, or for a coordinator: a descendant agent. The script defines how the agent works through its todos, turn after turn.',
     help: [
       'Use script-set when the user asks to change how an agent works through its todos: its behavioral loop, phases, or continuation discipline.',
-      `Provide either behaviorScript (AGIS phase/branch source — it is compiled on set, and text that will not compile is refused with the compiler's own message) or scriptID to materialize a library template. The default coordinator template is ${DEFAULT_BEHAVIOR_SCRIPT_ID}: it carries both the Vision spine (set Vision, plan Mission, check Vision) and the team loop (dispatch, monitor, validate). Other templates include coordinator-loop, coordinator-v6, engineer, qa, and design.`,
+      `Provide either behaviorScript (AGIS phase/branch source — it is compiled on set, and text that will not compile is refused with the compiler's own message) or scriptID to materialize a library template. Built-in role defaults are ${DEFAULT_BEHAVIOR_SCRIPT_ID} (Coordinator) and worker-default (Worker). Other templates include coordinator-loop, coordinator-v6, engineer, qa, and design.`,
       'Omit agent to change yourself. A coordinator may set a descendant agent; nobody may change anything upstream.',
-      'An empty behaviorScript string clears the script (agent returns to default behavior).',
+      'An empty string or null behaviorScript clears the script: the agent becomes "just a bot" — its forced tie to the todo list is severed and it is no longer driven or prompted by a script.',
     ].join(' '),
     parameters: {
       type: 'object',
@@ -273,7 +273,7 @@ export const AGENT_TOOL_DEFINITIONS = [
         behaviorScript: {
           type: 'string',
           maxLength: MAX_BEHAVIOR_SCRIPT_LENGTH,
-          description: `Full AGIS behavioral script text, at most ${MAX_BEHAVIOR_SCRIPT_LENGTH} characters. An empty string clears the script.`,
+          description: `Full AGIS behavioral script text, at most ${MAX_BEHAVIOR_SCRIPT_LENGTH} characters. An empty string or null clears the script (the agent becomes "just a bot").`,
         },
         scriptID: {
           type: 'string',

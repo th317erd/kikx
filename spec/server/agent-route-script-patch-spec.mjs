@@ -103,7 +103,7 @@ async function patchAgent(context, agentID, body) {
 
 async function setup() {
   let manager = createManager();
-  let agent = await manager.createAgent({ name: 'Scripted', pluginID: 'route-test' });
+  let agent = await manager.createAgent({ name: 'Scripted', pluginID: 'route-test', behaviorScript: '' });
   let context = {
     require(name) {
       if (name === 'agentManager')

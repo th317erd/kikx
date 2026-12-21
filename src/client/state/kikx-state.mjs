@@ -28,6 +28,7 @@ import {
   upsertSessionState,
 } from './session-state-utils.mjs';
 import { visibleSessions } from './session-visibility.mjs';
+import { agentScriptTemplateSource } from './agent-script-form-state.mjs';
 import { effectiveSessionAgentIDs, effectiveSessionTeamIDs } from '../../shared/session-actors.mjs';
 import {
   createNavigationStack,
@@ -75,17 +76,22 @@ export const kikxState = new ReactiveState({
   accountStatus: '',
   accountStatusKind: 'pending',
   agentDetailsByID: {},
+  agentFormBehaviorScript: '',
   agentFormConfig: {},
   agentFormErrors: {},
   agentFormIsCoordinator: false,
   agentFormMode: 'create',
   agentFormName: '',
   agentFormPluginID: '',
+  agentFormScriptOrigin: '',
   agentFormSecrets: {},
   agentFormTags: {},
   agentIDs: [],
   agentEditorOpen: false,
   agentProviders: [],
+  agentScriptBuiltIns: [],
+  agentScriptFromAgents: [],
+  agentScriptOptionsLoaded: false,
   agentTagDefinitions: [],
   agentStatus: '',
   agentStatusKind: 'pending',
@@ -645,6 +651,9 @@ export function resetAgentForm(state = kikxState) {
   state.editingAgentID = '';
   state.agentFormName = '';
   state.agentFormIsCoordinator = false;
+  let workerSource = agentScriptTemplateSource(false, state);
+  state.agentFormBehaviorScript = workerSource;
+  state.agentFormScriptOrigin = workerSource !== '' ? 'default-worker' : '';
   state.agentFormPluginID = provider?.pluginID || '';
   state.agentFormConfig = defaultConfigForProvider(provider);
   state.agentFormSecrets = {};
@@ -666,6 +675,11 @@ export function setAgentFormFromAgent(agent, state = kikxState) {
   state.editingAgentID = agent.id;
   state.agentFormName = agent.name || '';
   state.agentFormIsCoordinator = agent.isCoordinator === true;
+  let script = typeof agent.behaviorScript === 'string' ? agent.behaviorScript : '';
+  state.agentFormBehaviorScript = script;
+  state.agentFormScriptOrigin = typeof agent.behaviorScriptOrigin === 'string' && agent.behaviorScriptOrigin !== ''
+    ? agent.behaviorScriptOrigin
+    : (script.trim() !== '' ? 'custom' : 'none');
   state.agentFormPluginID = agent.pluginID || '';
   state.agentFormConfig = mergeAgentConfigWithProviderDefaults(provider, agent.config);
   state.agentFormSecrets = {};
@@ -674,6 +688,18 @@ export function setAgentFormFromAgent(agent, state = kikxState) {
 }
 
 
+export {
+  agentFormScriptOptions,
+  agentFormScriptSelection,
+  agentScriptTemplateSource,
+  getAgentScriptBuiltIns,
+  getAgentScriptFromAgents,
+  selectAgentFormScriptTemplate,
+  setAgentFormBehaviorScript,
+  setAgentScriptOptions,
+  syncAgentFormScriptOrigin,
+  toggleAgentFormCoordinator,
+} from './agent-script-form-state.mjs';
 
 export function resetTeamForm(state = kikxState) {
   state.teamFormMode = 'create';

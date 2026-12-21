@@ -107,6 +107,7 @@ test('AeorDBAgentStore persists plugin-owned agent config and sanitizes secrets'
     behaviorScriptIR: null,
     behaviorScriptCompiledAt: null,
     behaviorScriptPC: null,
+    behaviorScriptOrigin: 'none',
     scriptStallGuard: null,
     chainDepthReset: false,
     vision: '',

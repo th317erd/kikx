@@ -327,7 +327,8 @@ test('a child session created with includeSelf writes no coordinator pointer and
   assert.deepEqual([ ...created.session.participantAgentIDs ].sort(), [ child.id, creator.id ].sort());
 
   let stored = await manager.getAgent(creator.id);
-  assert.equal(stored.behaviorScript, '', 'session-create must not inject a coordinator script');
+  assert.ok(stored.behaviorScript.includes('SCRIPT worker_default'), 'session-create must not inject a coordinator script');
+  assert.equal(stored.behaviorScriptOrigin, 'default-worker');
 });
 
 test('reusing a same-titled child writes no coordinator default and touches no script', async () => {
@@ -380,7 +381,8 @@ test('reusing a same-titled child writes no coordinator default and touches no s
   assert.equal(result.reusedExisting, true, 'the reuse path was actually taken');
   assert.equal(Object.hasOwn(result, 'coordinatorDefault'), false);
   let stored = await manager.getAgent(creator.id);
-  assert.equal(stored.behaviorScript, '');
+  assert.ok(stored.behaviorScript.includes('SCRIPT worker_default'));
+  assert.equal(stored.behaviorScriptOrigin, 'default-worker');
 });
 
 // Defect 7 (found 2026-12-01 by dogfooding this template as a live coordinator):

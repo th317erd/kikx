@@ -99,9 +99,12 @@ export async function setAgentCharacter(input, context = {}) {
 export async function setAgentBehaviorScript(input, context = {}) {
   let scriptID = normalizeOptionalPromptString(readToolString(input, [ 'scriptID', 'templateID', 'template' ]));
   let sourceField = [ 'behaviorScript', 'script', 'text' ]
-    .find((name) => typeof input?.[name] === 'string');
+    .find((name) => typeof input?.[name] === 'string' || input?.[name] === null);
   let sourceProvided = sourceField !== undefined;
-  let script = sourceProvided ? normalizeOptionalPromptString(input[sourceField]) : '';
+  // Owner Vision 2026-12-21: null (or an empty string) fully clears the script.
+  let script = sourceProvided && input?.[sourceField] != null
+    ? normalizeOptionalPromptString(input[sourceField])
+    : '';
   let templateIR = null;
 
   if (scriptID) {

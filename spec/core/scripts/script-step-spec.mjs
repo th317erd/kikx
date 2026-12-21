@@ -106,9 +106,10 @@ test('advance with an explicit goto target jumps and validates', async () => {
 
 test('advancing without a compiled script is refused', async () => {
   let manager = createManager();
-  let bare = await manager.createAgent({ name: 'Bare', pluginID: 'step-test' });
+  let bare = await manager.createAgent({ name: 'Bare', pluginID: 'step-test', behaviorScript: '' });
   await assert.rejects(() => manager.advanceAgentScriptPC(bare.id), /compile|script-set/i);
-  let legacy = await manager.createAgent({ name: 'Legacy', pluginID: 'step-test', behaviorScript: 'SCRIPT legacy' });
+  let legacy = await manager.createAgent({ name: 'Legacy', pluginID: 'step-test', behaviorScript: '' });
+  await manager.updateAgentScript(legacy.id, 'SCRIPT legacy');
   await assert.rejects(() => manager.advanceAgentScriptPC(legacy.id), /compile|script-set/i);
 });
 
@@ -129,7 +130,7 @@ test('next-step tool advances, mirrors the cursor, and reports phase and lap', a
 
 test('next-step tool is refused for unscripted agents', async () => {
   let manager = createManager();
-  let bare = await manager.createAgent({ name: 'Bare', pluginID: 'step-test' });
+  let bare = await manager.createAgent({ name: 'Bare', pluginID: 'step-test', behaviorScript: '' });
   let tools = createLoopTools(createLoopState(), {
     services: { agentManager: manager },
     agent: { id: bare.id },
