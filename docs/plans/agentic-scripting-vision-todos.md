@@ -370,9 +370,11 @@ session-based — default configuration is assigned at agent create/edit time
   (WORKER_PREAMBLE_LINES / WORKER_DELEGATION_NUDGE_LINES); focus lines apply to
   scripted agents of both roles.
 - **P2 — coordinator todo visibility + completion notices + verification
-  prompt (R3).** Target-agent todo tools under mutation authority; todo
-  complete notice to the primary coordinator; coordinator verification
-  directives.
+  prompt (R3) — DONE 2026-12-21.** Target-agent todo tools under mutation
+  authority (coordinator manages subordinate lists; scripted gates apply to the
+  target's script); todo-complete notice to the nearest coordinator with
+  verification/push-back directive; coordinator nudge updated with the
+  verification duty.
 - **P3 — coordinator prompting + coordinator-default script rewrite (R5).**
   Verbose management doctrine in prompt constants; team-setup/verify phases in
   the script.
@@ -416,3 +418,6 @@ session-based — default configuration is assigned at agent create/edit time
   auto-advance, scripted step gates (focus/children/proof) + focus/PC advance
   on complete, Brief B TODO focus prompt, worker role prompt blocks
   (unit 4527/0).
+- 2026-12-21 — P2 landed: target-agent todo tools under mutation authority,
+  coordinator todo-complete notices + verification/push-back duty (unit
+  4537/0).
