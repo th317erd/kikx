@@ -46,7 +46,29 @@ test('Puppeteer highlights matches after a collapsed frame is expanded and expla
     assert.equal(before.hint, 'Match inside', 'collapsed hidden match did not get an explanation hint');
     assert.equal(before.open, false, 'the frame should start collapsed');
 
-    await page.click('kikx-frame-item[data-frame-id="collapsed"] .kikx-frame__compact-summary');
+    // SUPERSEDED TRIGGER (annotated 2026-12-21) — the assertion below is KEPT, its trigger changed.
+    // This spec used to call
+    //   page.click('kikx-frame-item[data-frame-id="collapsed"] .kikx-frame__compact-summary')
+    // and then assert `after.open === true` ("the frame did not expand"). That press is now
+    // cancelled on purpose, by owner ruling: 3022de72 "restrict frame expand/collapse to header
+    // bar and add expand/collapse quick action", hardened in d571fc29 and a2be9349 via
+    // `pressNeedsToggleCancel` (src/client/components/expandable-frame-element.mjs:161, called at
+    // src/client/components/kikx-frame-item.mjs:165). Only the header and the Expand/collapse
+    // quick-action open a frame; a nested tool summary still toggles its own disclosure.
+    // Two things make the quick-action unhittable without preparation, both confirmed in real
+    // Chrome this session: (1) the rail is `opacity:0; visibility:hidden; pointer-events:none`
+    // until `.kikx-frame:hover` (src/client/styles/app-composer.css:390-398), so a bare click
+    // lands on `aeor-scrollview__items` instead and fires no toggle; (2) hover must be applied to
+    // the frame before the rail is revealed. The hover steps below reproduce what a user does.
+    // This deliberately does NOT weaken the expansion check — it goes through the same sanctioned
+    // trigger codified in spec/client/frame-expand-button-spec.mjs.
+    let frameItem = 'kikx-frame-item[data-frame-id="collapsed"]';
+    let expandButton = `${frameItem} .kikx-frame__quick-action--expand-collapse`;
+    await page.hover(frameItem);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    await page.hover(expandButton);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    await page.click(expandButton);
     await new Promise((resolve) => setTimeout(resolve, 350));
 
     let after = await page.evaluate(() => {
