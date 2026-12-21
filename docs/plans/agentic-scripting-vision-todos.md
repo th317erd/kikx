@@ -380,9 +380,15 @@ session-based — default configuration is assigned at agent create/edit time
   do direct work… work through your team", invite/create team, subordinate todo
   lists, verify/push back); coordinator-default gains `0_verify_team` first
   phase + management prose in plan/dispatch/monitor; vision loop returns there.
-- **P4 — questions and updates through the coordinator; Inbox management (R4)**
-  — DESIGN GATE FIRST: routing/gating, auto-answer authority/audit, aggregated
-  update frame, Inbox ownership must be designed before scheduling.
+- **P4 — questions and updates through the coordinator; Inbox management (R4)
+  — DONE 2026-12-21.** Questions from subordinates route to the nearest
+  coordinator first (triage pending, hidden from the user's Inbox until
+  answered or escalated; new coordinator-only question-escalate tool);
+  subordinate Update frames (AgentProgress / EndTurn) are coordinator-routed
+  (hidden from the Inbox facet, coordinator notified to verify and summarize
+  into ONE consolidated update); coordinator nudge teaches both duties.
+  Client Inbox question-list refresh on escalation relies on the existing
+  question.updated event (client handler tolerates minimal payload).
 - **P5 — todo-tree script generation / structured branch predicates (R1)** —
   DESIGN GATE FIRST: structured plan schema, phase<->todo IR binding, IR
   versioning, stale-script rule.
@@ -426,3 +432,7 @@ session-based — default configuration is assigned at agent create/edit time
 - 2026-12-21 — P3 landed: management-first coordinator preamble/nudge +
   coordinator-default script rewrite (0_verify_team first phase, subordinate
   todo compilation, verify/push back) (unit 4540/0).
+- 2026-12-21 — P4 landed: subordinate questions routed to coordinator first
+  with triage pending/escalate + Inbox hiding; coordinator-routed progress /
+  end-turn updates hidden from Inbox facet with consolidation notice
+  (unit 4552/0).
