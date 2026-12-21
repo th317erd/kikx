@@ -389,9 +389,13 @@ session-based — default configuration is assigned at agent create/edit time
   into ONE consolidated update); coordinator nudge teaches both duties.
   Client Inbox question-list refresh on escalation relies on the existing
   question.updated event (client handler tolerates minimal payload).
-- **P5 — todo-tree script generation / structured branch predicates (R1)** —
-  DESIGN GATE FIRST: structured plan schema, phase<->todo IR binding, IR
-  versioning, stale-script rule.
+- **P5 — todo-tree script generation (R1) — DONE 2026-12-21.** plan-compiler
+  compiles a structured plan tree (title/notes/owner/cwd/definitionOfDone/
+  requiredProof/children) into a todo tree + an AGIS script with one phase per
+  todo step in post-order, bound 1:1; `script-from-plan` installs the script,
+  seeds the todos, and focuses the first step; completion advances focus + PC
+  in lockstep. Structured branch predicates remain a future enhancement (not
+  required for plan-generated steps, whose branches are deterministic).
 
 ## 5. Verification
 
@@ -436,3 +440,6 @@ session-based — default configuration is assigned at agent create/edit time
   with triage pending/escalate + Inbox hiding; coordinator-routed progress /
   end-turn updates hidden from Inbox facet with consolidation notice
   (unit 4552/0).
+- 2026-12-21 — P5 landed: plan-compiler + script-from-plan (structured plan
+  -> todo tree + phase-per-step script bound 1:1); UI fixtures updated
+  (unit 4556/0, playwright 37/37). All Vision phases P0–P5 implemented.
