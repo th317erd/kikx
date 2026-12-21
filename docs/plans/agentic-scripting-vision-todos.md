@@ -346,12 +346,13 @@ session-based — default configuration is assigned at agent create/edit time
 - **P0 — question summary rename (R7) — DONE 2026-12-21** (`summaryOfQuestionItself`
   schema + help + brief map; rejects a truncated copy of the question text;
   legacy `summary` key still accepted at runtime).
-- **P1a — agent-level coordinator role + resolution algorithm (3.1.2).**
+- **P1a — agent-level coordinator role + resolution algorithm (3.1.2) — DONE
+  2026-12-21 (`2616f28c` flag+checkbox, `fc21887a` resolution/retirement).**
   `isCoordinator` agent field + Coordinator checkbox + API/tool fields;
   `session.coordinatorAgentID` retired; resolution =
   `filter(isCoordinator).sort(rank, created).first` walking up ancestors;
   primary-coordinator targeting; role-based prompt blocks; migration backfill
-  of the flag only.
+  of the flag only (boot repair, no script backfill).
 - **P1b — default script system (R6, 3.1, 3.1.1).** `worker-default` template;
   manager-level default at create (omitted vs explicit null/''); provenance
   (`behaviorScriptOrigin`); null-clear severs the todo tie; Select+Textarea UI
@@ -396,3 +397,7 @@ session-based — default configuration is assigned at agent create/edit time
   cursor), coordinator resolution `filter(isCoordinator).sort(rank, created)`
   walking ancestors, primary coordinator kept, no script backfill, P1 split
   P1a-P1d, P4/P5 design-gated. Coordinator preamble party gate dropped.
+- 2026-12-21 — P1a landed: agent-level `isCoordinator` + Coordinator Checkbox,
+  agent-level coordinator resolution (ancestor walk, ranked, tie-break earliest
+  creation), session pointer retired, designation commands + apply-coordinator-
+  default removed, boot flag migration, specs updated (unit 4485/0).
