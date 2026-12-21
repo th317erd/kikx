@@ -386,22 +386,42 @@ kikx-thinking-panel {
   filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.5));
 }
 
-/* A tight wrapper owns the breathing scale; the SVG owns the rapid shiver.
-   This keeps the two transforms independent and centred on the icon itself. */
-.kikx-thinking-brain__art {
-  display: inline-grid;
-  place-items: center;
+/* The emotion CHARACTER replaced the shaking brain SVG (owner contract).
+   It is ONE sprite sheet showing a 7x7 grid of states; the element below is a
+   one-cell window onto it, positioned by background-position from
+   emotion-sprite.mjs. background-repeat MUST stay no-repeat: with it, the
+   neighbouring cells tile into the box and the character shows fragments of
+   other moods.
+
+   The sheet's #00FF00 background was keyed to transparency at PREP time
+   (scripts/prep-emotion-sprites.mjs), not approximated here — a CSS mask or
+   blend against anti-aliased glyph edges tints the character green at this
+   size. Do not add one. */
+.kikx-thinking-brain__sprite {
+  display: block;
+  width: 1.7rem;
+  height: 1.7rem;
+  background-repeat: no-repeat;
+  background-size: 700% 700%;
+  border-radius: 6px;
   transform-origin: 50% 50%;
   animation: kikx-thinking-breathe 3.6s ease-in-out infinite;
-  will-change: transform;
+  will-change: transform, background-position;
+  transition: background-position 140ms ease-out;
 }
 
-.kikx-thinking-brain svg {
-  display: block;
-  transform-box: view-box;
-  transform-origin: 50% 50%;
-  animation: kikx-thinking-shiver 0.6s linear infinite;
-  will-change: transform;
+/* Asleep in the rack: a sleeping character should not keep breathing as if it
+   were working, and the dimming distinguishes "idle and asleep" from "awake and
+   thinking" at a glance when several characters sit side by side. */
+.kikx-thinking-panel[data-emotion-state="sleeping"] .kikx-thinking-brain__sprite {
+  animation: none;
+  filter: saturate(0.55) brightness(0.85);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kikx-thinking-brain__sprite {
+    animation: none;
+  }
 }
 
 .kikx-thinking-brain:focus-visible {

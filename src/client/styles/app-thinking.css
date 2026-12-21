@@ -76,8 +76,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .kikx-thinking-brain__art,
-  .kikx-thinking-brain svg,
+  .kikx-thinking-brain__sprite,
   .kikx-thinking-tip__dots span {
     animation: none;
   }

@@ -10,6 +10,7 @@ import { setIcon } from '../lib/icons.mjs';
 import { resolveFrameComponentDescriptor } from './frame-component-registry.mjs';
 import { sessionReferenceFromFrame } from './kikx-sub-session-frame.mjs';
 import { compactFrameHeader } from './tool-frame-summary.mjs';
+import { mapEmotionForMood } from '../../shared/emotion-states.mjs';
 
 const { div, span } = elements;
 
@@ -218,6 +219,30 @@ export function frameHeaderStatus(frame, compact, state = {}) {
 
   let moodWord = typeof frame?.content?.moodWord === 'string' ? frame.content.moodWord.trim() : '';
   return { label: moodWord || 'Message', icon: 'chat' };
+}
+
+// The emotion registry id this frame resolves to — the seam the animated
+// status character renders from (replaces the shaking brain).
+//
+// Turn end is detected first: a completed turn's report (AgentMessage with
+// turnReport, or an EndTurnToolFrame) pins 'sleeping' regardless of any mood
+// the report itself carried, because a summary can inherit the last update's
+// {mood,moodWord} and must not keep the character awake. A later progress
+// frame then re-maps normally, so the character flips back on the next turn.
+// Progress/continue-turn frames are the swap trigger; anything without a
+// usable emotion falls back to the centered default, 'thinking'.
+export function frameEmotionStateID(frame) {
+  if (frame?.type === 'EndTurnToolFrame'
+    || (frame?.type === 'AgentMessage' && frame?.content?.turnReport === true))
+    return mapEmotionForMood({ phase: 'end' });
+
+  if (frame?.type !== 'AgentProgress' && frame?.type !== 'AgentMessage')
+    return mapEmotionForMood({});
+
+  return mapEmotionForMood({
+    mood: frame?.content?.mood,
+    moodWord: typeof frame?.content?.moodWord === 'string' ? frame.content.moodWord : undefined,
+  });
 }
 
 export function renderHeaderStatusLabel(label, data = {}) {
