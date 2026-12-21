@@ -120,15 +120,15 @@ session-based — default configuration is assigned at agent create/edit time
   by the bot itself, its coordinator, `agent-update`, PATCH, or `script-set`
   become `'custom'`; clearing becomes `'none'`. This lets a pristine default
   be upgraded safely without ever overwriting an authored or cleared script.
-- **Coordinator is a session-scoped role** (`session.coordinatorAgentID`,
-  promotion, designation), so a new agent cannot know it will coordinate.
-  Creation defaults to `worker-default`; when an agent becomes a coordinator
-  (designation command, `session-create` coordinator, runtime promotion), if
-  `behaviorScriptOrigin === 'default-worker'` and the text still equals the
-  untouched worker template, upgrade it to `coordinator-default`
-  (`origin = 'default-coordinator'`). `'custom'`/`'none'` are untouched.
-  No auto-downgrade if the coordinator role ends.
-  `applyCoordinatorDefaultScript` generalizes to this rule.
+- **Coordinator is AGENT-level** (see §3.1.2 — Coordinator Checkbox): the
+  default script follows the agent's role at create/edit time —
+  coordinator => `coordinator-default`, worker => `worker-default`. There is no
+  session-time worker->coordinator script upgrade: `applyCoordinatorDefaultScript`
+  (designation/session-create/promotion) is retired with the session-level
+  coordinator pointer. Toggling the checkbox in the editor proposes the matching
+  template only while the text is still an untouched default
+  (`behaviorScriptOrigin` = default-* and text equals the template); a custom or
+  cleared script is never overwritten.
 - **One door for script setting:** `agent-create` currently sends
   `behaviorScript: ''` when omitted (losing omitted-vs-cleared), and
   `POST /api/v1/agents` bypasses `resolveScriptIRForSet`. P1 makes the tool
