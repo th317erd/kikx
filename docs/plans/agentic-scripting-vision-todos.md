@@ -104,15 +104,40 @@ From the Vision message:
 ## 3. Design
 
 ### 3.1 Scripted vs unscripted (R1, R6)
-- Every agent created gets a default script: coordinator → `coordinator-default`;
-  non-coordinator → new `worker-default` template. `applyCoordinatorDefaultScript`
-  generalizes to `applyDefaultAgentScript` (coordinator or worker), applied on
-  creation/designation unless the agent has its own script.
-- `script-set` accepts null/empty to clear. **Cleared = unscripted = "just a
-  bot"**: no todo forcing, no focus prompting, no todo gates. Legacy behavior.
-- Authority unchanged: a bot edits its own script; a coordinator may edit
-  descendants' scripts (R6's "any bot, or the coordinator" read as "any bot
-  [for itself], or the coordinator [for its subordinates]" — confirm with owner).
+
+**Owner ruling follow-up (2026-12-21): scripts are AGENT-BASED, not
+session-based — default configuration is assigned at agent create/edit time
+(option 2), never at session invite.**
+
+- `AgentManager.createAgent()` is the single choke point (the `agent-create`
+  tool and `POST /api/v1/agents` both go through it). When `behaviorScript` is
+  OMITTED at create, the manager applies the default script (`worker-default`
+  for a new agent), compiles its IR, initializes the PC, and records
+  provenance. Explicit `null`/`''` means a deliberately scriptless agent
+  (option 6: "just a bot") and is never auto-re-defaulted.
+- **Provenance on the agent record** — `behaviorScriptOrigin`:
+  `'default-worker' | 'default-coordinator' | 'custom' | 'none'`. Explicit sets
+  by the bot itself, its coordinator, `agent-update`, PATCH, or `script-set`
+  become `'custom'`; clearing becomes `'none'`. This lets a pristine default
+  be upgraded safely without ever overwriting an authored or cleared script.
+- **Coordinator is a session-scoped role** (`session.coordinatorAgentID`,
+  promotion, designation), so a new agent cannot know it will coordinate.
+  Creation defaults to `worker-default`; when an agent becomes a coordinator
+  (designation command, `session-create` coordinator, runtime promotion), if
+  `behaviorScriptOrigin === 'default-worker'` and the text still equals the
+  untouched worker template, upgrade it to `coordinator-default`
+  (`origin = 'default-coordinator'`). `'custom'`/`'none'` are untouched.
+  No auto-downgrade if the coordinator role ends.
+  `applyCoordinatorDefaultScript` generalizes to this rule.
+- **One door for script setting:** `agent-create` currently sends
+  `behaviorScript: ''` when omitted (losing omitted-vs-cleared), and
+  `POST /api/v1/agents` bypasses `resolveScriptIRForSet`. P1 makes the tool
+  omit the key when undefined and routes create-time scripts through the same
+  compile/validate door as `script-set` and PATCH.
+- Scripts remain editable at any time: each bot may set its own script
+  (template, authored source, or null); a coordinator may set descendants'
+  scripts (mutation authority unchanged). Legacy behavior for a cleared script:
+  no todo forcing, no focus prompting, no todo gates.
 
 ### 3.2 Structured todos and the todo-as-script model (R1, R2)
 - Extend todo items with optional structured fields: `owner`, `cwd`,
