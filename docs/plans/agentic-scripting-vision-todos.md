@@ -173,6 +173,63 @@ session-based — default configuration is assigned at agent create/edit time
   is a settings/secret store (global+account over HTTP; session/plugin 403),
   with no session inheritance and no bot-facing property tools.
 
+### 3.1.2 Agent-level coordinator role — Coordinator Checkbox (owner ruling 2026-12-21)
+
+- `isCoordinator` moves from SESSION level (`session.coordinatorAgentID` /
+  `agent.id === coordinatorAgentID`) to AGENT level: the agent record carries a
+  boolean coordinator flag, edited by a **Coordinator Checkbox** in the Agent
+  Create/Edit dialog (and `agent-create` / `agent-update` / POST / PATCH).
+  A coordinator is a coordinator everywhere it participates — consistent with
+  characters being static, reusable, agent-scoped.
+- **Remove the "coordinator score" system from agents**: in code that is
+  `leadership_score` (CORE_TAG_DEFINITIONS "Agent roles", priority integer
+  0-10, "Crown as master agent" agentAction), `crownedAt`/`crownedClock`,
+  master-agent ranking (`agent-list-model.mjs` rankByTag, client "Masters"
+  filter/crown button), `/api/v1/agents/masters`, `/agents/:id/crown|uncrown`,
+  and `resolveDefaultAgent`'s master selection. Replace it with the Coordinator
+  checkbox. `compaction_score` and `ocr_score` stay (they are not coordinator).
+- The Coordinator checkbox drives the default script selection: checked =>
+  Coordinator template, unchecked => Worker template (user/textarea can still
+  override; text remains source of truth).
+- Session-level machinery that must be reworked (today `coordinatorAgentID` is
+  read in ~30 files / 128 places): prompt gating (`isCoordinator` for
+  preamble/nudge), tool gating (route, question-answer/dismiss,
+  session-control, session-merge, question-list scope=all, first-generation
+  delegation rules, tool exposure), authority (`coordinator-scope.mjs`
+  resolveSessionCoordinator/chain/hasCoordinatorAuthority,
+  `mutation-authority.mjs`, `coordinator-tree-halt.mjs`), notifications
+  (`end-turn-notification.mjs`), suspension semantics, `session-create`
+  includeSelf stamping `coordinatorAgentID` + `applyCoordinatorDefaultScript`,
+  `/set-coordinator-bot` and `/clear-coordinator-bot` commands, client
+  participants/activities UI.
+- Planned semantics: a session's coordinators are its participating agents
+  with the coordinator flag (plural allowed — fits the "coordinator (plural)"
+  requirement); authority still flows to descendant sessions; **forced
+  promotion** (promote participant[0] when none designated) is dropped —
+  session mechanics must not turn a worker into a coordinator. Migration:
+  backfill the flag on agents that were session coordinators / current masters.
+- Open detail: Brief A coordinator preamble currently requires
+  `isCoordinator && hasCoordinatorParties` (>=3 parties); decide whether an
+  agent-level coordinator keeps that gate or always gets its coordinator
+  block.
+
+### 3.1.3 Role-based dynamic prompt layer (non-coordinator gap, scout 2026-12-21)
+
+- Today the ONLY role fork in prompts is the `isCoordinator` boolean in two
+  places: `COORDINATOR_PREAMBLE_LINES` (Brief A, gated also on >=3 parties)
+  and `COORDINATOR_DELEGATION_NUDGE_LINES` (Brief B). All other dynamic Brief B
+  injections (todo line, open questions, cwd, parties, autonomous-run line,
+  suspension/compaction warnings) are role-agnostic. Plugin prompt sections
+  (`registerPromptSection`) are static strings in Brief A only — not a dynamic
+  hook. There is NO worker/non-coordinator prompt path.
+- Add a role-driven dynamic prompt layer keyed on the agent-level coordinator
+  flag: Coordinator blocks (existing preamble/nudge) + new Worker blocks
+  (worker preamble in Brief A, worker dynamic lines in Brief B), plus
+  role-aware per-turn dynamic producers for the new TODO-focus line ("You are
+  currently working on TODO Item: {description}...") and related forced-todo
+  guidance. Dynamic per-turn content belongs in Brief B (Brief A is sent once
+  per (re)start).
+
 ### 3.2 Structured todos and the todo-as-script model (R1, R2)
 - Extend todo items with optional structured fields: `owner`, `cwd`,
   `definitionOfDone`, `requiredProof`, `proof` (evidence recorded on
