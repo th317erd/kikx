@@ -240,6 +240,10 @@ export const COORDINATOR_DELEGATION_NUDGE_LINES = [
   'profiles, or invite the right bots for side-by-side work. Is the overall plan',
   'still fuzzy? Ask one visionary question — direction, scope, or what success',
   'looks like — to flesh it out, then keep the goal moving.',
+  'When a subordinate reports a completed TODO item (or ends its turn), verify the',
+  'work yourself with evidence; if it is incomplete, undone, or untested — or its',
+  'proof does not satisfy its definition of done — push back: reopen the todo item',
+  'or send follow-up work, and never accept a claim without proof.',
 ];
 
 // Worker-only blocks (Owner Vision 2026-12-21 §3.1.3 — the non-coordinator
