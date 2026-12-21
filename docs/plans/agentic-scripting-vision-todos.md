@@ -1,0 +1,211 @@
+---
+title: Agentic scripting — structured todo-list scripts (Vision campaign)
+status: active
+doc_type: plan
+audience: [developers, maintainers, operators]
+applies_to: development-v3
+last_verified: 2026-12-21
+keywords: [agentic-scripting, todos, coordinator, vision, structured-processing]
+---
+
+# Agentic scripting — structured todo-list scripts (Vision campaign)
+
+Owner Vision, 2026-12-21. Two messages: the first set the direction (script
+generated as a todo list, forced step-by-step following, coordinator leaning
+in); the second added seven explicit requirements. This document is the campaign
+record: current state, design, phases, and open rulings.
+
+## 1. Owner requirements (R1–R7)
+
+From the Vision message:
+
+- Move to **structured processing for agents**; the todo system is the lever.
+- Update the agentic scripting system to **generate a structured script AS A
+  TODO LIST**, and **FORCE bots to follow their todo lists — step by step**.
+- Lean more heavily on the **coordinator bot** to keep other bots on their
+  tasks; coordinator internal prompting much more verbose on management and
+  coordination duties and less hands-on work. The coordinator may compile and
+  manage subordinate todo lists at a high level (it knows what every bot is
+  doing). Possibly approaching "coordinator runs almost no tools" — **not yet:
+  do NOT disallow coordinator tools**. Update the default coordinator agentic
+  script with management steps ("Verify your team is in place, or create the
+  team you need and invite them…").
+- The seven numbered points (verbatim intent, 2026-12-21):
+
+1. **IF** a bot has an Agentic Script configured, the Kikx system **forces** it
+   to follow its todo list.
+2. Dynamic internal prompts declare current work items: *"You are currently
+   working on TODO Item: {description}. Please stay focused on this. If you
+   have concerns, or need assistance, please discuss them with the
+   coordinator"*.
+3. Bots may still manage their own todo lists, but the **coordinator is
+   involved**: todo-complete items are frames that enter context, so the
+   coordinator automatically gets updates from subordinates; its custom
+   coordinator prompting tells it to **verify the work and push back** when it
+   is incomplete, undone, or untested.
+4. **Questions and Updates ALL go through the Coordinator bot first.** The
+   coordinator (plural, at high session levels) manages the user's Inbox (its
+   owned portion): auto-answering questions it can handle on the user's behalf,
+   and summarizing progress messages into one message/view for the user.
+5. The coordinator creates teams, invites teams, creates bots, invites bots,
+   tracks progress, ensures proper completion — **all part of its agentic
+   script**.
+6. **All bots get default agentic scripts by default**: coordinator gets a
+   coordinator script; non-coordinators (workers) get a default worker script.
+   Scripts can be modified at any time by the bot itself or the coordinator. A
+   script can be set to **null** to fully clear it: the forced tie to the todo
+   list is severed — the bot can still use a todo list but is no longer driven,
+   prompted, or forced by it. A bot without an Agentic Script is "just a bot".
+7. The question tool's `summary` argument is misunderstood: bots supply a
+   truncated COPY of the full text instead of a summary of the question.
+   **Rename it to `summaryOfQuestionItself`** and make the tool definition
+   spell out that it MUST be OF THE QUESTION ITSELF — not surrounding context,
+   details, or a truncation of the original message.
+
+## 2. Current state (stock-take, 2026-12-21, main `f6af9065`)
+
+**Agentic scripting** (`src/core/scripts/`, `src/core/plugins/script-step-tool.mjs`)
+- Source → compiled IR v1 (`script-compiler.mjs`, `script-ir.mjs`,
+  `script-compile-on-set.mjs`). Phases with prose, branch arms (free-text
+  `when`), three events (`endTurn`, `todoListEmpty`, `userResponded`).
+- Cursor `behaviorScriptPC { phase, lap }`; `next-step` advances/gotos.
+- Library templates: coordinator-default (auto-applied to coordinators without
+  a script), coordinator-loop, coordinator-v6, design, engineer, qa. Workers
+  are scriptless by default.
+- Brief A injects script text + cursor + active phase prose; Brief B shows a
+  one-line todo summary (top-level only). End-turn gate refuses non-permitted
+  exits and silence; silent scripted (and open-todo scriptless) agents are
+  re-woken. Stall guard counts completed todos at every depth.
+- **Gap:** phases and the todo list are disconnected — no phase↔todo binding,
+  `next-step` optional, nothing forces work on the focused item, no todo
+  events, no script generation from a plan.
+
+**Todos** (`src/core/agents/agent-todo-store.mjs`, `src/core/tools/todo-tools.mjs`)
+- Per-agent JSON tree, arbitrary depth, focus `{path[], targetID, itemID, childID}`;
+  items carry `id, title, notes, status, createdAt, updatedAt, completedAt,
+  children` — no structured definition-of-done/proof/owner fields.
+- Todo tools are **self-only** (no target-agent parameter, no coordinator
+  authority). `todo-focus-index` stamps frames with `focus_todo_id` and adds
+  `todo-frames`.
+
+**Coordinator**
+- Prompting: `COORDINATOR_PREAMBLE_LINES` (Brief A, only when ≥3 parties),
+  `COORDINATOR_DELEGATION_NUDGE_LINES` (Brief B) — currently mild;
+  coordinator-default script prose is team-aware but nothing forbids direct
+  work.
+- Plumbing exists: `coordinator-scope.mjs` (authority down the tree),
+  `mutation-authority.mjs` (self or coordinator over descendants),
+  `end-turn-notification.mjs` (posts a validation notice to the nearest
+  coordinator on end-turn with a summary), question-answer tool is
+  coordinator-only.
+- No read/write access to subordinate todo lists; no todo-complete notice to
+  the coordinator; questions/updates still land in the user's Inbox directly.
+
+## 3. Design
+
+### 3.1 Scripted vs unscripted (R1, R6)
+- Every agent created gets a default script: coordinator → `coordinator-default`;
+  non-coordinator → new `worker-default` template. `applyCoordinatorDefaultScript`
+  generalizes to `applyDefaultAgentScript` (coordinator or worker), applied on
+  creation/designation unless the agent has its own script.
+- `script-set` accepts null/empty to clear. **Cleared = unscripted = "just a
+  bot"**: no todo forcing, no focus prompting, no todo gates. Legacy behavior.
+- Authority unchanged: a bot edits its own script; a coordinator may edit
+  descendants' scripts (R6's "any bot, or the coordinator" read as "any bot
+  [for itself], or the coordinator [for its subordinates]" — confirm with owner).
+
+### 3.2 Structured todos and the todo-as-script model (R1, R2)
+- Extend todo items with optional structured fields: `owner`, `cwd`,
+  `definitionOfDone`, `requiredProof`, `proof` (evidence recorded on
+  completion). Tools accept and persist them; brief and notices render them.
+- **Focus is the step pointer.** For a scripted agent:
+  - Brief B (every turn/tool round) injects the owner's line when a focus item
+    exists: *"You are currently working on TODO Item: {title — notes /
+    definition of done}. Please stay focused on this. If you have concerns, or
+    need assistance, please discuss them with the coordinator."*
+  - Scripted + todos exist + no focus ⇒ brief instructs `todo-focus-set` on the
+    next open item; scripted + empty list ⇒ brief instructs to plan as todos.
+  - Completing the focused item **auto-advances focus** depth-first (first open
+    child, else next open sibling, else next open ancestor sibling; clear when
+    exhausted). Focus moves are visible in the brief.
+  - **Step discipline gates**: scripted agents may not complete an item that is
+    not on the focused path (must set focus first); end-turn with open todos is
+    already refused; `todo-complete` for the focused item requires the item's
+    `requiredProof` to be satisfied by recorded `proof` when the item declares
+    one.
+- **Script generation as a todo list (R1):** a plan compiler materializes a
+  structured plan (tree of steps: instructions, definition of done, required
+  proof, children) into the agent's todo tree and a behavior script whose
+  phases follow the plan (step phases in document order); the coordinator uses
+  it to compile subordinate plans (Phase 5).
+- Later: structured branch predicates evaluated by the runtime (focus status,
+  open children, todos complete) instead of free-text-only conditions.
+
+### 3.3 Coordinator visibility and verification (R3)
+- Subordinate todo completion posts a notice to the nearest parent coordinator
+  (same plumbing as `notifyCoordinatorOfEndTurn`): item title, notes,
+  definition of done, recorded proof, agent/session IDs, and an explicit
+  verification/push-back directive. The completion tool frame already enters
+  the session context; the notice makes it reach the coordinator's context.
+- Todo tools gain an optional target-agent parameter guarded by the same
+  `mutation-authority` rule as `script-set`/`next-step` (self, or coordinator
+  over descendants): a coordinator can read and manage subordinate todo lists.
+- Coordinator prompt (Brief B dynamic lines and coordinator-default script)
+  carries the verification duty: prove claims, push back/reopen when
+  incomplete, undone, or untested.
+
+### 3.4 Coordinator prompting and script (R3, R5)
+- Rewrite `COORDINATOR_PREAMBLE_LINES` / `COORDINATOR_DELEGATION_NUDGE_LINES`
+  to be much more verbose on management: **you are NOT to do direct work
+  related to the task at hand — you are mandated to work through your team;
+  invite the bots you need if they are not present**; verify, unblock, narrow,
+  reassign, escalate. Coordinator tools remain allowed (owner undecided on
+  forbidding; do not forbid).
+- Rewrite `coordinator-default` script phases (and update the specs that pin
+  its labels): verify team in place → create/invite missing team → plan
+  Mission → compile subordinate todo lists → dispatch → monitor/verify
+  completions → synthesize one report → check Vision.
+
+### 3.5 Questions and Updates through the coordinator (R4)
+- Descendant questions route to the nearest coordinator first: the coordinator
+  triages; answers on the user's behalf via `question-answer` when within its
+  authority; escalates to the user's Inbox only when the decision belongs to
+  the user.
+- Progress/Update and end-turn summary traffic from subordinates aggregates to
+  the coordinator, which posts ONE consolidated update per user-facing unit
+  instead of each bot's stream reaching the Inbox.
+- The user's Inbox shows the coordinator's owned portion (per coordinator /
+  session subtree). Needs a design pass with the client Inbox/ownership
+  semantics; open owner rulings: escalation rule, per-coordinator ownership
+  boundaries.
+
+## 4. Phases
+
+- **P0 — question summary rename (R7) — DONE 2026-12-21** (`summaryOfQuestionItself`
+  schema + help + brief map; rejects a truncated copy of the question text;
+  legacy `summary` key still accepted at runtime).
+- **P1 — default scripts + structured todos + dynamic focus prompt + step
+  discipline (R1, R2, R6).** `worker-default` template; default application on
+  creation; null-clear severs the tie; todo structured fields; brief focus
+  line; focus auto-advance on completion; focused-path completion gate.
+- **P2 — coordinator todo visibility + completion notices + verification
+  prompt (R3).** Target-agent todo tools under mutation authority; todo
+  complete notice to coordinator; coordinator verification directives.
+- **P3 — coordinator prompting + coordinator-default script rewrite (R5).**
+  Verbose management doctrine in prompt constants; team-setup/verify phases in
+  the script.
+- **P4 — questions and updates through the coordinator; Inbox management
+  (R4).** Routing/gating, auto-answer authority, aggregated updates view.
+- **P5 — todo-tree script generation / structured branch predicates (R1).**
+
+## 5. Verification
+
+- Failing-first specs per slice; full unit lane green before every commit;
+  side-path push to `origin/main`; deploy wave after owner authorization.
+- Specs to extend: `agent-todo-store-spec`, `script-step-tool`/`agent-loop-tools`
+  specs, `ask-user-tool-spec`, `coordinator-default-spec`,
+  `coordinator-visionary-prompt-spec`, `turn-completion-spec`, brief specs.
+
+## 6. Changelog
+
+- 2026-12-21 — plan created; P0 implemented (question summary rename).

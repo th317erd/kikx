@@ -158,6 +158,7 @@ roadmap item is shipped.
 - [Client targeted-update layer](./plans/client-targeted-update-layer.md)
 - [UserMessage delivery status](./plans/user-message-delivery-status.md)
 - [Agentic scripts campaign](./plans/agentic-scripts-campaign.md)
+- [Agentic scripting — structured todo-list scripts (Vision campaign)](./plans/agentic-scripting-vision-todos.md)
 - [Filter system (global bag, scoped universes, Inbox facet)](./plans/filter-system.md)
 - [Small-window tool budget (grade tools, budget them to the window)](./plans/small-window-tool-budget.md)
 - [Session-tree consolidation](./roadmap/session-tree-consolidation.md)
