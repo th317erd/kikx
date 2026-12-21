@@ -34,15 +34,11 @@ export function buildStatusBar(app) {
   // throw here blanks the entire app, not just the bar.
   let sessions = [];
   let questions = [];
-  let tokenUsageBySession = {};
-  let totalTokensUsed = 0;
   try {
     sessions = Array.isArray(getSessions(app._state)) ? getSessions(app._state) : [];
     questions = Array.isArray(getQuestionsState(app._state)?.questions)
       ? getQuestionsState(app._state).questions
       : [];
-    tokenUsageBySession = app._state.sessionTokenUsage || {};
-    totalTokensUsed = Number(app._state.totalTokensUsed) || 0;
   } catch {
     // Leave both empty: the bar degrades to a zeroed row rather than killing the shell.
   }
@@ -66,13 +62,8 @@ export function buildStatusBar(app) {
   });
 
   // Token cell follows the SAME scope (owner, 2026-12-19): subtree sum when a
-  // session is under the stack, the workspace aggregate at the root.
-  let tokensUsed = statusbarTokensUsed({
-    scopeSessionID,
-    sessions,
-    tokenUsageBySession,
-    totalTokensUsed,
-  });
+  // session is under the stack, the workspace aggregate at the root. The sum
+  // is computed inside the bindState callback below so it follows tokens.updated.
 
   // Owner change (2026-11-05): the bar collapses to bare numbers joined by
   // slashes -- `2 / 0 / 1234 / 234` -- on BOTH desktop and mobile. The labels
@@ -106,7 +97,16 @@ export function buildStatusBar(app) {
         createIcon('tokens'),
         span
           .class('kikx-statusbar__tokens-value')
-          .textContent(formatTokenUsageTotal(tokensUsed))(),
+          // bindState (NOT static `.textContent(...)` — in this DSL that is an
+          // attribute chain, not a text setter: the number rendered empty and
+          // never followed tokens.updated). Recomputed from the same scoped
+          // sum so a live token event stays in step with the cell's title.
+          .textContent.bindState((state) => formatTokenUsageTotal(statusbarTokensUsed({
+            scopeSessionID,
+            sessions: Array.isArray(getSessions(state)) ? getSessions(state) : sessions,
+            tokenUsageBySession: state.sessionTokenUsage || {},
+            totalTokensUsed: state.totalTokensUsed,
+          })), ['totalTokensUsed', 'sessionTokenUsage'])(),
       ),
     // Instance version, DEBUG MODE ONLY (owner task, 2026-11-07): plain value,
     // rendered only once /health answered — never "undefined" while in flight.
