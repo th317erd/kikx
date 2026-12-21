@@ -375,9 +375,11 @@ session-based — default configuration is assigned at agent create/edit time
   target's script); todo-complete notice to the nearest coordinator with
   verification/push-back directive; coordinator nudge updated with the
   verification duty.
-- **P3 — coordinator prompting + coordinator-default script rewrite (R5).**
-  Verbose management doctrine in prompt constants; team-setup/verify phases in
-  the script.
+- **P3 — coordinator prompting + coordinator-default script rewrite (R5) —
+  DONE 2026-12-21.** Verbose management doctrine in prompt constants ("NOT to
+  do direct work… work through your team", invite/create team, subordinate todo
+  lists, verify/push back); coordinator-default gains `0_verify_team` first
+  phase + management prose in plan/dispatch/monitor; vision loop returns there.
 - **P4 — questions and updates through the coordinator; Inbox management (R4)**
   — DESIGN GATE FIRST: routing/gating, auto-answer authority/audit, aggregated
   update frame, Inbox ownership must be designed before scheduling.
@@ -421,3 +423,6 @@ session-based — default configuration is assigned at agent create/edit time
 - 2026-12-21 — P2 landed: target-agent todo tools under mutation authority,
   coordinator todo-complete notices + verification/push-back duty (unit
   4537/0).
+- 2026-12-21 — P3 landed: management-first coordinator preamble/nudge +
+  coordinator-default script rewrite (0_verify_team first phase, subordinate
+  todo compilation, verify/push back) (unit 4540/0).
