@@ -18,6 +18,7 @@ import {
 import {
   normalizeParticipantAgents,
 } from './agent-participants.mjs';
+import { stampCoordinatorRoutedFrame } from '../agents/coordinator-update-routing.mjs';
 import {
   applyAvoidableDeferralGuard,
   buildLoopDoneContent,
@@ -218,6 +219,7 @@ export class AgentInterface extends PluginInterface {
       if (state.suppressFinalFrame) {
         yield { type: 'SuppressFinalFrame' };
       } else if (state.finalFrame && !state.yieldedAgentMessage) {
+        state.finalFrame = await stampCoordinatorRoutedFrame(context, state.finalFrame);
         yield state.finalFrame;
         // The consumer commits the yielded AgentMessage before asking for the
         // next output, so the coordinator's notice does not race the visible

@@ -36,6 +36,7 @@ import {
   visibleQuestionDigest,
 } from './question-dedupe.mjs';
 import { answerQuestion as answerQuestionImpl } from './question-answering.mjs';
+import { escalateQuestion as escalateQuestionImpl } from './question-escalation.mjs';
 
 import {
   listSessionsForTree,
@@ -141,6 +142,11 @@ export class QuestionsStore {
         // cutting the question's first line. Never re-default a field another
         // layer has already normalised; absence is already represented as null.
         summary: entry.summary,
+        routedCoordinatorAgentID: entry.routedCoordinatorAgentID || null,
+        routedCoordinatorSessionID: entry.routedCoordinatorSessionID || null,
+        coordinatorTriage: entry.coordinatorTriage || null,
+        escalatedAt: entry.escalatedAt || null,
+        escalatedByAgentID: null,
         priority: entry.priority,
         answer: null,
         // A question starts un-suppressed; only a user dismissal sets this.
@@ -270,6 +276,10 @@ export class QuestionsStore {
     });
   }
 
+  async escalateQuestion(questionID, input = {}) {
+    return await escalateQuestionImpl(this, questionID, input);
+  }
+
   /**
    * Record the id of the `Question` frame that renders this question, so the UI
    * can reconcile a stored question with its transcript frame.
@@ -326,6 +336,7 @@ export class QuestionsStore {
     let groupID = normalizeOptionalString(filters.groupID || filters.group_id);
     let query = normalizeOptionalString(filters.query || filters.q).toLowerCase();
     let priority = normalizeOptionalString(filters.priority).toLowerCase();
+    let hideCoordinatorPending = filters.hideCoordinatorPending === true || filters.hide_coordinator_pending === true;
 
     let root = rootSessionID || (includeDescendants ? sessionID : '');
     // Only a tree-scoped read needs the tree. Asking for the tree we cannot see
@@ -375,6 +386,9 @@ export class QuestionsStore {
 
     if (query)
       summaries = summaries.filter((entry) => String(entry.text || '').toLowerCase().includes(query));
+
+    if (hideCoordinatorPending)
+      summaries = summaries.filter((entry) => entry.coordinatorTriage !== 'pending');
 
     return {
       ids: summaries.map((entry) => entry.id),

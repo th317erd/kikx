@@ -50,6 +50,16 @@ export function compareSummaries(left, right) {
   return left.id.localeCompare(right.id);
 }
 
+function normalizeCoordinatorTriage(value) {
+  let triage = normalizeOptionalString(value).toLowerCase();
+  return [ 'pending', 'escalated', 'answered' ].includes(triage) ? triage : null;
+}
+
+function normalizeEscalatedAt(value) {
+  let number = Number(value);
+  return Number.isFinite(number) && number > 0 ? Math.trunc(number) : null;
+}
+
 export function normalizeQuestionList(value) {
   if (!Array.isArray(value) || value.length === 0)
     throw new TypeError('ask-user requires at least one question');
@@ -91,6 +101,13 @@ export function normalizeQuestionList(value) {
       // one batch-wide array: the store had no per-question channel to receive
       // them, so `createQuestions` wrote the same set onto every row.
       contextRefs: normalizeContextRefs(entry.contextRefs ?? entry.context_refs),
+      // Owner Vision 2026-12-21 (R4): questions go through the coordinator
+      // first. A routed question carries its coordinator target and a triage
+      // state; the user's Inbox hides `pending` questions until escalated.
+      routedCoordinatorAgentID: normalizeOptionalString(entry.routedCoordinatorAgentID ?? entry.routed_coordinator_agent_id) || null,
+      routedCoordinatorSessionID: normalizeOptionalString(entry.routedCoordinatorSessionID ?? entry.routed_coordinator_session_id) || null,
+      coordinatorTriage: normalizeCoordinatorTriage(entry.coordinatorTriage ?? entry.coordinator_triage),
+      escalatedAt: normalizeEscalatedAt(entry.escalatedAt ?? entry.escalated_at),
     };
   });
 }
@@ -129,6 +146,11 @@ export function normalizeQuestionDoc(value) {
     // doc here would turn 'not found' into an exception on the Inbox path;
     // the client keeps its first-line fallback for exactly those rows.
     summary: normalizeOptionalString(value.summary) || null,
+    routedCoordinatorAgentID: normalizeOptionalString(value.routedCoordinatorAgentID) || null,
+    routedCoordinatorSessionID: normalizeOptionalString(value.routedCoordinatorSessionID) || null,
+    coordinatorTriage: normalizeCoordinatorTriage(value.coordinatorTriage),
+    escalatedAt: normalizeEscalatedAt(value.escalatedAt),
+    escalatedByAgentID: normalizeOptionalString(value.escalatedByAgentID) || null,
     priority: normalizePriority(value.priority),
     answer: typeof value.answer === 'string' ? value.answer : null,
     defaultAnswer: normalizeOptionalString(value.defaultAnswer) || null,
@@ -182,6 +204,10 @@ export function summarizeQuestion(question) {
     // The card's collapsed line. Without it here the Inbox would fall back to
     // truncating `text`, which is the failure this field exists to prevent.
     summary: question.summary ?? null,
+    routedCoordinatorAgentID: question.routedCoordinatorAgentID ?? null,
+    routedCoordinatorSessionID: question.routedCoordinatorSessionID ?? null,
+    coordinatorTriage: question.coordinatorTriage ?? null,
+    escalatedAt: question.escalatedAt ?? null,
     priority: question.priority,
     askedAt: question.askedAt,
     askedClock: question.askedClock,

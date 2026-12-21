@@ -7,6 +7,7 @@ export {
   QuestionAnswerTool,
   QuestionCreateTool,
   QuestionDismissTool,
+  QuestionEscalateTool,
   QuestionGetTool,
 } from './question-tools.mjs';
 export { CwdClearTool, CwdGetTool, CwdSetTool } from './cwd-tools.mjs';

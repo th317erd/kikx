@@ -1,5 +1,11 @@
 'use strict';
 
+import {
+  markCoordinatorRoutedContent,
+  notifyCoordinatorOfProgressUpdate,
+  resolveCoordinatorUpdateTarget,
+} from '../agents/coordinator-update-routing.mjs';
+
 import { BEHAVIOR_SCRIPT_PC_FIELD, SCRIPT_STALL_GUARD_FIELD } from '../agents/script-limits.mjs';
 import { resolveScriptEvent } from '../scripts/script-events.mjs';
 import { resolveScriptIRForSet } from '../scripts/script-compile-on-set.mjs';
@@ -255,6 +261,16 @@ export async function recordAgentProgress(input, context = {}) {
     };
   }
 
+  // Owner Vision 2026-12-21 (R4): when a coordinator exists above this agent,
+  // the update is coordinator-routed (hidden from the user's Inbox facet) and a
+  // notice tells the coordinator to summarize team progress.
+  let routingTarget = null;
+  try {
+    routingTarget = await resolveCoordinatorUpdateTarget({ context, agentID, sessionID });
+  } catch (_error) {
+    routingTarget = null;
+  }
+
   let now = resolveClock(context)();
   let progressFrame = {
     id: typeof frameEngine.idGenerator === 'function' ? frameEngine.idGenerator() : `progress:${now}`,
@@ -281,11 +297,29 @@ export async function recordAgentProgress(input, context = {}) {
     },
   };
 
+  if (routingTarget)
+    progressFrame.content = markCoordinatorRoutedContent(progressFrame.content, routingTarget);
+
   frameEngine.merge([ progressFrame ], {
     authorType: 'agent',
     authorID: agentID,
   });
   await context.services?.frameRuntime?.frameStore?.flush?.();
+
+  if (routingTarget) {
+    try {
+      await notifyCoordinatorOfProgressUpdate({
+        context,
+        agentID,
+        sessionID,
+        text,
+        summary,
+        target: routingTarget,
+      });
+    } catch (_error) {
+      // Coordinator notice is advisory.
+    }
+  }
 
   return {
     type: 'ToolResult',

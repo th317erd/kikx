@@ -109,6 +109,44 @@ export class QuestionAnswerTool extends PluginInterface {
   }
 }
 
+export class QuestionEscalateTool extends PluginInterface {
+  static pluginID = 'internal:questions';
+  static featureName = 'question-escalate';
+  static displayName = 'Escalate question';
+  static description = 'Coordinator-only: escalate a coordinator-routed question to the user\'s Inbox when the decision belongs to the user (not something the coordinator can answer on the user\'s behalf).';
+  static riskLevel = 'none';
+  static inputSchema = {
+    type: 'object',
+    properties: {
+      question_id: { type: 'string', description: 'Question id.' },
+    },
+    required: [ 'question_id' ],
+    additionalProperties: false,
+  };
+  static help = 'Coordinator-only. Subordinate questions go through the coordinator first: the user\'s Inbox hides a question while coordinatorTriage is pending. Answer what you can decide yourself with question-answer; escalate user-level decisions here so the question becomes visible in the user\'s Inbox.';
+
+  async _execute(params = {}) {
+    requireCoordinator(this.context);
+    let question = await questionsStore(this.context).escalateQuestion(questionID(params), {
+      escalatedByAgentID: agentID(this.context),
+    });
+    try {
+      let runtime = this.context?.services?.frameRuntime || this.context?.frameRuntime;
+      runtime?.emitRuntimeEvent?.('question.updated', {
+        questionID: question.id,
+        sessionID: question.sessionID,
+        agentID: question.agentID,
+        status: question.status,
+        coordinatorTriage: question.coordinatorTriage,
+        escalatedAt: question.escalatedAt,
+      });
+    } catch (_error) {
+      // Event is a refresh hint only.
+    }
+    return { question: publicQuestion(question), escalated: true };
+  }
+}
+
 export class QuestionDismissTool extends PluginInterface {
   static pluginID = 'internal:questions';
   static featureName = 'question-dismiss';
@@ -152,6 +190,11 @@ function publicQuestion(question) {
     sessionID: question.sessionID,
     agentID: question.agentID,
     text: question.text,
+    summary: question.summary ?? null,
+    routedCoordinatorAgentID: question.routedCoordinatorAgentID ?? null,
+    routedCoordinatorSessionID: question.routedCoordinatorSessionID ?? null,
+    coordinatorTriage: question.coordinatorTriage ?? null,
+    escalatedAt: question.escalatedAt ?? null,
     priority: question.priority,
     askedAt: question.askedAt,
     answeredAt: question.answeredAt,

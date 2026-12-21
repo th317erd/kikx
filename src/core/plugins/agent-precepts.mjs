@@ -263,6 +263,11 @@ export const COORDINATOR_DELEGATION_NUDGE_LINES = [
   'work yourself with evidence; if it is incomplete, undone, or untested — or its',
   'proof does not satisfy its definition of done — push back: reopen the todo item',
   'or send follow-up work, and never accept a claim without proof.',
+  'Questions from subordinates come to you FIRST: answer what is within your',
+  'authority with question-answer, and escalate user-level decisions to the user',
+  'with question-escalate. Subordinate progress and end-turn updates are routed to',
+  'you too: do not relay raw worker updates — verify them and summarize the team\'s',
+  'progress into ONE consolidated update for the user.',
 ];
 
 // Worker-only blocks (Owner Vision 2026-12-21 §3.1.3 — the non-coordinator

@@ -332,6 +332,13 @@ export function frameFilterCategories(frame) {
   if (frameReferencesSession(frame) || frameSpawnsSession(frame))
     keys.add('session');
 
+  // Owner Vision 2026-12-21 (R4): a coordinator-routed subordinate update does
+  // not belong to the user's Inbox facet — the coordinator summarizes team
+  // progress into one consolidated update. The frame still exists in session
+  // history under the agent/thread categories.
+  if (frame?.content?.coordinatorRouted === true)
+    keys.delete('inbox');
+
   return FRAME_FILTER_CATEGORY_KEYS.filter((key) => keys.has(key));
 }
 

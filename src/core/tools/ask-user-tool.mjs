@@ -8,6 +8,8 @@ import {
 import { normalizeQuestionList } from '../questions/question-doc.mjs';
 import { normalizeQuestionSummary } from '../questions/question-fields.mjs';
 import { armQuestionDeadline } from '../questions/question-deadline-schedule.mjs';
+import { resolveNextCoordinatorFor } from '../agents/coordinator-resolution.mjs';
+import { postAgentSessionMessage } from './session-tool-helpers.mjs';
 
 const DEFAULT_MAX_QUESTIONS = 25;
 
@@ -218,6 +220,24 @@ export class AskUserTool extends PluginInterface {
       );
     }
 
+    // Owner Vision 2026-12-21 (R4): questions go through the coordinator
+    // first. When there is a coordinator above the asker, route the question to
+    // it for triage — the user's Inbox hides it while coordinatorTriage is
+    // pending, until the coordinator answers (question-answer) or escalates it
+    // (question-escalate).
+    let coordinatorTarget = await resolveQuestionCoordinatorTarget({
+      context: this.context,
+      agentID,
+      sessionID,
+    });
+    if (coordinatorTarget) {
+      for (let entry of params.questions || []) {
+        entry.routedCoordinatorAgentID = coordinatorTarget.agentID;
+        entry.routedCoordinatorSessionID = coordinatorTarget.sessionID;
+        entry.coordinatorTriage = 'pending';
+      }
+    }
+
     // Look-before-you-write. Recomputed here from the same source question-list
     // reads, so a digest copied without reading (or replayed after the set
     // moved) cannot satisfy it.
@@ -260,6 +280,22 @@ export class AskUserTool extends PluginInterface {
     // ask: the question is already persisted, and the fire-time plugin re-reads
     // it, so the worst case is a default that never fires rather than an error.
     await this.armDeadlines(result);
+    if (coordinatorTarget) {
+      try {
+        await notifyCoordinatorOfQuestions({
+          context: this.context,
+          runtime: this.context?.frameRuntime || this.context?.services?.frameRuntime || null,
+          agentManager: this.context?.agentManager || this.context?.services?.agentManager || null,
+          agentID,
+          sessionID,
+          target: coordinatorTarget,
+          questions: result.questions,
+        });
+      } catch (_error) {
+        // Triage notice is best-effort; the question and its pending triage
+        // state are already persisted.
+      }
+    }
     // Runtime event so clients can refresh an Inbox without polling. Emitted
     // after persistence and frame emission: the event is a notification, never
     // the source of truth, so a failure here must not fail the tool call.
@@ -291,6 +327,8 @@ export class AskUserTool extends PluginInterface {
         id: question.id,
         text: question.text,
         summary: question.summary ?? null,
+        routedCoordinatorAgentID: question.routedCoordinatorAgentID ?? null,
+        coordinatorTriage: question.coordinatorTriage ?? null,
         priority: question.priority,
         sessionID: question.sessionID,
         contextRefs: question.contextRefs,
@@ -372,6 +410,10 @@ export class AskUserTool extends PluginInterface {
           index: question.index,
           text: question.text,
           summary: question.summary ?? null,
+          routedCoordinatorAgentID: question.routedCoordinatorAgentID ?? null,
+          routedCoordinatorSessionID: question.routedCoordinatorSessionID ?? null,
+          coordinatorTriage: question.coordinatorTriage ?? null,
+          escalatedAt: question.escalatedAt ?? null,
           priority: question.priority,
           mode: question.mode,
           status: 'open',
@@ -460,6 +502,58 @@ function resolveContextService(context, name) {
   }
 
   return null;
+}
+
+async function resolveQuestionCoordinatorTarget({ context = {}, agentID, sessionID } = {}) {
+  try {
+    let runtime = context.frameRuntime || context.services?.frameRuntime || null;
+    if (!runtime)
+      return null;
+    let agentManager = context.agentManager || context.services?.agentManager || null;
+    let resolved = await resolveNextCoordinatorFor({
+      sessionID,
+      excludeAgentID: agentID,
+      session: context.session || null,
+      runtime,
+      agentManager,
+    });
+    return resolved?.target || null;
+  } catch (_error) {
+    return null;
+  }
+}
+
+export function buildQuestionTriageNotice({ agentID, sessionID, questions = [] } = {}) {
+  let bot = typeof agentID === 'string' ? agentID : '(unknown bot)';
+  let session = typeof sessionID === 'string' ? sessionID : '(unknown session)';
+  let list = Array.isArray(questions) ? questions : [];
+  let lines = [
+    `Bot ${bot} in session ${session} asked ${list.length} question(s) for the user.`,
+    'Questions go through the coordinator first: the user\'s Inbox hides a question while coordinatorTriage is pending. Triage each question now:',
+    '- If it is within your authority, answer it on the user\'s behalf with question-answer.',
+    '- If the decision belongs to the user, escalate it to the user\'s Inbox with question-escalate.',
+    'Do not relay the raw question to the user yourself, and do not let a question stall the team.',
+    '',
+    'Questions:',
+    ...list.map((question) => `- [${question.id}] ${question.summary || question.text || '(question)'}: ${question.text || ''}`.trim()),
+  ];
+  return lines.join('\n');
+}
+
+async function notifyCoordinatorOfQuestions({ context = {}, runtime = null, agentManager = null, agentID, sessionID, target, questions = [] } = {}) {
+  if (!runtime || !target?.agentID)
+    return { posted: false, reason: 'missing-context' };
+  let text = buildQuestionTriageNotice({ agentID, sessionID, questions });
+  return await postAgentSessionMessage({
+    runtime,
+    context,
+    agentManager,
+    sessionID: target.sessionID,
+    targetAgentID: target.agentID,
+    text,
+    sourceSessionID: sessionID,
+    sourceFrameID: context.frame?.id || null,
+  });
 }
 
 function normalizeOptionalString(value) {

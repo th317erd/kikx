@@ -7,6 +7,7 @@ import {
   QuestionAnswerTool,
   QuestionCreateTool,
   QuestionDismissTool,
+  QuestionEscalateTool,
   QuestionGetTool,
 } from './question-tools.mjs';
 import { ExecTool } from './exec-tool.mjs';
@@ -129,6 +130,7 @@ export const BUILT_IN_TOOLS = [
   [ 'question-create', QuestionCreateTool ],
   [ 'question-answer', QuestionAnswerTool ],
   [ 'question-dismiss', QuestionDismissTool ],
+  [ 'question-escalate', QuestionEscalateTool ],
   [ 'ask-user', AskUserTool ],
   [ 'tag-create', TagCreateTool ],
   [ 'tag-list', TagListTool ],

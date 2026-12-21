@@ -45,6 +45,10 @@ export async function handleQuestionRoutes({ request, response, url, context }) 
       groupID: url.searchParams.get('groupID'),
       query: url.searchParams.get('q') || url.searchParams.get('query'),
       priority: url.searchParams.get('priority'),
+      // Owner Vision 2026-12-21 (R4): the user's Inbox sees coordinator-routed
+      // questions only after the coordinator escalates them. Bots listing
+      // questions (question-list) still see pending triage via the store.
+      hideCoordinatorPending: url.searchParams.get('includeCoordinatorPending') !== '1',
     });
 
     let questions = Array.isArray(open.summaries) ? open.summaries : [];
