@@ -218,7 +218,13 @@ export function buildStartBrief(context = {}) {
   lines.push(...STANDARD_BEHAVIOR_LINES);
   lines.push(...buildDelegationBriefLines(resolveSessionGeneration(context)));
 
-  if (context.isCoordinator === true && hasCoordinatorParties(context)) {
+  // Owner ruling 2026-12-21 (Vision §3.1.3): a coordinator ALWAYS gets its
+  // coordinator preamble. The old `hasCoordinatorParties` (>=3 parties) gate
+  // was a session-designation artifact — the coordinator prompt is where the
+  // team-building/management duty lives, which matters most with 1-2 parties
+  // (when the coordinator must invite help). `hasCoordinatorParties` still
+  // gates the multiparty-silence note above (canStaySilent).
+  if (context.isCoordinator === true) {
     lines.push('');
     lines.push(...COORDINATOR_PREAMBLE_LINES);
   }

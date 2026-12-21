@@ -682,8 +682,9 @@ test('AgentInterface prompt describes agent-authored trigger frames accurately',
   // Brief B starts with the agent-authored message and labels the sender afterward.
   assert.ok(askCall.messageBrief.startsWith('Coder, can you sanity-check this?'));
   assert.match(askCall.messageBrief, /Turn context — from Reviewer /);
-  // Only 2 parties (two agents) are present, so no coordinator preamble (D3).
-  assert.doesNotMatch(askCall.startBrief, /COORDINATOR PREAMBLE/);
+  // The coordinator preamble always applies to a coordinator (agent-level
+  // role, owner ruling 2026-12-21) — no party-count gate.
+  assert.match(askCall.startBrief, /COORDINATOR PREAMBLE/);
 });
 
 test('AgentInterface detects first-message hooks inherited from provider base classes', async () => {

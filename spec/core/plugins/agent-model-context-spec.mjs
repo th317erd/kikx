@@ -172,7 +172,7 @@ test('Brief A prefers the compressed character and falls back to the full charac
   assert.match(fallback, /Character: You are terse\./);
 });
 
-test('Brief A includes the coordinator preamble only for the coordinator with 3+ parties', () => {
+test('Brief A includes the coordinator preamble for every coordinator (no party-count gate)', () => {
   let multiparty = {
     agent: { id: 'agent_1', name: 'Kikx' },
     isCoordinator: true,
@@ -192,8 +192,9 @@ test('Brief A includes the coordinator preamble only for the coordinator with 3+
   assert.match(coordinatorBrief, /Do not\s+abandon the goal, silently take over/);
   // A non-coordinator never gets it.
   assert.doesNotMatch(buildStartBrief({ ...multiparty, isCoordinator: false }).text, /COORDINATOR PREAMBLE/);
-  // Two parties (1 user + 1 agent) suppress it entirely.
-  assert.doesNotMatch(buildStartBrief({
+  // Two parties (1 user + 1 agent) still get it: the coordinator role is
+  // agent-level and the preamble always applies (owner ruling 2026-12-21).
+  assert.match(buildStartBrief({
     ...multiparty,
     session: {
       id: 'ses_2',
