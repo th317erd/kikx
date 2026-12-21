@@ -139,6 +139,40 @@ session-based — default configuration is assigned at agent create/edit time
   scripts (mutation authority unchanged). Legacy behavior for a cleared script:
   no todo forcing, no focus prompting, no todo gates.
 
+### 3.1.1 Agentic Script UI — Select Box + Textarea (owner ruling 2026-12-21)
+
+- The agent Create/Edit dialog gets an **Agentic Script** section: a **Select
+  Box above a Textarea**. The **Textarea is the source of truth** (saved as the
+  agent's `behaviorScript`; server compiles/validates it). The Select Box ONLY
+  copies the chosen source into the Textarea — nothing more.
+- Options are **built-ins injected from code** (always present, even on a
+  brand-new instance with zero agents), then **copy-from-agent entries**
+  aggregated from existing agents' scripts:
+
+  ```
+  Kikx Built-in: Coordinator      (coordinator-default)
+  Kikx Built-in: Worker           (worker-default)
+  Copy from Agent: <name1>        (that agent's current behaviorScript text)
+  Copy from Agent: <name2>
+  ...
+  ```
+
+- Copy-from-agent is a **snapshot copy, not a link**: the saved agent stores
+  the textarea text; the source agent is untouched and later changes to it do
+  not propagate. Only agents with a non-empty `behaviorScript` are listed, in
+  name order; the agent being edited is excluded from its own list.
+- Selection display derives from the text: exact match to a built-in or an
+  agent's current script shows that option; an edited text shows Custom /
+  "(edited)" — the text always wins. Explicit None/empty = "just a bot".
+- **No new AgenticScripts table** (owner ruling 2026-12-21): built-ins live in
+  code and copy-from-agent aggregates from agents. A persisted template store
+  can be added later if named user-curated templates are wanted.
+- Surface: `GET /api/v1/agent-scripts` returns built-ins + copy-from-agent
+  entries for the Select Box (no such route exists today).
+- The properties store (`src/core/properties/`) is NOT used for templates: it
+  is a settings/secret store (global+account over HTTP; session/plugin 403),
+  with no session inheritance and no bot-facing property tools.
+
 ### 3.2 Structured todos and the todo-as-script model (R1, R2)
 - Extend todo items with optional structured fields: `owner`, `cwd`,
   `definitionOfDone`, `requiredProof`, `proof` (evidence recorded on
