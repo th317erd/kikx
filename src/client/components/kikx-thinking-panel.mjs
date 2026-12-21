@@ -1,7 +1,8 @@
 'use strict';
 
-import { createIcon } from '../lib/icons.mjs';
+import { applyEmotionSprite } from '../lib/emotion-sprite.mjs';
 import { thinkingLines } from '../state/thinking-state.mjs';
+import { DEFAULT_EMOTION_ID } from '../../shared/emotion-states.mjs';
 
 const MAX_RENDERED_LINES = 200;
 // Distance between the brain icon and the popup, and the smallest gap kept
@@ -56,6 +57,7 @@ export class KikxThinkingPanel extends HTMLElement {
     this._stopHandler = null;
     this._ownerApp = null;
     this._stopping = false;
+    this._emotionStateID = DEFAULT_EMOTION_ID;
     this._onPointerShow = () => this._positionTip();
     this._onPointerLeave = () => this._scheduleHide();
     this._onTipEnter = () => this._cancelScheduledHide();
@@ -80,10 +82,15 @@ export class KikxThinkingPanel extends HTMLElement {
       this._initialized = true;
       this.innerHTML = TEMPLATE_HTML;
       this._brainElement = this.querySelector('.kikx-thinking-brain');
+      // The character REPLACES the shaking brain SVG (owner contract): the
+      // affordance element and all its hover/STOP wiring stay exactly as they
+      // were, only the artwork inside it changes. Keeping the affordance is
+      // deliberate — the STOP lives in the window this element opens, and
+      // every selector that finds it keys off `.kikx-thinking-brain`.
       this._brainArt = document.createElement('span');
-      this._brainArt.className = 'kikx-thinking-brain__art';
-      this._brainArt.appendChild(createIcon('brain'));
+      this._brainArt.className = 'kikx-thinking-brain__sprite';
       this._brainElement.appendChild(this._brainArt);
+      this.setEmotionStateID(this._emotionStateID);
       this._brainElement.addEventListener('mouseenter', this._onPointerShow);
       this._brainElement.addEventListener('mousemove', this._onPointerShow);
       this._brainElement.addEventListener('mouseleave', this._onPointerLeave);
@@ -155,6 +162,29 @@ export class KikxThinkingPanel extends HTMLElement {
       this._tipStop.addEventListener('click', () => this._stopAgent());
     }
     return tip;
+  }
+
+  // The registry state id this character is showing. Rendering is idempotent:
+  // the rack repaints the same mood on every thinking packet, and rewriting the
+  // background on each one would restart the CSS transition.
+  setEmotionStateID(stateID) {
+    let next = typeof stateID === 'string' && stateID.trim() !== '' ? stateID : DEFAULT_EMOTION_ID;
+    if (this._emotionStateID === next && this._brainArt?.dataset?.emotion)
+      return this._emotionStateID;
+
+    this._emotionStateID = next;
+    if (this._brainArt)
+      applyEmotionSprite(this._brainArt, next);
+    // The CSS keys the "asleep" treatment off this attribute, and it also makes
+    // the current mood inspectable from the DOM when someone reports a stuck
+    // character.
+    this.dataset.emotionState = next;
+    this._brainElement?.setAttribute('aria-label', `Agent is ${next}`);
+    return this._emotionStateID;
+  }
+
+  get emotionStateID() {
+    return this._emotionStateID;
   }
 
   _applyEntry() {

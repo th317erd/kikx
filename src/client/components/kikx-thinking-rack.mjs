@@ -1,6 +1,7 @@
 'use strict';
 
 import './kikx-thinking-panel.mjs';
+import { characterAgents, emotionStateForAgent } from '../state/emotion-history.mjs';
 
 // Bottom-left rack of per-agent thinking icons, laid out horizontally. Pinned in
 // the "participant space" (lower left): the operator lives on the right, so other
@@ -30,8 +31,25 @@ export class KikxThinkingRack extends HTMLElement {
   }
 
   // `agents` is an ordered list of { id, agentID, name, text }.
-  update(agents = []) {
-    let list = Array.isArray(agents) ? agents : [];
+  //
+  // The list is merged with the agents whose PERSISTED frames describe an
+  // emotion, because the live thinking buffer empties at end of turn while the
+  // character must stay on screen (owner contract: it persists between turns,
+  // and sleeps at turn end). An agent present only through its frames keeps its
+  // character; an agent that is thinking right now keeps its live text.
+  //
+  // `frames` is the selected session's frame list. It is optional so every
+  // existing caller keeps working — without it the rack renders exactly the
+  // live list it always did.
+  update(agents = [], frames = null) {
+    let live = Array.isArray(agents) ? agents : [];
+    let sessionID = this._app?._state?.selectedSessionID || '';
+    let frameList = Array.isArray(frames)
+      ? frames
+      : (sessionID ? this._app?._state?.framesBySessionID?.[sessionID] : null);
+    let list = Array.isArray(frameList)
+      ? characterAgents(live, frameList, sessionID)
+      : live;
     let seen = new Set();
 
     for (let agent of list) {
@@ -67,6 +85,13 @@ export class KikxThinkingRack extends HTMLElement {
         name: agent.name,
         text: agent.text,
       });
+      // The character's mood comes from the agent's committed frames, not from
+      // the live buffer: that is what lets it keep showing the last mood after
+      // a turn ends (and sleep) instead of resetting to the default face.
+      panel.setEmotionStateID?.(emotionStateForAgent(
+        Array.isArray(frameList) ? frameList : [],
+        agent.agentID || agent.id,
+      ));
     }
 
     for (let [ id, panel ] of [ ...this._panels ]) {

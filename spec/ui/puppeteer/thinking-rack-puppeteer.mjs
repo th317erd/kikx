@@ -57,13 +57,20 @@ test('Puppeteer clears the thinking rack on EndTyping and keeps one brain per ag
       brains: document.querySelectorAll('.kikx-thinking-brain').length,
       ids: [ ...document.querySelectorAll('kikx-thinking-panel') ].map((panel) => panel.dataset.thinkingId),
       rackHidden: document.querySelector('kikx-thinking-rack')?.hidden === true,
-      breatheAnimations: [ ...document.querySelectorAll('.kikx-thinking-brain__art') ].map((art) => getComputedStyle(art).animationName),
-      shiverAnimations: [ ...document.querySelectorAll('.kikx-thinking-brain svg') ].map((brain) => getComputedStyle(brain).animationName),
+      breatheAnimations: [ ...document.querySelectorAll('.kikx-thinking-brain__sprite') ].map((art) => getComputedStyle(art).animationName),
+      // The emotion character is a sprite-sheet window, not an SVG: probe the
+      // sheet URL and the cell offset instead of an SVG shiver animation.
+      sprites: [ ...document.querySelectorAll('.kikx-thinking-brain__sprite') ].map((node) => ({
+        image: getComputedStyle(node).backgroundImage,
+        position: getComputedStyle(node).backgroundPosition,
+        emotion: node.dataset.emotion || '',
+        svgDescendants: node.querySelectorAll('svg').length,
+      })),
     }));
 
     let animationProbe = () => page.evaluate(() => {
-      let art = document.querySelector('.kikx-thinking-brain__art');
-      let brain = document.querySelector('.kikx-thinking-brain svg');
+      let art = document.querySelector('.kikx-thinking-brain__sprite');
+      let brain = document.querySelector('.kikx-thinking-brain__sprite');
       let breathe = art?.getAnimations?.()[0] || null;
       let shiver = brain?.getAnimations?.()[0] || null;
       let rect = brain?.getBoundingClientRect();
@@ -91,16 +98,23 @@ test('Puppeteer clears the thinking rack on EndTyping and keeps one brain per ag
 
     let active = await snapshot();
     assert.equal(active.panels, 1, 'one panel for the active agent');
-    assert.equal(active.brains, 1, 'one brain animation node');
-    assert.deepEqual(active.breatheAnimations, [ 'kikx-thinking-breathe' ]);
-    assert.deepEqual(active.shiverAnimations, [ 'kikx-thinking-shiver' ]);
+    assert.equal(active.brains, 1, 'one character affordance node');
+    assert.deepEqual(active.breatheAnimations, [ 'kikx-thinking-breathe' ],
+      'the character keeps the breathing motion that reads as "alive"');
     assert.equal(active.rackHidden, false);
+
+    // The SVG glyph is gone and a sheet-backed sprite took its place, showing a
+    // resolved cell (owner contract: the character replaces the shaking brain).
+    assert.equal(active.sprites.length, 1, 'exactly one character sprite');
+    let sprite = active.sprites[0];
+    assert.equal(sprite.svgDescendants, 0, 'the brain SVG is gone');
+    assert.match(sprite.image, /emotion-tiles\.png/, 'the sprite paints the generated character sheet');
+    assert.match(sprite.position, /^-?\d/, `the sprite shows a resolved cell, got "${sprite.position}"`);
+    assert.ok(sprite.emotion, 'the sprite records which emotion it is showing');
 
     let beforeAnimation = await animationProbe();
     assert.ok(beforeAnimation.breatheStartTime != null, 'the breathing animation is running');
-    assert.ok(beforeAnimation.shiverStartTime != null, 'the shiver animation is running');
     let [ originX, originY ] = beforeAnimation.origin.split(/\s+/).map((value) => Number.parseFloat(value));
-    assert.equal(beforeAnimation.transformBox, 'view-box', 'the shiver animates in the icon viewBox');
     assert.ok(originX === originY, `animation origin is centered (${beforeAnimation.origin})`);
 
     // The tooltip is a real scroll window. Hover it, then add enough lines to
