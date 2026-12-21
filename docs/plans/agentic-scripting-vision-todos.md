@@ -358,11 +358,17 @@ session-based — default configuration is assigned at agent create/edit time
   explicit null/''); provenance (`behaviorScriptOrigin`); null-clear severs the
   todo tie; Select+Textarea UI + built-ins + copy-from-agent;
   `GET /api/v1/agent-scripts`; create-route compile door.
-- **P1c — structured todos + script-step binding + focus prompt + gates
-  (R1, R2).** Todo structured fields; phase<->todo 1:1 binding (one cursor);
-  Brief B focus line; auto-advance; step discipline gates; PC/focus unified.
-- **P1d — role-based dynamic prompt layer (3.1.3).** Coordinator + Worker
-  blocks in Brief A/B, dynamic producers for focus lines.
+- **P1c — structured todos + scripted step discipline + focus prompt (R1, R2)
+  — DONE 2026-12-21.** Todo structured fields (owner, cwd, definitionOfDone,
+  requiredProof, proof); post-order focus auto-advance; scripted completion
+  gates (focused item only, open-children refused, requiredProof needs proof);
+  completion advances focus + script PC together; Brief B owner focus line +
+  no-focus/empty-list guidance. (Phase<->todo 1:1 binding for generated plans
+  is finalized in P5; existing templates bind via focus = step + PC advance.)
+- **P1d — role-based dynamic prompt layer (3.1.3) — DONE 2026-12-21.**
+  Coordinator blocks (Brief A preamble / Brief B nudge) + Worker blocks
+  (WORKER_PREAMBLE_LINES / WORKER_DELEGATION_NUDGE_LINES); focus lines apply to
+  scripted agents of both roles.
 - **P2 — coordinator todo visibility + completion notices + verification
   prompt (R3).** Target-agent todo tools under mutation authority; todo
   complete notice to the primary coordinator; coordinator verification
@@ -406,3 +412,7 @@ session-based — default configuration is assigned at agent create/edit time
   (script-set + agent tools), Coordinator checkbox swaps untouched default only,
   Agentic Script Select Box + Textarea in the agent editor with built-ins +
   copy-from-agent, GET /api/v1/agent-scripts (unit 4510/0).
+- 2026-12-21 — P1c/P1d landed: structured todo fields, post-order focus
+  auto-advance, scripted step gates (focus/children/proof) + focus/PC advance
+  on complete, Brief B TODO focus prompt, worker role prompt blocks
+  (unit 4527/0).
