@@ -11,6 +11,8 @@ import {
   COORDINATOR_DELEGATION_NUDGE_LINES,
   COORDINATOR_PREAMBLE_LINES,
   MULTIPARTY_CHARACTER_NOTE_LINES,
+  WORKER_DELEGATION_NUDGE_LINES,
+  WORKER_PREAMBLE_LINES,
   PRE_START_READ_LINES,
   STANDARD_BEHAVIOR_LINES,
   STANDARD_TOOL_NOTES_LINES,
@@ -227,6 +229,11 @@ export function buildStartBrief(context = {}) {
   if (context.isCoordinator === true) {
     lines.push('');
     lines.push(...COORDINATOR_PREAMBLE_LINES);
+  } else {
+    // Owner Vision 2026-12-21 §3.1.3: the non-coordinator fork has its own
+    // role block (workers do the work themselves; coordinators coordinate).
+    lines.push('');
+    lines.push(...WORKER_PREAMBLE_LINES);
   }
 
   return { text: lines.join('\n') };
@@ -276,14 +283,89 @@ export function buildMessageBrief(context = {}) {
       `cwd:     ${cwd}`,
       `coord:   ${coordinator}`,
       `parties: ${parties}`,
+      ...buildScriptedTodoFocusLines(context),
       ...(autonomous ? [ '', autonomous ] : []),
-      ...(context.isCoordinator === true ? [ '', ...COORDINATOR_DELEGATION_NUDGE_LINES ] : []),
+      ...(context.isCoordinator === true
+        ? [ '', ...COORDINATOR_DELEGATION_NUDGE_LINES ]
+        : [ '', ...WORKER_DELEGATION_NUDGE_LINES ]),
       ...(context.suspensionWarning ? [ '', context.suspensionWarning ] : []),
       ...buildCompactionWarningLines(context),
       '',
       buildMessageBriefAnswerLine(context),
     ].join('\n'),
   };
+}
+
+// Owner Vision 2026-12-21 (§3.2, point 2): for a SCRIPTED agent, Brief B
+// declares the current work item every turn — the exact focus line from the
+// owner's requirement — and tells it what to do when the list has no focus or
+// no items. Unscripted agents keep the plain todo line and no forcing.
+function findTodoById(items, id) {
+  for (let item of Array.isArray(items) ? items : []) {
+    if (!item)
+      continue;
+    if (item.id === id)
+      return item;
+    let nested = findTodoById(item.children, id);
+    if (nested)
+      return nested;
+  }
+  return null;
+}
+
+function findFirstOpenTodo(items) {
+  // Post-order: the first open LEAF step is suggested (children before parent).
+  for (let item of Array.isArray(items) ? items : []) {
+    if (!item)
+      continue;
+    let nested = findFirstOpenTodo(item.children);
+    if (nested)
+      return nested;
+    if (item.status !== 'complete')
+      return item;
+  }
+  return null;
+}
+
+function describeTodoForFocus(item) {
+  let title = normalizeBriefString(item?.title);
+  let parts = [ title ];
+  let notes = normalizeBriefString(item?.notes);
+  if (notes !== '') parts.push(notes);
+  let done = normalizeBriefString(item?.definitionOfDone);
+  if (done !== '') parts.push(`definition of done: ${done}`);
+  let proof = normalizeBriefString(item?.requiredProof);
+  if (proof !== '') parts.push(`required proof: ${proof}`);
+  let text = parts.filter(Boolean).join(' — ');
+  return text.length > 300 ? `${text.slice(0, 297)}...` : text;
+}
+
+function buildScriptedTodoFocusLines(context = {}) {
+  let script = normalizeBriefString(context.agent?.[BEHAVIOR_SCRIPT_FIELD]);
+  if (script === '')
+    return [];
+
+  let items = Array.isArray(context.todoState?.items) ? context.todoState.items : [];
+  let focus = context.todoState?.focus || null;
+  let target = focus?.targetID ? findTodoById(items, focus.targetID) : null;
+  if (target) {
+    return [
+      '',
+      `You are currently working on TODO Item: ${describeTodoForFocus(target)}. Please stay focused on this. If you have concerns, or need assistance, please discuss them with the coordinator.`,
+    ];
+  }
+  if (items.length === 0) {
+    return [
+      '',
+      'Your todo list is empty. Plan your work as TODO items first (todo-add), then set focus on the next open item (todo-focus-set).',
+    ];
+  }
+  let nextOpen = findFirstOpenTodo(items);
+  return [
+    '',
+    'No TODO item is focused. Set focus on the next open todo item (todo-focus-set) before working on it.'
+      + (nextOpen ? ` Next open item: "${normalizeBriefString(nextOpen.title)}" (${nextOpen.id}).` : ''),
+  ];
 }
 
 // Stateful clue for autonomous (self-triggered) turns. `a07faa16` looped because

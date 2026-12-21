@@ -242,6 +242,33 @@ export const COORDINATOR_DELEGATION_NUDGE_LINES = [
   'looks like — to flesh it out, then keep the goal moving.',
 ];
 
+// Worker-only blocks (Owner Vision 2026-12-21 §3.1.3 — the non-coordinator
+// fork). Coordinators get COORDINATOR_PREAMBLE_LINES / _NUDGE; every
+// non-coordinator gets these instead. Workers own their assigned work and do
+// the work themselves; when they carry an Agentic Script they follow their todo
+// list step by step (the dynamic TODO-focus line rides Brief B).
+export const WORKER_PREAMBLE_LINES = [
+  '[WORKER ROLE — start / post-compaction / coordinator-change]',
+  'You are a worker agent. You own the work assigned to you and you do that',
+  'work yourself; you do not coordinate the team or route messages for it.',
+  'When you carry an Agentic Script, you are its runtime: follow your todo list',
+  'step by step and stay on the focused TODO item until it is done and proved.',
+  'Before you mark an item complete, verify its definition of done and record the',
+  'proof it requires — evidence you observed, never a claim you did not check.',
+  'If you have a concern, need a decision, or need assistance, raise it with your',
+  'coordinator (question-create) and keep going on whatever is unblocked.',
+  'Report the outcome plainly: what you completed, the evidence, and anything left',
+  'open or blocked.',
+];
+
+// Worker-only per-turn nudge, injected into Brief B every turn.
+export const WORKER_DELEGATION_NUDGE_LINES = [
+  'Worker check: stay on your focused TODO item — do not widen scope or start the',
+  'next item early. Verify the definition of done and record the required proof',
+  'before completing it. If you are blocked, uncertain, or need assistance, raise',
+  'it with your coordinator (question-create) and continue on unblocked work.',
+];
+
 export const MULTIPARTY_CHARACTER_NOTE_LINES = [
   'With 2+ parties present, lean on your character and speak only when your',
   'expertise adds value, or when a documented project rule is violated; otherwise',

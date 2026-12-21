@@ -52,6 +52,11 @@ export class AgentTodoStore {
       title,
       notes,
       now,
+      owner: input.owner,
+      cwd: input.cwd,
+      definitionOfDone: input.definitionOfDone ?? input.definition_of_done,
+      requiredProof: input.requiredProof ?? input.required_proof,
+      proof: input.proof ?? input.evidence,
     });
 
     let parentPath = null;
@@ -98,6 +103,19 @@ export class AgentTodoStore {
     if (hasNotes)
       target.item.notes = normalizeOptionalString(input.notes ?? input.description);
 
+    // Structured todo fields (Owner Vision 2026-12-21 §3.2): owner, cwd,
+    // definition of done, required proof, and recorded proof evidence.
+    if (Object.hasOwn(input, 'owner'))
+      target.item.owner = normalizeOptionalString(input.owner);
+    if (Object.hasOwn(input, 'cwd'))
+      target.item.cwd = normalizeOptionalString(input.cwd);
+    if (Object.hasOwn(input, 'definitionOfDone') || Object.hasOwn(input, 'definition_of_done'))
+      target.item.definitionOfDone = normalizeOptionalString(input.definitionOfDone ?? input.definition_of_done);
+    if (Object.hasOwn(input, 'requiredProof') || Object.hasOwn(input, 'required_proof'))
+      target.item.requiredProof = normalizeOptionalString(input.requiredProof ?? input.required_proof);
+    if (Object.hasOwn(input, 'proof') || Object.hasOwn(input, 'evidence'))
+      target.item.proof = normalizeOptionalString(input.proof ?? input.evidence);
+
     if (status)
       applyStatus(target.item, status, now);
 
@@ -115,6 +133,17 @@ export class AgentTodoStore {
 
     if (state.focus && focusMatches(state.focus, target))
       state.focus.name = target.item.title;
+
+    // Scripted step auto-advance (Owner Vision 2026-12-21 §3.2): completing the
+    // focused todo advances focus depth-first to the next open item, else clears
+    // focus when nothing remains.
+    if (input.advanceFocus === true
+      && target.item.status === 'complete'
+      && state.focus
+      && state.focus.targetID === target.item.id) {
+      let next = nextOpenFocusAfter(state.items, target.item.id);
+      state.focus = next ? createFocusFromPath(next.path, next.title, now) : null;
+    }
 
     return await this.saveTodoState({
       ...state,
@@ -220,11 +249,16 @@ export class AgentTodoStore {
   }
 }
 
-function createTodoItem({ id, title, notes = '', now }) {
+function createTodoItem({ id, title, notes = '', now, owner = '', cwd = '', definitionOfDone = '', requiredProof = '', proof = '' }) {
   return {
     id: normalizeRequiredString(id, 'id'),
     title: normalizeTitle(title),
     notes: normalizeOptionalString(notes),
+    owner: normalizeOptionalString(owner),
+    cwd: normalizeOptionalString(cwd),
+    definitionOfDone: normalizeOptionalString(definitionOfDone),
+    requiredProof: normalizeOptionalString(requiredProof),
+    proof: normalizeOptionalString(proof),
     status: 'pending',
     createdAt: now,
     updatedAt: now,
@@ -262,6 +296,11 @@ function normalizeTodoItem(item, now) {
     id: item.id.trim(),
     title,
     notes: normalizeOptionalString(item.notes),
+    owner: normalizeOptionalString(item.owner),
+    cwd: normalizeOptionalString(item.cwd),
+    definitionOfDone: normalizeOptionalString(item.definitionOfDone ?? item.definition_of_done),
+    requiredProof: normalizeOptionalString(item.requiredProof ?? item.required_proof),
+    proof: normalizeOptionalString(item.proof),
     status: item.status === 'complete' ? 'complete' : 'pending',
     createdAt: item.createdAt || now,
     updatedAt: item.updatedAt || item.createdAt || now,
@@ -343,6 +382,37 @@ function createFocusFromPath(path, name, setAt) {
 
 function pathOfNode(node) {
   return [ ...node.ancestors.map((ancestor) => ancestor.id), node.item.id ];
+}
+
+// The next open item in depth-first order after `completedID`: first open
+// child, else next open sibling, else next open ancestor sibling; null when the
+// list is exhausted. Used to advance focus step by step.
+function nextOpenFocusAfter(items, completedID) {
+  // Post-order (children before their parent): a parent item is the milestone
+  // that completes AFTER its child steps, so completing the last child advances
+  // to the parent, then to the next sibling branch.
+  let ordered = [];
+  let walk = (list, ancestors) => {
+    for (let item of Array.isArray(list) ? list : []) {
+      if (!item)
+        continue;
+      let path = [ ...ancestors, item.id ];
+      walk(item.children, path);
+      ordered.push({ id: item.id, path, title: item.title, status: item.status });
+    }
+  };
+  walk(items, []);
+
+  let index = ordered.findIndex((entry) => entry.id === completedID);
+  if (index < 0)
+    return null;
+
+  for (let cursor = index + 1; cursor < ordered.length; cursor += 1) {
+    if (ordered[cursor].status !== 'complete')
+      return ordered[cursor];
+  }
+
+  return null;
 }
 
 // Recursive lookup: returns the item plus its parent and ancestor chain, so
