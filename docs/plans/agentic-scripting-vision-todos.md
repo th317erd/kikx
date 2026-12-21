@@ -240,10 +240,14 @@ session-based — default configuration is assigned at agent create/edit time
   will set scripts as needed); keep crowns/scores as-is.
 - **Primary coordinator stays (owner ruling 2026-12-21):** the resolved primary
   coordinator routes messages and is in charge of the session — this is not
-  dropped. The `hasCoordinatorParties` (>=3 parties) check is a separate,
-  prose-only gate on Brief A's coordinator preamble; it does not affect the
-  coordinator role, resolution, or routing. Keep the gate as-is unless the
-  owner decides otherwise.
+  dropped. The `hasCoordinatorParties` (>=3 parties) check was a separate,
+  prose-only gate on Brief A's coordinator preamble; it did not affect the
+  coordinator role, resolution, or routing. **Dropped** (owner delegated to my
+  AGIS critical-thinking call, 2026-12-21): a coordinator agent ALWAYS gets the
+  coordinator preamble — the role is agent-level and the preamble carries the
+  team-building duty, which is most needed with 1-2 parties. Token cost is a
+  brief-once block. `hasCoordinatorParties` still gates the multiparty-silence
+  note only.
 
 ### 3.1.3 Role-based dynamic prompt layer (non-coordinator gap, scout 2026-12-21)
 
@@ -388,3 +392,7 @@ session-based — default configuration is assigned at agent create/edit time
 ## 6. Changelog
 
 - 2026-12-21 — plan created; P0 implemented (question summary rename).
+- 2026-12-21 — owner rulings folded: script steps bind 1:1 to todo items (one
+  cursor), coordinator resolution `filter(isCoordinator).sort(rank, created)`
+  walking ancestors, primary coordinator kept, no script backfill, P1 split
+  P1a-P1d, P4/P5 design-gated. Coordinator preamble party gate dropped.
