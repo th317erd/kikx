@@ -66,7 +66,9 @@ function makeFixture() {
       participantAgentIDs: TEAM.map((agent) => agent.id),
       coordinatorAgentID: COORDINATOR_ID,
     } ],
-    agents: TEAM.map((agent) => ({ ...agent })),
+    // Owner Vision 2026-12-21 (§3.1.2): coordinator is agent-level — the
+    // coordinator character carries the isCoordinator flag.
+    agents: TEAM.map((agent) => ({ ...agent, isCoordinator: agent.id === COORDINATOR_ID })),
   });
 }
 

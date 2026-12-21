@@ -1,6 +1,7 @@
 'use strict';
 
 import { AgentCreateTool, AgentUpdateTool } from './agent-tools.mjs';
+import { ScriptFromPlanTool } from './script-plan-tool.mjs';
 import { AskUserTool } from './ask-user-tool.mjs';
 import { QuestionListTool } from './question-list-tool.mjs';
 import {
@@ -110,6 +111,7 @@ export const BUILT_IN_TOOLS = [
   [ 'output-search', OutputSearchTool ],
   [ 'agent-list', AgentListTool ],
   [ 'agent-create', AgentCreateTool ],
+  [ 'script-from-plan', ScriptFromPlanTool ],
   [ 'agent-update', AgentUpdateTool ],
   [ 'session-list', SessionListTool ],
   [ 'session-create', SessionCreateTool ],

@@ -88,3 +88,5 @@ export {
   prepareScriptWorkspace,
   removeScriptWorkspace,
 } from './script-workspace.mjs';
+
+export { ScriptFromPlanTool } from './script-plan-tool.mjs';

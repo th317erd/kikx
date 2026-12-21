@@ -28,6 +28,9 @@ test('Agents is a main view scoped to the current session', async (t) => {
       { id: 'agent_iron', name: 'Iron-Hand', pluginID: 'test-agent', enabled: true },
       { id: 'agent_bennett', name: 'Mr. Bennett', pluginID: 'test-agent', enabled: true },
     ],
+    providers: [
+      { pluginID: 'test-agent', displayName: 'Test Agent', configFields: [] },
+    ],
     teams: [],
   });
   let browser = await chromium.launch({
