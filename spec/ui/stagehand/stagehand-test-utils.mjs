@@ -336,7 +336,10 @@ export async function startStagehandUIServer(options = {}) {
   let agents = Array.isArray(options.agents) ? options.agents : [];
   let teams = Array.isArray(options.teams) ? options.teams : [];
   let providers = Array.isArray(options.providers) ? options.providers : [];
-  let tokenUsage = options.tokenUsage || createTokenUsageStub(options.tokenUsageSnapshot || {});
+  let tokenUsage = options.tokenUsage || createTokenUsageStub(
+    options.tokenUsageSnapshot || {},
+    options.tokenUsageBySessionSnapshot || {},
+  );
   let frameRuntime = options.frameRuntime || new StagehandFrameRuntime({
     sessions: options.sessions || [],
     agents,
@@ -843,17 +846,33 @@ class StagehandFrameRuntime extends EventEmitter {
   }
 }
 
-function createTokenUsageStub(initialSnapshot = {}) {
+function createTokenUsageStub(initialSnapshot = {}, initialBySession = {}) {
+  // Mirrors production `TokenUsageTracker` (src/core/tokens/token-usage-tracker.mjs):
+  // the workspace snapshot AND the per-session attribution (`bySessionSnapshot`).
+  // The attribution is not decoration. `GET /api/v1/tokens` and every
+  // `tokens.updated` event publish `sessionTokenUsage`, and the status bar's
+  // token cell renders the SESSION-SCOPED sum whenever a session sits on the
+  // navigation stack (src/client/components/kikx-statusbar.mjs ->
+  // statusbar-stats.mjs `statusbarTokensUsed`). A stub without it left the cell
+  // at `0` forever, which is exactly how token-status-stagehand timed out at
+  // "5,678" (root-caused 2026-12-21: the harness was the liar, not the product).
   let emitter = new EventEmitter();
   let snapshot = initialSnapshot;
+  let bySession = initialBySession;
   emitter.snapshot = () => snapshot;
+  emitter.bySessionSnapshot = () => bySession;
   emitter.totalTokensUsed = () => totalTokensUsed(snapshot);
   emitter.load = async () => snapshot;
-  emitter.setSnapshot = (nextSnapshot) => {
+  emitter.setSnapshot = (nextSnapshot, nextBySession = null) => {
     snapshot = nextSnapshot || {};
+    // An omitted map keeps the previous attribution rather than silently
+    // emptying it: production never un-attributes tokens it already charged.
+    if (nextBySession)
+      bySession = nextBySession;
     emitter.emit('updated', {
       tokenUsage: snapshot,
       totalTokensUsed: totalTokensUsed(snapshot),
+      sessionTokenUsage: bySession,
     });
   };
   return emitter;

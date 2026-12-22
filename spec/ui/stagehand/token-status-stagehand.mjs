@@ -11,6 +11,38 @@ import {
   startStagehandUIServer,
 } from './stagehand-test-utils.mjs';
 
+// The tokens this turn spends, attributed to the session the thread view opens.
+//
+// These assertions were REWRITTEN on 2026-12-21 (defect: "Timed out waiting for
+// status bar token text: 5,678"). The old fixture attributed nothing to a
+// session, while the bar's token cell has been SCOPED since the owner's
+// 2026-12-19 change: with a session on top of the navigation stack it renders
+// `statusbarTokensUsed({ scopeSessionID, sessionTokenUsage })`
+// (src/client/components/kikx-statusbar.mjs, src/client/state/statusbar-stats.mjs),
+// which sums the per-session map and therefore rendered `0` — the workspace
+// aggregate was never what this cell shows. Production always publishes that map
+// (`TokenUsageTracker.bySessionSnapshot()`, src/core/tokens/token-usage-tracker.mjs:66,
+// riding every `updated` event at :130 and `GET /api/v1/tokens`), so the harness
+// was the thing that lied, not the product. The assertion VALUE is unchanged
+// (`1,234` then `5,678`); what changed is that the fixture now attributes those
+// tokens to `session_1`, which is the session the fixture serves and the thread
+// view pushes. Measured before the fix: cell text `0` while client state already
+// held `totalTokensUsed: 5678` and `sessionTokenUsage: {}`.
+const TOKEN_SERVICE_KEY = 'openai/chatgpt/codex-agent';
+const THREAD_SESSION_ID = 'session_1';
+
+function usageSnapshot(tokensUsed, updatedAt) {
+  return {
+    [TOKEN_SERVICE_KEY]: { tokensUsed, createdAt: 'first', updatedAt },
+  };
+}
+
+function attributedToThread(tokensUsed, updatedAt) {
+  return {
+    [THREAD_SESSION_ID]: usageSnapshot(tokensUsed, updatedAt),
+  };
+}
+
 test('Stagehand renders token totals in the bottom status bar', async (t) => {
   let chromePath = findChromeExecutable();
   if (!chromePath) {
@@ -28,13 +60,10 @@ test('Stagehand renders token totals in the bottom status bar', async (t) => {
   process.env.OPENAI_API_KEY = openAIAPIKey;
 
   let fixture = await startStagehandUIServer({
-    tokenUsageSnapshot: {
-      'openai/chatgpt/codex-agent': {
-        tokensUsed: 1234,
-        createdAt: 'first',
-        updatedAt: 'now',
-      },
-    },
+    tokenUsageSnapshot: usageSnapshot(1234, 'now'),
+    // Attribution is what the scoped cell reads; without it the cell shows the
+    // labelled zero row and this spec can only ever time out (see the note above).
+    tokenUsageBySessionSnapshot: attributedToThread(1234, 'now'),
   });
   let stagehand = new Stagehand({
     env: 'LOCAL',
@@ -64,13 +93,10 @@ test('Stagehand renders token totals in the bottom status bar', async (t) => {
     await page.waitForSelector('.kikx-statusbar__tokens', { timeout: 10000 });
     await waitForTokenText(page, '1,234');
 
-    fixture.tokenUsage.setSnapshot({
-      'openai/chatgpt/codex-agent': {
-        tokensUsed: 5678,
-        createdAt: 'first',
-        updatedAt: 'later',
-      },
-    });
+    fixture.tokenUsage.setSnapshot(
+      usageSnapshot(5678, 'later'),
+      attributedToThread(5678, 'later'),
+    );
     await waitForTokenText(page, '5,678');
 
     let text = await page.locator('.kikx-statusbar__tokens').first().textContent();
