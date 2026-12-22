@@ -226,17 +226,69 @@ Verification is **required by default and fail-closed**: `loadPlugins` admits a
 directory only after checking its `.kikx-sig` envelope, BEFORE the import —
 refused code never executes.
 
-- Sign: `node scripts/sign-plugin.mjs [--key <pem>] <pluginDir...>` — `--key`
-  defaults to `$KIKX_PLUGIN_SIGNING_PRIVATE_KEY_FILE`; `--all-bundled` signs
-  the repository's own plugins.
+- Sign: `node scripts/sign-plugin.mjs [--key <pem>] [--no-inventory] <pluginDir...>`
+  — `--key` defaults to `$KIKX_PLUGIN_SIGNING_PRIVATE_KEY_FILE`; `--all-bundled`
+  signs the repository's own plugins.
 - Trust anchors: `KIKX_PLUGIN_SIGNING_PUBLIC_KEYS`, comma-separated raw
   Ed25519 keys — publisher key plus operator keys, overlapping for rotation
   (the envelope `keyID` field is reserved for exactly that).
 - Mode: `required` for every real deployment; `unsafe` is a development-only
   bypass announced by a startup warning, the inventory's `signatureMode`, and
   a persistent Settings → Plugins banner.
-- Inventory `signed`: `true` under `required` (loaded implies verified),
-  honestly `null` under `unsafe` (load proves nothing there).
+- Inventory `signed`: `true` under `required` (loaded implies the envelope AND
+  the file inventory verified), honestly `null` under `unsafe` (load proves
+  nothing there).
+
+### Signed file inventory
+
+The envelope signs `manifest.json` and nothing else, so on its own it proves
+only that the MANIFEST is untouched: arbitrary files could be added to an
+already-signed directory and still load. `manifest.json` therefore also
+declares the directory contents, and that declaration is covered by the same
+signature:
+
+```json
+{
+  "name": "kikx-plugin-example",
+  "version": "1.0.0",
+  "files": [
+    { "path": "index.mjs", "bytes": 4821, "sha256": "9f2c…" },
+    { "path": "lib/helper.mjs", "bytes": 733, "sha256": "1a04…" }
+  ],
+  "exclude": [ "*.log" ]
+}
+```
+
+The default is inverted from "declare what to skip" to "declare what is
+there": every file present must be declared or the load is refused. `exclude`
+still exists, but it too is a signed declaration, so it expresses a
+publisher/operator decision rather than an attacker's. Excluded files are
+skipped, never silently treated as verified payload.
+
+| Refusal reason | Meaning |
+| --- | --- |
+| `signature:no-file-inventory` | Signed manifest carries no `files` block. |
+| `signature:inventory-malformed` | Entry is not `{path, bytes?, sha256}`, a path escapes the directory, `sha256` is not 64 hex chars, or a path is declared twice. |
+| `signature:undeclared-file` | A file is present that the manifest does not declare. |
+| `signature:missing-file` | A declared file is absent. |
+| `signature:file-digest-mismatch` | Declared file's bytes or sha256 differ from disk. |
+| `signature:unsafe-file-type` | Symlink or special file that is not excluded — a followed link would describe bytes the bundle never contained. |
+| `signature:inventory-too-large` | More than 20 000 files: a misconfigured plugin path (e.g. `/`) would otherwise become an unbounded read at boot. |
+
+`manifest.json` and `.kikx-sig` are never part of the payload inventory (the
+signature cannot cover itself). Re-signing an unchanged tree is
+byte-identical, so "byte-identical manifest" remains a meaningful statement.
+
+**Cost:** admission hashes every declared file, so N MB of plugin payload
+costs N MB of reads on every load, boot included. Keep heavy content — model
+weights, media — OUT of the plugin directory and behind a declared download
+(`models: [{id, bytes, sha256, source, license}]`); that is both cheaper here
+and the better supply-chain story. `unsafe` mode does no inventory work.
+
+**Migration for an existing signed fleet:** run
+`node scripts/sign-plugin.mjs <pluginDir>` for each plugin. A directory that is
+signed but declares no `files` block is refused by design — a signature that
+says nothing about the tree is not a claim worth trusting.
 
 ## Configuration keys
 
