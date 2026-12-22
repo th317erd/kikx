@@ -33,7 +33,8 @@ A full licence review with sources is at `/home/wyatt/sansfix-evidence/20261222-
 | `src/core/transcribe/model-catalog.mjs` | the models that may be downloaded, from the whisper.cpp conversions on Hugging Face, plus URL building, exact published byte counts and sha256 digests, and name validation |
 | `src/core/transcribe/model-manager.mjs` | download to `<model>.part` under an exclusive lock, verify, rename on completion, resume an interrupted transfer, never re-download a verified file |
 | `src/core/transcribe/whisper.mjs` | subprocess runner with timeout, ENOENT detection, and transcript normalisation |
-| `src/core/transcribe/transcribe-tools.mjs` | the `kikx:transcribe` tool: `{audio}`, `{download}`, `{listModels}`, `{restartDownload}` |
+| `src/core/transcribe/transcribe-tools.mjs` | the `kikx:transcribe` tool: `{audio}`, `{download}`, `{listModels}`, `{restartDownload}`, `{listLocal}`, `{import, from}` |
+| `src/core/transcribe/local-models.mjs` | find ggml models already on this machine and adopt one into the cache, verified against the published digest — no network |
 | `src/core/tools/register-built-in-tools.mjs` | registers it beside the other internal tools |
 
 `entry.mb` is a rounded MiB label for humans. `entry.bytes` and `entry.sha256` are the exact
@@ -71,6 +72,37 @@ A model file is a multi-hundred-megabyte binary from the network, so the manager
 
 A corrupt **complete** partial is deleted (it can never verify, so resuming is pointless); an
 interrupted partial is kept. "Keep" is for progress, "delete" is for poison.
+
+## Adopting a model that is already on disk
+
+Downloading is not the only way a model arrives. Anyone who has used whisper.cpp, Open Audible, or
+voxtype already has `ggml-*.bin` files, and re-fetching 1.5 GB of bytes that are sitting on the
+same disk is a waste an operator resents. So there are two distinct paths:
+
+| verb | what it does | network |
+| --- | --- | --- |
+| `{listLocal: true}` | find `ggml-*.bin` under the search roots, stat them, report which size matches a catalogue entry | none |
+| `{download: "base.en"}` | fetch from Hugging Face into the cache | yes |
+| `{import: "base.en", from: "<path>"}` | copy an existing local file into the cache **if its digest proves it is the published model** | none |
+
+`{listLocal}` only stats files — it never hashes them, because hashing a dozen 1.5 GB candidates
+takes longer than the download it is trying to avoid. So its answer is a *hint*: `sizeMatchesCatalogue`
+means "this could be model X", never "this is model X". `{import}` settles it by hashing the copy.
+
+Verification is **not** waived because the bytes are local. A file being on your disk is not
+evidence that it is the published model: a truncated copy, a different quantisation, and a file
+merely *named* `ggml-base.en.bin` all look like "a ggml file". `{import}` therefore obeys the same
+rules as a download — refuse a wrong length before copying gigabytes, hash the copy (not the
+source) before publishing, never leave a rejected file behind, and never overwrite a cache copy that
+already verifies.
+
+Search is bounded on purpose (`SEARCH_LIMITS`: depth 4, 4000 files, 200 results) and reports
+`truncated` when it hits its own ceiling, because "nothing found" and "stopped looking early" are
+different answers. Symlink loops and `.git`/`node_modules` are skipped.
+
+The default roots include the model cache, `~/whisper.cpp/models`, `~/OpenAudible`,
+`~/.local/share/voxtype`, `~/Downloads`, and `~/Projects`; `{listLocal}` accepts `searchPaths`
+to search somewhere else instead.
 
 ## Model directory
 

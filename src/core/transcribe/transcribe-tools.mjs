@@ -7,6 +7,8 @@
 //
 //   { audio: "<path>" }                  transcribe a file that already exists locally
 //   { download: "base.en" }              fetch a model, then (optionally) transcribe
+//   { listLocal: true }                  find ggml models already on this machine
+//   { import: "base.en", from: "<path>" } adopt one of them, verified against the published digest
 //
 // The tool never downloads implicitly. A missing model is reported with the catalogue entry that
 // would satisfy it, and the caller decides — because a tool call that silently pulls 1.6 GB from
@@ -15,6 +17,7 @@
 import { MODELS, DEFAULT_MODEL, assertModelName, describeModels, modelDownloadArgs } from './model-catalog.mjs';
 import { defaultModelDirectory, downloadModel, inspectModel } from './model-manager.mjs';
 import { transcribeFile, whisperBinary } from './whisper.mjs';
+import { importLocalModel, searchLocalModels } from './local-models.mjs';
 
 export class TranscribeTool {
   static pluginID = 'internal:transcribe';
@@ -32,6 +35,10 @@ export class TranscribeTool {
       download: { type: 'string', description: 'Download this model instead of transcribing' },
       restartDownload: { type: 'boolean', description: 'With download: discard any partial file and start from zero instead of resuming' },
       listModels: { type: 'boolean', description: 'Return the catalogue and what is present locally' },
+      listLocal: { type: 'boolean', description: 'Find whisper models that already exist on this machine (no network, no hashing)' },
+      from: { type: 'string', description: 'With import: path to an existing local ggml model file to adopt' },
+      import: { type: 'string', description: 'Adopt an existing local model as this catalogue name, verified by digest' },
+      searchPaths: { type: 'array', items: { type: 'string' }, description: 'With listLocal: directories to search instead of the defaults' },
     },
     additionalProperties: false,
   };
@@ -46,6 +53,8 @@ export class TranscribeTool {
   async _execute(params = {}) {
     if (params.listModels === true) return await this.list();
     if (params.download) return await this.download(params.download, { resume: params.restartDownload !== true });
+    if (params.listLocal === true) return await this.listLocal(params.searchPaths);
+    if (params.import) return await this.import(params.import, params.from);
     if (!params.audio) return { ok: false, reason: 'give audio to transcribe, download to fetch a model, or listModels' };
     return await this.transcribe(params);
   }
@@ -62,6 +71,36 @@ export class TranscribeTool {
       });
     }
     return { ok: true, directory: this.directory, binary: whisperBinary(this.env), models };
+  }
+
+  // The counterpart to list(): what is already here, without asking the network anything.
+  async listLocal(searchPaths) {
+    let found = await searchLocalModels({
+      ...(Array.isArray(searchPaths) && searchPaths.length ? { roots: searchPaths } : {}),
+    });
+    return {
+      ok: true,
+      directory: this.directory,
+      // Present the same catalogue view list() gives, so a caller can compare the two answers.
+      models: await this.list().then((r) => r.models),
+      local: found.results,
+      searchedRoots: found.roots,
+      // True when the walk hit its own ceiling. Said out loud because "nothing found" and "stopped
+      // looking early" are very different answers to an operator.
+      truncated: found.truncated,
+      filesSeen: found.filesSeen,
+    };
+  }
+
+  // Adopt a local file into the cache. Verification is not waived because the bytes are local — the
+  // published digest decides, exactly as it does after a download.
+  async import(name, from) {
+    let model = assertModelName(name);
+    if (!from) return { ok: false, reason: 'import needs "from": the path of an existing local model file' };
+    let result = await importLocalModel({
+      name: model, source: from, directory: this.directory, ...modelDownloadArgs(model),
+    });
+    return { ok: true, model, ...result };
   }
 
   async download(name, { resume = true } = {}) {
