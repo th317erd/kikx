@@ -12,7 +12,7 @@
 // would satisfy it, and the caller decides — because a tool call that silently pulls 1.6 GB from
 // the network is a surprise nobody wants in an agent loop.
 
-import { MODELS, DEFAULT_MODEL, assertModelName, describeModels, modelURL } from './model-catalog.mjs';
+import { MODELS, DEFAULT_MODEL, assertModelName, describeModels, modelDownloadArgs } from './model-catalog.mjs';
 import { defaultModelDirectory, downloadModel, inspectModel } from './model-manager.mjs';
 import { transcribeFile, whisperBinary } from './whisper.mjs';
 
@@ -60,10 +60,10 @@ export class TranscribeTool {
 
   async download(name) {
     let model = assertModelName(name);
-    let entry = MODELS[model];
+    // Every expectation comes from the catalogue via modelDownloadArgs(). Nothing here is derived
+    // from entry.mb: a rounded MiB figure is a label for a human, never an expected byte count.
     let result = await downloadModel({
-      name: model, fileName: entry.file, url: modelURL(model), directory: this.directory,
-      expectedBytes: entry.mb * 1024 * 1024, fetchImpl: this.fetchImpl,
+      ...modelDownloadArgs(model), directory: this.directory, fetchImpl: this.fetchImpl,
     });
     return { ok: true, model, ...result };
   }
