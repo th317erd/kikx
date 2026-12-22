@@ -140,3 +140,82 @@ test('Puppeteer: minimized tool frames SHOW a summary row + expandable Details',
     await fixture.close?.();
   }
 });
+
+// Owner report 2026-12-22 (screenshot): shell frames used to be inline-block
+// rows that wrapped, then a long command preview drove each minimized frame to
+// the 78%/960px cap so they stacked one per line and looked block-level. The
+// minimized pill is still inline-block and must wrap side-by-side.
+test('Puppeteer: long-command minimized shell frames stay compact and wrap side-by-side', async (t) => {
+  const chromePath = findChromeExecutable();
+  if (!chromePath) {
+    t.skip('Puppeteer minimized-details coverage requires Chrome');
+    return;
+  }
+
+  const longA = 'cd /home/wyatt/Projects/kikx && grep -rln "\\.kikx-sig\\|signPluginSignature" spec/ | sort && echo "===MODE required in specs===" && grep -rn KIKX_PLUGIN_SIGNATURE_MODE spec | head -20';
+  const longB = 'cd /home/wyatt/Projects/kikx && node --test spec/core/plugins/plugin-signature-spec.mjs spec/core/plugins/plugin-loader-signature-spec.mjs';
+  const fixture = await startStagehandUIServer({
+    sessions: [ { id: SESSION, title: 'Minimized Wrap', messageCount: 20 } ],
+    agents: [ { id: 'agent_1', name: 'Avatar', pluginID: 'test-agent', enabled: true } ],
+  });
+  fixture.frameRuntime.framesBySessionID.set(SESSION, [
+    ...Array.from({ length: 18 }, (_value, index) => ({
+      id: `wrap_m_${index + 1}`,
+      type: 'AgentMessage',
+      sessionID: SESSION,
+      interactionID: `mv_w_${index + 1}`,
+      authorType: 'agent',
+      authorID: 'agent_1',
+      authorDisplayName: 'SansFix',
+      hidden: false,
+      deleted: false,
+      order: index + 1,
+      timestamp: 1793328600000000 + (index + 1) * 1000000,
+      createdAt: 1793328600000000 + (index + 1) * 1000000,
+      updatedAt: 1793328600000000 + (index + 1) * 1000000,
+      content: { text: `Message ${index + 1}: ${'words '.repeat(6)}` },
+    })),
+    { ...execFrame('wrap_tool_1', 50, longA), id: 'wrap_tool_1' },
+    { ...execFrame('wrap_tool_2', 51, longB), id: 'wrap_tool_2' },
+  ]);
+
+  const browser = await puppeteer.launch({
+    executablePath: chromePath,
+    headless: process.env.KIKX_PUPPETEER_HEADLESS === '0' ? false : 'new',
+    args: [ '--no-sandbox', '--disable-setuid-sandbox' ],
+  });
+
+  try {
+    const page = await browser.newPage();
+    await page.setViewport({ width: 1400, height: 800 });
+    await page.evaluateOnNewDocument(() => {
+      sessionStorage.setItem('kikx.auth.session', JSON.stringify({ token: 't', refresh_token: 'r', expires_at: Date.now() + 86_400_000 }));
+    });
+    await page.goto(`http://127.0.0.1:${new URL(fixture.baseURL).port}/?session=${SESSION}`, { waitUntil: 'domcontentloaded', timeout: 15000 });
+    await page.waitForSelector('kikx-frame-item[data-frame-type="ShellToolFrame"]', { timeout: 15000 });
+    await waitForScrollviewSettled(page);
+
+    const layout = await page.evaluate(() => [ ...document.querySelectorAll('kikx-frame-item[data-frame-type="ShellToolFrame"]') ]
+      .map((element) => {
+        const style = getComputedStyle(element);
+        const rect = element.getBoundingClientRect();
+        return {
+          display: style.display,
+          width: Math.round(rect.width),
+          x: Math.round(rect.x),
+          y: Math.round(rect.y),
+        };
+      }));
+
+    assert.equal(layout.length, 2);
+    for (let item of layout) {
+      assert.equal(item.display, 'inline-block', 'a minimized shell frame stays an inline-block element');
+      assert.ok(item.width <= 420, `a long command must not inflate the minimized pill to a block row (width=${item.width})`);
+    }
+    assert.ok(Math.abs(layout[0].y - layout[1].y) <= 2, `two compact shell frames should share a row, got y=${layout.map((entry) => entry.y).join(',')}`);
+    assert.ok(layout[1].x > layout[0].x, 'the second compact frame wraps beside the first');
+  } finally {
+    await browser.close();
+    await fixture.close?.();
+  }
+});

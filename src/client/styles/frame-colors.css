@@ -426,11 +426,20 @@
    whole disclosure to a bare meta pill; measured 0x0 on kikx3 frame
    99d61526). Minimized now only means: inline pill sizing, no timestamp,
    no quick-actions rail, details BODY still lazy until the row is opened.
-   Clicking the meta header still promotes the frame to its full card. */
+   Clicking the meta header still promotes the frame to its full card.
+
+   Owner report 2026-12-22 ("Shell frames USED to be inline-block elements,
+   that would wrap... HOW and WHEN did they turn into BLOCK-level elements?"):
+   the frame itself is still display:inline-block, but since the summary row
+   became visible the nowrap shell-command preview drives the shrink-to-fit
+   width to the old 78%/960px cap, so every minimized shell row filled a line
+   and wrapped one-per-row (looking block-level). Cap the minimized pill at a
+   compact width so long commands ellipsize and the rows wrap side-by-side
+   again; the full command remains in the summary/expanded body. */
 .kikx-frame--minimized {
   display: inline-block;
   width: auto;
-  max-width: min(78%, 960px);
+  max-width: min(100%, 20rem);
   margin: 0 8px 8px 0;
   vertical-align: top;
 }
