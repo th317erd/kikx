@@ -18,8 +18,14 @@ import { MODELS, DEFAULT_MODEL, assertModelName, describeModels, modelDownloadAr
 import { defaultModelDirectory, downloadModel, inspectModel } from './model-manager.mjs';
 import { transcribeFile, whisperBinary } from './whisper.mjs';
 import { importLocalModel, searchLocalModels } from './local-models.mjs';
+import { PluginInterface } from '../plugins/plugin-interface.mjs';
 
-export class TranscribeTool {
+// Extends PluginInterface because PluginRegistry.registerTool() throws
+// `Tool "kikx:transcribe" must extend PluginInterface` otherwise, and that throw aborted
+// registerBuiltInTools() during server startup, leaving the tool unregistered. Registration is the
+// whole reason: with riskLevel 'none' below, checkPermissions() returns immediately, so inheriting
+// adds the execute()/_execute() contract but no permission gate of its own.
+export class TranscribeTool extends PluginInterface {
   static pluginID = 'internal:transcribe';
   static featureName = 'transcribe';
   static displayName = 'Transcribe audio';
@@ -44,7 +50,7 @@ export class TranscribeTool {
   };
 
   constructor(context = {}) {
-    this.context = context;
+    super(context);
     this.directory = context.modelDirectory || defaultModelDirectory();
     this.env = context.env || process.env;
     this.fetchImpl = context.fetchImpl || globalThis.fetch;
@@ -126,7 +132,7 @@ export class TranscribeTool {
           ...(found.partialBytes ? { partialBytes: found.partialBytes, note: 'a partial download is present and will resume' } : {}) },
       };
     }
-    let result = transcribeFile({ binary: whisperBinary(this.env), model: found.path, file: audio, language });
+    let result = await transcribeFile({ binary: whisperBinary(this.env), model: found.path, file: audio, language });
     return { ok: result.ok, model: name, audio, ...(result.ok ? { text: result.text } : { reason: result.reason }) };
   }
 }

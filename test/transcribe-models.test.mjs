@@ -114,6 +114,47 @@ test('transcribing without the model reports the exact fix', async () => {
   assert.ok(result.suggestion.sizeMB > 0);
 });
 
+// ---------------------------------------------------------------------------
+// Regression: the SUCCESS path of the one agent-facing verb.
+//
+// Every other test above stops at a refusal, so the suite was green while a real call returned
+// { ok: undefined, model, audio } — transcribeFile() is promise-shaped and transcribe() had lost
+// its await. This drives the tool with a stub engine so the success path is actually covered,
+// without needing whisper.cpp or a 75 MB model on the test host.
+test('transcribe returns the transcript text from the engine, not an unawaited promise', async () => {
+  let directory = await mkdtemp(path.join(tmpdir(), 'kikx-transcribe-'));
+  let entry = MODELS[DEFAULT_MODEL];
+  await writeFile(path.join(directory, entry.file), 'fake-weights');
+
+  let bin = path.join(directory, 'fake-whisper');
+  await writeFile(bin, '#!/bin/sh\necho " And so my fellow Americans."\nexit 0\n', { mode: 0o755 });
+
+  let tool = new TranscribeTool({ modelDirectory: directory, env: { KIKX_WHISPER_BIN: bin } });
+  let result = await tool._execute({ audio: '/tmp/jfk.wav' });
+
+  assert.equal(result.ok, true, 'a successful transcription must report ok:true, not undefined');
+  assert.equal(result.text, 'And so my fellow Americans.');
+  assert.equal(result.model, DEFAULT_MODEL);
+  assert.equal(result.audio, '/tmp/jfk.wav');
+});
+
+// The failure half of the same path: an engine error must surface as ok:false + a reason, so a
+// caller is never handed the same shapeless object the missing-await bug produced.
+test('a failing engine reports ok:false with a reason', async () => {
+  let directory = await mkdtemp(path.join(tmpdir(), 'kikx-transcribe-'));
+  let entry = MODELS[DEFAULT_MODEL];
+  await writeFile(path.join(directory, entry.file), 'fake-weights');
+
+  let bin = path.join(directory, 'fake-whisper');
+  await writeFile(bin, '#!/bin/sh\necho "boom: bad model" 1>&2\nexit 1\n', { mode: 0o755 });
+
+  let tool = new TranscribeTool({ modelDirectory: directory, env: { KIKX_WHISPER_BIN: bin } });
+  let result = await tool._execute({ audio: '/tmp/jfk.wav' });
+
+  assert.equal(result.ok, false);
+  assert.match(result.reason, /bad model/);
+});
+
 test('listModels answers offline for every catalogue entry', async () => {
   let directory = await mkdtemp(path.join(tmpdir(), 'kikx-transcribe-'));
   let tool = new TranscribeTool({ modelDirectory: directory });
