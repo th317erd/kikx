@@ -1,6 +1,6 @@
 # kikx-transcribe — local Whisper transcription as an internal plugin
 
-Status: **first slice implemented, not yet wired into a release.** Tool `kikx:transcribe` with model
+Status: **current** (first slice implemented, not yet wired into a release). Tool `transcribe` with model
 catalogue, verified download, and whisper.cpp invocation.
 
 ## Why it lives in the core repo
@@ -25,7 +25,7 @@ So: catalogue in code, explicit download, size recorded per entry, atomic publis
 | `src/core/transcribe/model-catalog.mjs` | the models that may be downloaded, from the whisper.cpp conversions on Hugging Face, plus URL building and name validation |
 | `src/core/transcribe/model-manager.mjs` | download to `<name>.part-<pid>`, rename on completion, never re-download a verified file, optional sha256 verification |
 | `src/core/transcribe/whisper.mjs` | subprocess runner with timeout, ENOENT detection, and transcript normalisation |
-| `src/core/transcribe/transcribe-tools.mjs` | the `kikx:transcribe` tool: `{audio}`, `{download}`, `{listModels}` |
+| `src/core/transcribe/transcribe-tools.mjs` | the `transcribe` tool: `{audio}`, `{download}`, `{listModels}` |
 | `src/core/tools/register-built-in-tools.mjs` | registers it beside the other internal tools |
 
 ## Model directory

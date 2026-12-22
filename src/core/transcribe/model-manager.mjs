@@ -18,12 +18,10 @@ import { createWriteStream, existsSync } from 'node:fs';
 import { mkdir, rename, rm, stat } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
+import { defaultWhisperModelDirectory } from '../config/transcribe-config.mjs';
 
 export function defaultModelDirectory() {
-  let base = process.env.KIKX_TRANSCRIBE_MODEL_DIR;
-  if (base) return base;
-  let home = process.env.HOME || process.env.USERPROFILE || '.';
-  return path.join(home, '.cache', 'kikx', 'whisper');
+  return defaultWhisperModelDirectory();
 }
 
 export function modelPath(name, { directory = defaultModelDirectory(), fileName } = {}) {
