@@ -21,6 +21,7 @@ import {
   TagUpdateTool,
 } from './tag-tools.mjs';
 import { OcrTool } from './ocr-tool.mjs';
+import { registerTranscribeTools } from '../transcribe/transcribe-tools.mjs';
 import { ExecScriptTool } from './exec-script-tool.mjs';
 import { FeedbackReportTool } from './feedback-tool.mjs';
 import {
@@ -183,6 +184,10 @@ const BUILT_IN_FRAME_COMPONENTS = [
 export function registerBuiltInTools(pluginRegistry) {
   if (!pluginRegistry?.registerTool)
     throw new TypeError('registerBuiltInTools() requires a plugin registry');
+
+  // Transcription is its own internal namespace: it brings a model catalogue and a download
+  // surface with it, which the flat tool list above does not model.
+  registerTranscribeTools(pluginRegistry);
 
   for (let [name, ToolClass] of BUILT_IN_TOOLS) {
     if (!pluginRegistry.getTool?.(name))
