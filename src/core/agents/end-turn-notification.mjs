@@ -69,11 +69,11 @@ export async function notifyCoordinatorOfEndTurn({
     return { posted: false, reason: 'no-parent-coordinator', coordinatorChain: candidates };
 
   let target = candidates[0];
-  // A coordinator that also holds the same role in an ancestor session belongs
-  // to that ancestor, not to a child-scoped run. Without this, a child worker
-  // wakes the parent coordinator inside the child, and the parent session never
-  // gets the completion notice it is waiting for.
-  target = candidates.filter((entry) => entry.agentID === target.agentID).at(-1) || target;
+  // Keep the notice in the child session where the coordinator is already a
+  // participant. Promoting it to the furthest ancestor that happens to share
+  // the same coordinator wakes that agent in the parent session and lets it
+  // continue the child's work there, visibly merging parent and child work
+  // (owner incident 2026-12-23: Kikx2 showed the child task's Molly work).
 
   let text = buildEndTurnNotice({ agentID, sessionID, summary: body, reason });
   let result = await postMessage({
@@ -131,9 +131,10 @@ function participantAgentIDsOf(session) {
 //   1. the agent that tried to use it — the triggering frame's agent author,
 //      or the session creator (`createdByAgentID`);
 //   2. otherwise the nearest non-self coordinator on the authority chain.
-// For the creator/author, prefer the furthest ancestor session that still
-// contains them: a parent coordinator must be woken in the parent session it
-// owns, not inside the child run whose failure it needs to correct.
+// For the creator/author, use the nearest session on the chain where they
+// participate. A coordinator who also participates in the parent must be woken
+// in the child session where the failing bot ran; promoting the notice to the
+// parent would make that agent continue child work in the parent session.
 export async function resolveAgentErrorNoticeTarget({
   context = {},
   agentID = '',
@@ -169,8 +170,10 @@ export async function resolveAgentErrorNoticeTarget({
     let containingSessionID = '';
     for (let chainSessionID of chain) {
       let record = lookups.getSession(chainSessionID);
-      if (participantAgentIDsOf(record).includes(actorID))
+      if (participantAgentIDsOf(record).includes(actorID)) {
         containingSessionID = chainSessionID;
+        break;
+      }
     }
     if (containingSessionID) {
       return {
@@ -193,7 +196,6 @@ export async function resolveAgentErrorNoticeTarget({
     return null;
 
   let target = candidates[0];
-  target = candidates.filter((entry) => entry.agentID === target.agentID).at(-1) || target;
   return { targetAgentID: target.agentID, targetSessionID: target.sessionID, via: 'coordinator' };
 }
 

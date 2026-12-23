@@ -171,7 +171,13 @@ test('a coordinator already present in the child session is notified there', asy
   assert.equal(result.coordinatorSessionID, 'child');
 });
 
-test('a coordinator that also coordinates the parent is notified in the parent session', async () => {
+test('a coordinator shared with the parent is notified inside the child session, never the parent', async () => {
+  // Owner incident 2026-12-23: MiMo ended its turn in child session
+  // "molly self-exclusion lab"; the shared coordinator Marie also participates
+  // in Kikx2. Promoting the notice to the furthest ancestor session woke Marie
+  // in Kikx2 and made her continue the child task in the parent session, so the
+  // two sessions appeared merged. The nearest coordinator occurrence (child)
+  // owns the worker's completion notice.
   let sessions = [
     session({
       id: 'child',
@@ -195,17 +201,19 @@ test('a coordinator that also coordinates the parent is notified in the parent s
     summary: 'Child work complete.',
     postMessage: async (input) => {
       posts.push(input);
-      return { frame: { id: 'parent-notice' } };
+      return { frame: { id: 'child-notice' } };
     },
   });
 
   assert.equal(result.posted, true);
   assert.equal(result.coordinatorAgentID, 'same-bot');
-  assert.equal(result.coordinatorSessionID, 'parent');
+  assert.equal(result.coordinatorSessionID, 'child');
   assert.equal(posts.length, 1);
-  assert.equal(posts[0].sessionID, 'parent');
+  assert.equal(posts[0].sessionID, 'child');
   assert.equal(posts[0].targetAgentID, 'same-bot');
   assert.equal(posts[0].sourceSessionID, 'child');
+  assert.equal(posts.some((post) => post.sessionID === 'parent'), false,
+    'a child completion notice must never wake the shared coordinator in the parent session');
 });
 
 test('the highest coordinator does not message itself', async () => {

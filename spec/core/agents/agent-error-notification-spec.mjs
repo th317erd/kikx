@@ -50,7 +50,7 @@ test('the error notice carries the failing bot, session, exact error payload and
   assert.match(text, /Do not wait for a completion notice — this failure is the notice/);
 });
 
-test('the creator/author is woken in the parent session with the sub-agent failure', async () => {
+test('the creator/author is woken in the child session where they participate with the sub-agent failure', async () => {
   let sessions = [
     {
       id: 'child',
@@ -88,11 +88,11 @@ test('the creator/author is woken in the parent session with the sub-agent failu
 
   assert.equal(result.posted, true);
   assert.equal(result.targetAgentID, 'zav');
-  assert.equal(result.targetSessionID, 'parent', 'the parent session owns the creator, not the failing child');
+  assert.equal(result.targetSessionID, 'child', 'the creator participates in the child; waking them in the parent would continue child work there');
   assert.equal(result.via, 'author');
   assert.equal(result.frameID, 'notice-frame');
   assert.equal(posts.length, 1);
-  assert.equal(posts[0].sessionID, 'parent');
+  assert.equal(posts[0].sessionID, 'child');
   assert.equal(posts[0].targetAgentID, 'zav');
   assert.equal(posts[0].sourceSessionID, 'child');
   assert.equal(posts[0].sourceFrameID, 'assign-frame');
@@ -136,7 +136,7 @@ test('the session creator is woken when the triggering frame is a user message',
 
   assert.equal(result.posted, true);
   assert.equal(result.targetAgentID, 'zav');
-  assert.equal(result.targetSessionID, 'parent');
+  assert.equal(result.targetSessionID, 'child');
   assert.equal(result.via, 'creator');
 });
 
@@ -159,6 +159,61 @@ test('without a creator the nearest non-self coordinator is notified in their ow
     agentID: 'worker',
     sessionID: 'child',
     runtime,
+  });
+
+  assert.equal(target.targetAgentID, 'coord');
+  assert.equal(target.targetSessionID, 'child');
+  assert.equal(target.via, 'coordinator');
+});
+
+test('a creator who only participates in the parent is woken in the parent session', async () => {
+  let sessions = [
+    {
+      id: 'child',
+      parentSessionID: 'parent',
+      createdByAgentID: 'zav',
+      participantAgentIDs: [ 'mimo' ],
+    },
+    { id: 'parent', parentSessionID: null, participantAgentIDs: [ 'zav' ] },
+  ];
+  let agents = [
+    { id: 'zav', name: 'Zav', isCoordinator: true, enabled: true, createdAt: 1 },
+    { id: 'mimo', name: 'MiMo', isCoordinator: false, enabled: true, createdAt: 2 },
+  ];
+  let target = await resolveAgentErrorNoticeTarget({
+    context: {
+      agent: { id: 'mimo' },
+      session: sessions[0],
+      frame: { id: 'assign-frame', authorType: 'agent', authorID: 'zav' },
+    },
+    agentID: 'mimo',
+    sessionID: 'child',
+    runtime: runtimeFor(sessions, agents),
+  });
+
+  assert.equal(target.targetAgentID, 'zav');
+  assert.equal(target.targetSessionID, 'parent');
+  assert.equal(target.via, 'author');
+});
+
+test('a coordinator who only participates in the parent is notified in the parent session', async () => {
+  let sessions = [
+    { id: 'child', parentSessionID: 'parent', participantAgentIDs: [ 'worker' ] },
+    { id: 'parent', parentSessionID: null, participantAgentIDs: [ 'coord' ] },
+  ];
+  let agents = [
+    { id: 'coord', name: 'Coord', isCoordinator: true, enabled: true, createdAt: 1 },
+    { id: 'worker', name: 'Worker', isCoordinator: false, enabled: true, createdAt: 2 },
+  ];
+  let target = await resolveAgentErrorNoticeTarget({
+    context: {
+      agent: { id: 'worker' },
+      session: sessions[0],
+      frame: { id: 'f', authorType: 'user', authorID: 'wyatt' },
+    },
+    agentID: 'worker',
+    sessionID: 'child',
+    runtime: runtimeFor(sessions, agents),
   });
 
   assert.equal(target.targetAgentID, 'coord');

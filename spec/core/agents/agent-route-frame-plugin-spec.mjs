@@ -1946,7 +1946,7 @@ test('AgentRouteFramePlugin routes individual agent failures without stopping ot
   );
 });
 
-test('a failing sub-agent notifies and wakes its creator in the parent session with the exact error', async () => {
+test('a failing sub-agent notifies and wakes its creator in the child session where they participate with the exact error', async () => {
   let runtime = createRuntime({
     agents: new Map([
       [ 'agent_zav', {
@@ -1991,10 +1991,16 @@ test('a failing sub-agent notifies and wakes its creator in the parent session w
   });
   await new Promise((resolve) => setTimeout(resolve, 25));
 
-  let parentFrames = await runtime.listFrames('ses_1');
-  let notice = parentFrames.find((frame) => frame.type === 'AgentMessage' && frame.authorID === 'agent_mimo');
-  assert.ok(notice, 'the parent session must receive an error notice authored by the failing sub-agent');
+  let childFrames = await runtime.listFrames('ses_child');
+  let notice = childFrames.find((frame) => frame.type === 'AgentMessage'
+    && frame.authorID === 'agent_mimo'
+    && /Bot MiMo \(agent_mimo\) in session ses_child FAILED/.test(frame.content?.text || ''));
+  assert.ok(notice, 'the child session must receive an error notice authored by the failing sub-agent');
   assert.equal(notice.targetAgentID, 'agent_zav');
+  let parentFrames = await runtime.listFrames('ses_1');
+  assert.equal(parentFrames.some((frame) => frame.type === 'AgentMessage'
+    && /Bot MiMo \(agent_mimo\) in session ses_child FAILED/.test(frame.content?.text || '')), false,
+    'the parent session must not receive the child sub-agent error notice');
   assert.match(notice.content.text, /Bot MiMo \(agent_mimo\) in session ses_child FAILED/);
   assert.match(notice.content.text, /provider exploded/);
   assert.match(notice.content.text, /Do not wait for a completion notice/);
