@@ -246,3 +246,48 @@ test('clearing a sent draft waits for an in-flight save before deleting it', asy
   assert.deepEqual(requests.map((request) => request.method), [ 'PUT', 'DELETE' ]);
   assert.equal(readLocalComposerDraft('ses_1'), null);
 });
+
+test('a newer local draft wins over an older stale server draft regardless of draftID', async () => {
+  installStorage();
+  let localText = 'fresh local text typed while offline';
+  writeLocalComposerDraft('ses_1', { draftID: 'local_new', text: localText });
+  // Simulate real frame timestamps: server microseconds from days ago, local ms now.
+  let oldServerUpdatedAt = (Date.now() - 7 * 24 * 60 * 60 * 1000) * 1000;
+  let { app, textarea } = createApp({
+    getResult: {
+      data: {
+        drafts: [
+          { draftID: 'old_server', text: 'ancient partial server draft', updatedAt: oldServerUpdatedAt },
+        ],
+      },
+    },
+  });
+
+  await activateComposerDraftSession(app, 'ses_1');
+
+  assert.equal(textarea.value, localText, 'the newer local draft must not be overwritten by an old server row');
+  assert.equal(app._state.draft, localText);
+  assert.equal(readLocalComposerDraft('ses_1').text, localText);
+});
+
+test('re-rendering the active session never rehydrates drafts from storage or server', async () => {
+  installStorage();
+  writeLocalComposerDraft('ses_1', { draftID: 'local_after_send', text: 'already sent, must not come back' });
+  let requests = [];
+  let { app, textarea } = createApp({
+    activeSessionID: 'ses_1',
+    getResult: { data: { drafts: [ { draftID: 'old', text: 'stale server draft', updatedAt: 1 } ] } },
+  });
+  app._getJSON = async (url) => {
+    requests.push(url);
+    return { data: { drafts: [ { draftID: 'old', text: 'stale server draft', updatedAt: 1 } ] } };
+  };
+  app._state.draft = '';
+  textarea.value = '';
+
+  await activateComposerDraftSession(app, 'ses_1');
+
+  assert.equal(requests.length, 0, 'same-session re-render must not fetch composer drafts');
+  assert.equal(textarea.value, '', 'same-session re-render must not dump a stored draft into the composer');
+  assert.equal(app._state.draft, '');
+});

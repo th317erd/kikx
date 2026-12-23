@@ -467,11 +467,14 @@ export async function handleSessionRoutes({ request, response, url, context }) {
         throw httpError(400, 'text is required');
 
       let draftID = normalizeMessageDraftID(body.draftID);
+      let clientMessageID = normalizeMessageDraftID(body.clientMessageID);
       let account = await getRequestAccount(context, request);
       let messageInput = {
         text: body.text,
         userID: account?.id || body.userID || body.authorID || null,
         ...(draftID ? { draftID } : {}),
+        ...(clientMessageID ? { clientMessageID } : {}),
+        ...(body.retry === true ? { retry: true } : {}),
         // The frame is committed and flushed before this point. Do not make
         // the HTTP response wait for the agent router to pick it up; the client
         // already has the durable frame and SSE will deliver the agent output.

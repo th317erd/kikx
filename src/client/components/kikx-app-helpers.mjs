@@ -1,9 +1,31 @@
 'use strict';
 
 export async function readResponse(response) {
-  let body = await response.json();
-  if (!response.ok)
-    throw new Error(body?.error?.message || `HTTP ${response.status}`);
+  let text = '';
+  try {
+    text = await response.text();
+  } catch (_error) {
+    text = '';
+  }
+
+  let body = null;
+  if (text.trim() !== '') {
+    try {
+      body = JSON.parse(text);
+    } catch (_error) {
+      let preview = text.trim().slice(0, 160).replace(/\s+/g, ' ');
+      let parseError = new Error(`HTTP ${response.status}: unexpected non-JSON response${preview ? ` (${preview})` : ''}`);
+      parseError.status = response.status;
+      parseError.nonJSON = true;
+      throw parseError;
+    }
+  }
+
+  if (!response.ok) {
+    let error = new Error(body?.error?.message || `HTTP ${response.status}`);
+    error.status = response.status;
+    throw error;
+  }
 
   return body;
 }

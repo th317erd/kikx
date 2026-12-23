@@ -121,6 +121,8 @@ export function createComposerDraftController(sessionID) {
     localTimer: null,
     localRevision: 0,
     localSavedRevision: 0,
+    pendingClientMessageID: null,
+    pendingClientMessageText: '',
     mutations: createMutationLedger({ scope: 'composer', owner: sessionID }),
   };
 }
@@ -143,10 +145,21 @@ export function getComposerDraftController(app, sessionID) {
   return controller;
 }
 
+function draftTimestampMs(value) {
+  let number = Number(value) || 0;
+  // Server frame timestamps are microseconds; localStorage uses Date.now() ms.
+  return number > 1e14 ? Math.floor(number / 1000) : number;
+}
+
 export async function activateComposerDraftSession(app, sessionID = app._state.selectedSessionID) {
   if (!sessionID)
     return null;
-  if (app._activeComposerDraftSessionID === sessionID && app.querySelector?.('textarea[name="message"]'))
+  // Hydration is a SESSION ACTIVATION step, not a render step. A full shell
+  // rebuild (including the one an SSE reconnect's loadSessions() triggers while
+  // the user is idle) must never re-read localStorage/server drafts and dump an
+  // old partial/sent draft into the composer. The in-memory controller and
+  // render snapshot own the text for the rest of the active session.
+  if (app._activeComposerDraftSessionID === sessionID)
     return null;
 
   let previousSessionID = app._activeComposerDraftSessionID || null;
@@ -212,12 +225,16 @@ export async function activateComposerDraftSession(app, sessionID = app._state.s
     }
 
     if (latest?.text) {
-      let useLocal = local
-        && local.draftID
-        && latest.draftID
-        && local.draftID === latest.draftID
+      // Compare timestamps in the SAME unit: server timestamps are microseconds,
+      // local draft timestamps are milliseconds. A newer local draft must win
+      // even if its draftID differs from the server copy (e.g. an old server row
+      // from days ago must never overwrite text typed now while offline).
+      let localTime = local ? draftTimestampMs(local.updatedAt) : 0;
+      let serverTime = draftTimestampMs(latest.updatedAt);
+      let useLocal = Boolean(local)
         && local.text !== latest.text
-        && local.updatedAt > Number(latest.updatedAt || 0);
+        && localTime > 0
+        && localTime > serverTime;
       controller.draftID = useLocal ? local.draftID : (latest.draftID || null);
       controller.text = useLocal ? local.text : latest.text;
       controller.savedText = latest.text;
