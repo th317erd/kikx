@@ -504,10 +504,15 @@ export function applyRuntimeQuestionEvent(app, data) {
   let scope = getScopeSessionID(state);
   if (scope) {
     let sessions = getSessions(state);
+    // Only rows of the CURRENT session may enter or update this Inbox. An old
+    // row from another session that happened to be held in the model (e.g.
+    // from a previous view or a child session) must not be updated back in.
     let held = new Set(
-      (Array.isArray(state.questionsState.questions) ? state.questionsState.questions : [])
-        .map((question) => question?.id)
-        .filter(Boolean),
+      filterScopedQuestions(
+        Array.isArray(state.questionsState.questions) ? state.questionsState.questions : [],
+        scope,
+        sessions,
+      ).map((question) => question?.id).filter(Boolean),
     );
     let rows = Array.isArray(data.questions)
       ? data.questions
@@ -554,13 +559,13 @@ export function fetchQuestions(app, options = {}) {
   // entry (the Inbox itself) carries sessionID null by construction, so
   // selectedSessionID (which navigation clears to '' on any view) silently
   // widened this fetch to the whole workspace the moment the Inbox opened.
-  let rootSessionID = getScopeSessionID(state) || '';
-  let key = rootSessionID || '*';
+  let scopeSessionID = getScopeSessionID(state) || '';
+  let key = scopeSessionID || '*';
   if (app._questionsFetch?.key === key)
     return app._questionsFetch.promise;
 
   let token = Symbol('questions-fetch');
-  let promise = fetchQuestionsNow(app, { ...options, rootSessionID, token });
+  let promise = fetchQuestionsNow(app, { ...options, scopeSessionID, token });
   app._questionsFetch = { key, token, promise };
   return promise.finally(() => {
     if (app._questionsFetch?.token === token)
@@ -570,7 +575,7 @@ export function fetchQuestions(app, options = {}) {
 
 async function fetchQuestionsNow(app, options = {}) {
   let state = app._state;
-  let rootSessionID = options.rootSessionID || '';
+  let scopeSessionID = options.scopeSessionID || '';
   let limit = options.limit || 50;
   state.questionsState.loading = true;
 
@@ -580,8 +585,11 @@ async function fetchQuestionsNow(app, options = {}) {
       includeSettling: '1',
       settleWindowSeconds: '60',
     });
-    if (rootSessionID)
-      params.set('rootSessionID', rootSessionID);
+    // Exact session scope (owner correction 2026-12-23): a child session is its
+    // own Inbox; rootSessionID would include descendants and leak the child's
+    // questions into the parent's Inbox/badge.
+    if (scopeSessionID)
+      params.set('sessionID', scopeSessionID);
     let result = await app._getJSON(`/api/v1/questions?${params}`);
     if (app._questionsFetch?.token !== options.token)
       return;

@@ -25,7 +25,13 @@ import {
   navigateInbox,
 } from '../state/kikx-state.mjs';
 import { announceAnswerStatus } from './answer-notice.mjs';
-import { buildInboxList, inboxEmptyState, inboxHeader, syncInboxList } from './kikx-inbox-list.mjs';
+import {
+  buildInboxList,
+  inboxEmptyState,
+  inboxHeader,
+  readQuestions,
+  syncInboxList,
+} from './kikx-inbox-list.mjs';
 import {
   applyLocalAnswer,
   applyLocalDismiss,
@@ -70,8 +76,7 @@ export function buildInboxSidebarEntry(app) {
     return null;
 
   return guardClientOperation('kikx-inbox.sidebar', () => {
-    let questionsState = getQuestionsState(app._state);
-    let questions = questionsState.questions || [];
+    let questions = readQuestions(app);
     let unread = unreadQuestionCount(questions);
     let selected = isInboxOpen(app._state);
 
@@ -164,7 +169,7 @@ function repaintRailUnreadBadge(app) {
   const button = app?.querySelector?.('.kikx-view-container .tab[data-tab="inbox"]');
   if (!button)
     return;
-  const count = unreadQuestionCount(getQuestionsState(app._state || {}).questions || []);
+  const count = unreadQuestionCount(readQuestions(app));
   const chip = button.querySelector('.tab-badge');
   if (count > 0) {
     if (chip)
@@ -207,7 +212,7 @@ export function questionAnswerHandlers(app, overrides = {}) {
 export function buildInboxView(app, options = {}) {
   return guardClientOperation('kikx-inbox.view', () => {
     let questionsState = getQuestionsState(app._state);
-    let questions = normalizeQuestionList(questionsState.questions || []);
+    let questions = normalizeQuestionList(readQuestions(app));
 
     // The list only wires its answer forms when it is handed handlers
     // (`kikx-inbox-list.mjs` requires at least one of onSubmit/onDismiss/onRead
@@ -311,8 +316,7 @@ export function syncQuestionShell(app) {
   if (!badge && !inbox)
     return false;
 
-  let questionsState = getQuestionsState(app._state);
-  let unread = unreadQuestionCount(questionsState.questions || []);
+  let unread = unreadQuestionCount(readQuestions(app));
 
   // A missing badge is not a shape change to report — the badge is simply not
   // on screen. Returning `false` here used to force a full rebuild, which is
