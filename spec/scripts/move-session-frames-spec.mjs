@@ -76,12 +76,19 @@ test('moveFrameBody rewrites sessionID and commitOrder without touching content'
   assert.deepEqual(moved.content, { text: 'hello' });
 });
 
-test('frameIDFromPath reads only UUID frame filenames', () => {
+test('frameIDFromPath decodes plain, :done, and user-message frame IDs', () => {
   assert.equal(
     frameIDFromPath('/kikx/sessions/s/interactions/i/frames/000000001-UserMessage-abcdef12-3456-4789-90ab-cdef12345678.json'),
     'abcdef12-3456-4789-90ab-cdef12345678',
   );
-  assert.equal(frameIDFromPath('/kikx/sessions/s/commits/000000001-abcdef12-3456-4789-90ab-cdef12345678.json'), 'abcdef12-3456-4789-90ab-cdef12345678');
+  assert.equal(
+    frameIDFromPath('/kikx/sessions/s/interactions/i/frames/000000001-MessageDone-abcdef12-3456-4789-90ab-cdef12345678%3Adone.json'),
+    'abcdef12-3456-4789-90ab-cdef12345678:done',
+  );
+  assert.equal(
+    frameIDFromPath('/kikx/sessions/s/interactions/i/frames/000000001-UserMessage-user-message-abcdef12-3456-4789-90ab-cdef12345678.json'),
+    'user-message-abcdef12-3456-4789-90ab-cdef12345678',
+  );
   assert.equal(frameIDFromPath('/kikx/sessions/s/session.json'), '');
 });
 

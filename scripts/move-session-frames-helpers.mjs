@@ -56,8 +56,18 @@ export function moveFrameBody(bodyText, targetSessionID, commitOrder = null) {
 }
 
 export function frameIDFromPath(path) {
-  let match = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.json$/i.exec(path || '');
-  return match ? match[1].toLowerCase() : '';
+  let name = String(path || '').split('/').pop() || '';
+  if (!name.endsWith('.json')) return '';
+  let stem = name.slice(0, -5);
+  // Frame filenames are <paddedOrder>-<encodedType>-<encodedID>.json. IDs can
+  // be plain UUIDs, UUIDs with a :done suffix, or user-message-<uuid> retry IDs.
+  let match = /^\d+-([A-Za-z0-9_]+)-(.*)$/.exec(stem);
+  if (!match) return '';
+  try {
+    return decodeURIComponent(match[2]);
+  } catch (_error) {
+    return match[2];
+  }
 }
 
 export function chunks(values, size) {
