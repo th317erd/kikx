@@ -111,7 +111,8 @@
 
 .kikx-frame--AgentMessage,
 .kikx-frame--AgentMessageDelta,
-.kikx-frame--AgentProgress {
+.kikx-frame--AgentProgress,
+.kikx-frame--EndTurnToolFrame {
   --kikx-frame-type-color: oklch(from #b794f6 calc(l * 0.672) calc(c * 0.4928) h);
 }
 
@@ -139,13 +140,14 @@
   --kikx-frame-type-color: #ff4fa3;
 }
 
-/* Full message cards ----------------------------------------------------- */
+/* Full frames share the shell -------------------------------------------- */
 
-.kikx-frame--AgentMessage,
-.kikx-frame--AgentMessageDelta,
-.kikx-frame--AgentProgress,
-.kikx-frame--UserMessage,
-.kikx-frame--Question {
+/* The full-frame shell applies to every non-compact frame, not an enumerated
+   list of message types. A new frame type that falls outside the list used to
+   fall back to the old flat border/background (EndTurnToolFrame, session cards,
+   plugin frames) or fight the shell with its own card (coordination wakes).
+   BeginTyping and AgentThinking are deliberately shell-less. */
+.kikx-frame.kikx-frame:where(:not(.kikx-frame--compact):not(.kikx-frame--BeginTyping):not(.kikx-frame--AgentThinking)) {
   position: relative;
   isolation: isolate;
   border-width: var(--kikx-frame-border-width);
@@ -155,24 +157,15 @@
 }
 
 /* Lift text off the coloured surface without changing the palette. */
-.kikx-frame--AgentMessage,
-.kikx-frame--AgentMessageDelta,
-.kikx-frame--AgentProgress,
-.kikx-frame--UserMessage,
-.kikx-frame--Question,
-.kikx-frame--compact {
+.kikx-frame:where(:not(.kikx-frame--BeginTyping):not(.kikx-frame--AgentThinking)) {
   text-shadow:
     0 1px 3px rgba(0, 0, 0, 1),
     0 0 4px rgba(0, 0, 0, 0.95),
     0 0 16px rgba(0, 0, 0, 0.8);
 }
 
-/* Only the message header carries the gradient and hatch. */
-.kikx-frame--AgentMessage .kikx-frame__meta,
-.kikx-frame--AgentMessageDelta .kikx-frame__meta,
-.kikx-frame--AgentProgress .kikx-frame__meta,
-.kikx-frame--UserMessage .kikx-frame__meta,
-.kikx-frame--Question .kikx-frame__meta,
+/* Every frame header carries the gradient and hatch. */
+.kikx-frame:where(:not(.kikx-frame--compact):not(.kikx-frame--BeginTyping):not(.kikx-frame--AgentThinking)) .kikx-frame__meta,
 .kikx-frame--compact .kikx-frame__meta {
   position: relative;
   isolation: isolate;
@@ -182,11 +175,7 @@
   background: var(--kikx-frame-surface);
 }
 
-.kikx-frame--AgentMessage .kikx-frame__meta,
-.kikx-frame--AgentMessageDelta .kikx-frame__meta,
-.kikx-frame--AgentProgress .kikx-frame__meta,
-.kikx-frame--UserMessage .kikx-frame__meta,
-.kikx-frame--Question .kikx-frame__meta {
+.kikx-frame:where(:not(.kikx-frame--compact):not(.kikx-frame--BeginTyping):not(.kikx-frame--AgentThinking)) .kikx-frame__meta {
   margin: -12px -12px 0;
   padding: 12px 12px 8px;
 }
@@ -195,11 +184,7 @@
   padding: 8px 10px;
 }
 
-.kikx-frame--AgentMessage .kikx-frame__meta::before,
-.kikx-frame--AgentMessageDelta .kikx-frame__meta::before,
-.kikx-frame--AgentProgress .kikx-frame__meta::before,
-.kikx-frame--UserMessage .kikx-frame__meta::before,
-.kikx-frame--Question .kikx-frame__meta::before,
+.kikx-frame:where(:not(.kikx-frame--compact):not(.kikx-frame--BeginTyping):not(.kikx-frame--AgentThinking)) .kikx-frame__meta::before,
 .kikx-frame--compact .kikx-frame__meta::before {
   position: absolute;
   inset: 0;
@@ -220,11 +205,7 @@
   content: '';
 }
 
-.kikx-frame--AgentMessage .kikx-frame__meta > *,
-.kikx-frame--AgentMessageDelta .kikx-frame__meta > *,
-.kikx-frame--AgentProgress .kikx-frame__meta > *,
-.kikx-frame--UserMessage .kikx-frame__meta > *,
-.kikx-frame--Question .kikx-frame__meta > *,
+.kikx-frame:where(:not(.kikx-frame--compact):not(.kikx-frame--BeginTyping):not(.kikx-frame--AgentThinking)) .kikx-frame__meta > *,
 .kikx-frame--compact .kikx-frame__meta > * {
   position: relative;
   z-index: 1;
@@ -242,23 +223,11 @@
   margin-left: 12px;
 }
 
-.kikx-frame--AgentMessage .kikx-frame__meta,
-.kikx-frame--AgentMessageDelta .kikx-frame__meta,
-.kikx-frame--AgentProgress .kikx-frame__meta,
-.kikx-frame--UserMessage .kikx-frame__meta,
-.kikx-frame--Question .kikx-frame__meta,
+.kikx-frame:where(:not(.kikx-frame--compact):not(.kikx-frame--BeginTyping):not(.kikx-frame--AgentThinking)) .kikx-frame__meta,
 .kikx-frame--compact .kikx-frame__meta,
-.kikx-frame--AgentMessage .kikx-frame__meta-main strong,
-.kikx-frame--AgentMessageDelta .kikx-frame__meta-main strong,
-.kikx-frame--AgentProgress .kikx-frame__meta-main strong,
-.kikx-frame--UserMessage .kikx-frame__meta-main strong,
-.kikx-frame--Question .kikx-frame__meta-main strong,
+.kikx-frame:where(:not(.kikx-frame--compact):not(.kikx-frame--BeginTyping):not(.kikx-frame--AgentThinking)) .kikx-frame__meta-main strong,
 .kikx-frame--compact .kikx-frame__meta-main strong,
-.kikx-frame--AgentMessage .kikx-frame__timestamp,
-.kikx-frame--AgentMessageDelta .kikx-frame__timestamp,
-.kikx-frame--AgentProgress .kikx-frame__timestamp,
-.kikx-frame--UserMessage .kikx-frame__timestamp,
-.kikx-frame--Question .kikx-frame__timestamp,
+.kikx-frame:where(:not(.kikx-frame--compact):not(.kikx-frame--BeginTyping):not(.kikx-frame--AgentThinking)) .kikx-frame__timestamp,
 .kikx-frame--compact .kikx-frame__timestamp {
   color: #f5f7fa;
 }
@@ -294,20 +263,12 @@
     drop-shadow(0 0 3px rgba(0, 0, 0, 0.5));
 }
 
-.kikx-frame:is(
-  .kikx-frame--AgentMessage,
-  .kikx-frame--AgentMessageDelta,
-  .kikx-frame--AgentProgress,
-  .kikx-frame--UserMessage,
-  .kikx-frame--ToolCall,
-  .kikx-frame--ToolResult
-) .kikx-frame__meta-main strong,
-.kikx-frame[data-frame-type$="ToolFrame"] .kikx-frame__meta-main strong,
-.kikx-frame[data-tool-name] .kikx-frame__meta-main strong {
+.kikx-frame:where(:not(.kikx-frame--compact):not(.kikx-frame--BeginTyping):not(.kikx-frame--AgentThinking):not(.kikx-frame--Question)) .kikx-frame__meta-main strong {
   color: var(--kikx-frame-author-color);
 }
 
-.kikx-frame--AgentProgress .kikx-frame__content {
+.kikx-frame--AgentProgress .kikx-frame__content,
+.kikx-frame--EndTurnToolFrame .kikx-frame__content {
   color: #ffe4cb;
 }
 

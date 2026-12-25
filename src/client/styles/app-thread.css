@@ -256,14 +256,6 @@
   }
 }
 
-.kikx-frame--ToolCall,
-.kikx-frame--ToolResult,
-.kikx-frame--CompactionFrame,
-.kikx-frame[data-frame-type$="ToolFrame"],
-.kikx-frame[data-frame-type="OcrFrame"] {
-  border-color: #36434d;
-  background: #14191d;
-}
 
 /* Compact status/tool frames: one line, icon pinned right, details on demand.
    The native <details>/<summary> pair owns expansion and keyboard support. */

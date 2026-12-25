@@ -235,7 +235,7 @@ test('user messages inherit the shared frame shell instead of overriding its fun
   assert.doesNotMatch(colorCSS, /--kikx-frame-border-color:\s*#5eead4/);
   assert.doesNotMatch(colorCSS, /--kikx-frame-solid-color:\s*#0b2427/);
   assert.doesNotMatch(colorCSS, /\.kikx-frame--UserMessage \.kikx-frame__meta::before \{[^}]*display: none/);
-  assert.match(colorCSS, /\.kikx-frame--UserMessage \.kikx-frame__meta,[\s\S]*?background: var\(--kikx-frame-surface\)/);
+  assert.match(colorCSS, /\.kikx-frame:where\(:not\(\.kikx-frame--compact\):not\(\.kikx-frame--BeginTyping\):not\(\.kikx-frame--AgentThinking\)\) \.kikx-frame__meta,[\s\S]*?background: var\(--kikx-frame-surface\)/);
   assert.match(appCSS, /\.kikx-frame--UserMessage \{[^}]*justify-self: end;/);
   assert.doesNotMatch(appCSS, /\.kikx-frame--UserMessage \{[^}]*background:/);
   assert.doesNotMatch(appCSS, /\.kikx-frame--UserMessage \{[^}]*border-color:/);

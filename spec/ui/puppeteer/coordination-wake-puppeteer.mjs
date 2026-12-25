@@ -132,8 +132,13 @@ test('Puppeteer shows the coordination wake in the thread as a distinct, expanda
       let card = item.querySelector('kikx-coordination-frame');
       let ownerItem = document.querySelector('kikx-frame-item[data-frame-id="owner_msg"]');
       let inner = card.querySelector('.kikx-coordination');
-      let cardStyle = getComputedStyle(inner);
-      let ownerStyle = getComputedStyle(ownerItem.querySelector('.kikx-frame__content') || ownerItem);
+      let itemStyle = getComputedStyle(item);
+      let innerStyle = getComputedStyle(inner);
+      let ownerStyle = getComputedStyle(ownerItem);
+      let meta = item.querySelector('.kikx-frame__meta');
+      let metaStyle = getComputedStyle(meta);
+      let itemRect = item.getBoundingClientRect();
+      let metaRect = meta.getBoundingClientRect();
       let list = document.querySelector('.kikx-frame-list');
       return {
         hasCard: Boolean(card),
@@ -142,15 +147,24 @@ test('Puppeteer shows the coordination wake in the thread as a distinct, expanda
         meta: card.querySelector('.kikx-coordination__meta')?.textContent,
         eyebrow: card.querySelector('.kikx-coordination__eyebrow')?.textContent,
         summary: card.querySelector('.kikx-coordination__summary')?.textContent,
-        borderStyle: cardStyle.borderTopStyle,
-        borderLeftWidth: cardStyle.borderLeftWidth,
-        cardWidth: inner.getBoundingClientRect().width,
+        itemBorderStyle: itemStyle.borderTopStyle,
+        itemBorderWidth: itemStyle.borderTopWidth,
+        itemRadius: itemStyle.borderTopLeftRadius,
+        itemBackground: itemStyle.backgroundColor,
+        itemJustifySelf: itemStyle.justifySelf,
+        innerBorderStyle: innerStyle.borderTopStyle,
+        innerBackground: innerStyle.backgroundColor,
+        innerWidth: inner.getBoundingClientRect().width,
         listWidth: list.getBoundingClientRect().width,
+        metaBackground: metaStyle.backgroundImage,
+        metaInsideItem: metaRect.left >= itemRect.left - 1 && metaRect.right <= itemRect.right + 1,
         detailsOpen: card.querySelector('details')?.open,
         ownerIsCard: ownerItem.querySelectorAll('kikx-coordination-frame').length > 0,
+        ownerJustifySelf: ownerStyle.justifySelf,
+        ownerBorderStyle: ownerStyle.borderTopStyle,
+        ownerBorderWidth: ownerStyle.borderTopWidth,
         instructionText: card.querySelector('.kikx-coordination__instruction')?.textContent,
         instructionHeight: card.querySelector('.kikx-coordination__instruction')?.getBoundingClientRect().height,
-        ownerBorderStyle: ownerStyle.borderTopStyle,
       };
     });
 
@@ -164,15 +178,26 @@ test('Puppeteer shows the coordination wake in the thread as a distinct, expanda
     assert.equal(measured.meta, 'from Zav · session “Bot message visibility”');
     assert.equal(measured.eyebrow, 'System handoff');
 
-    // 6. Visually distinct from owner chat: dashed system banner vs the solid
-    //    bubble the owner's message gets.
-    assert.equal(measured.borderStyle, 'dashed', `wake border-top-style=${measured.borderStyle}`);
-    assert.notEqual(measured.ownerBorderStyle, 'dashed', 'the owner message must not look like a system handoff');
+    // 6. It wears the SAME shared frame shell as other frames. The old custom
+    //    dashed full-width card was the owner's ugly-frame report.
+    assert.equal(measured.itemBorderStyle, 'solid', `wake border-top-style=${measured.itemBorderStyle}`);
+    assert.equal(measured.itemBorderWidth, '2px', 'wake must use the shared frame border width');
+    assert.equal(measured.itemRadius, '12px', 'wake must use the shared frame radius');
+    assert.notEqual(measured.itemBackground, 'rgba(0, 0, 0, 0)', 'wake must not strip the shared frame surface');
+    assert.match(measured.metaBackground, /linear-gradient/, 'wake header must use the shared frame header surface');
+    assert.equal(measured.metaInsideItem, true, 'wake header must stay inside the frame bounds');
+    assert.equal(measured.innerBorderStyle, 'none', 'the handoff content must not draw a second card');
+    assert.equal(measured.innerBackground, 'rgba(0, 0, 0, 0)', 'the handoff content must not draw a second background');
+    assert.equal(measured.ownerBorderStyle, 'solid');
+    assert.equal(measured.ownerBorderWidth, measured.itemBorderWidth);
 
-    // 7. It spans the thread rather than shrink-wrapping to a column.
+    // 7. It is left-aligned like agent output, bounded like the other frames,
+    //    and does not span the whole thread.
+    assert.equal(measured.itemJustifySelf, 'start');
+    assert.equal(measured.ownerJustifySelf, 'end');
     assert.ok(
-      measured.cardWidth > measured.listWidth * 0.7,
-      `the card must span the thread (card=${measured.cardWidth}, list=${measured.listWidth})`,
+      measured.innerWidth <= measured.listWidth * 0.8,
+      `the card must stay bounded (card=${measured.innerWidth}, list=${measured.listWidth})`,
     );
 
     // 8. Density: collapsed by default, so the instruction is not pasted inline.
