@@ -143,7 +143,9 @@ export function compilePlanToScript(plan, options = {}) {
     lines.push(`phase ${phaseIDs[index]} {`);
     lines.push(`  >>>${stepProse(entry)}<<<`);
     lines.push('  branch {');
-    lines.push(`    "This step is complete and its required proof is recorded" -> goto ${nextPhaseID}`);
+    // Structured predicate evaluated by the runtime on completion/next-step:
+    // the just-completed focused todo is complete, so the step moves on.
+    lines.push(`    @focus.complete -> goto ${nextPhaseID}`);
     lines.push('    "Work remains on this step" -> continue');
     lines.push('  }');
     lines.push('}', '');

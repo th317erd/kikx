@@ -46,7 +46,19 @@ export async function advanceAgentNextStep(input, context = {}) {
   let priorPhase = typeof context.agent?.behaviorScriptPC?.phase === 'string'
     ? context.agent.behaviorScriptPC.phase
     : null;
-  let pc = await agentManager.advanceAgentScriptPC(targetAgentID, to ? { to } : undefined);
+  let store = context.agentTodoStore || context.services?.agentTodoStore || null;
+  let todoState = null;
+  if (typeof store?.getTodoState === 'function') {
+    try {
+      todoState = await store.getTodoState(targetAgentID);
+    } catch (_error) {
+      todoState = null;
+    }
+  }
+  let pc = await agentManager.advanceAgentScriptPC(targetAgentID, {
+    ...(to ? { to } : {}),
+    ...(todoState ? { todoState } : {}),
+  });
   if (context.agent && targetAgentID === context.agent.id)
     context.agent[BEHAVIOR_SCRIPT_PC_FIELD] = pc;
 
@@ -59,39 +71,27 @@ export async function advanceAgentNextStep(input, context = {}) {
     ? await agentManager.getAgent(targetAgentID)
     : null;
   let resolved = record ? resolveScriptEvent(record, 'todoListEmpty') : null;
-  if (typeof resolved?.say === 'string') {
-    let store = context.agentTodoStore || context.services?.agentTodoStore || null;
-    if (typeof store?.getTodoState === 'function') {
-      try {
-        let todoState = await store.getTodoState(targetAgentID);
-        let todoItems = Array.isArray(todoState?.items) ? todoState.items : [];
-        if (Array.isArray(todoItems) && todoItems.length === 0)
-          event = { name: 'todoListEmpty', say: resolved.say, source: resolved.source };
-      } catch (_error) {
-        // A store failure must not break movement — the event is advisory.
-      }
-    }
+  if (typeof resolved?.say === 'string' && todoState) {
+    let todoItems = Array.isArray(todoState.items) ? todoState.items : [];
+    if (todoItems.length === 0)
+      event = { name: 'todoListEmpty', say: resolved.say, source: resolved.source };
   }
 
   // Stall guard (section 12.4): count ACCEPTED todos at every advance; N
   // consecutive zero-acceptance advances => stalled notice + owner question.
   // Guard state rides the agent record; a fresh script-set resets it.
   let stall;
-  if (record) {
-    let store = context.agentTodoStore || context.services?.agentTodoStore || null;
-    if (typeof store?.getTodoState === 'function') {
-      try {
-        let todoState = await store.getTodoState(targetAgentID);
-        let todoItems = Array.isArray(todoState?.items) ? todoState.items : [];
-        let acceptCount = countCompletedTodos(todoItems);
-        let guard = nextStallGuardState(record[SCRIPT_STALL_GUARD_FIELD], { lap: pc.lap, acceptCount });
-        if (typeof agentManager.updateAgent === 'function')
-          await agentManager.updateAgent(targetAgentID, { [SCRIPT_STALL_GUARD_FIELD]: guard });
-        if (guard.stalled)
-          stall = { streak: guard.zeroAcceptStreak, notice: buildStallNotice(guard.zeroAcceptStreak) };
-      } catch (_error) {
-        // Advisory: a store failure must not break movement.
-      }
+  if (record && todoState) {
+    try {
+      let todoItems = Array.isArray(todoState?.items) ? todoState.items : [];
+      let acceptCount = countCompletedTodos(todoItems);
+      let guard = nextStallGuardState(record[SCRIPT_STALL_GUARD_FIELD], { lap: pc.lap, acceptCount });
+      if (typeof agentManager.updateAgent === 'function')
+        await agentManager.updateAgent(targetAgentID, { [SCRIPT_STALL_GUARD_FIELD]: guard });
+      if (guard.stalled)
+        stall = { streak: guard.zeroAcceptStreak, notice: buildStallNotice(guard.zeroAcceptStreak) };
+    } catch (_error) {
+      // Advisory: a store failure must not break movement.
     }
   }
 

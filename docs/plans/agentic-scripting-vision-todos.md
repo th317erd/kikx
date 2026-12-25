@@ -300,8 +300,14 @@ session-based — default configuration is assigned at agent create/edit time
   proof, children) into the agent's todo tree and a behavior script whose
   phases follow the plan (step phases in document order); the coordinator uses
   it to compile subordinate plans (Phase 5).
-- Later: structured branch predicates evaluated by the runtime (focus status,
-  open children, todos complete) instead of free-text-only conditions.
+- **Structured branch predicates — DONE 2026-12-25:** branch arms may be written
+  `@focus.complete`, `@focus.open`, `@focus.set`, `@focus.unset`,
+  `@focus.hasOpenChildren`, `@focus.noOpenChildren`, `@todos.empty`,
+  `@todos.open`, `@todos.allComplete`; the runtime evaluates them against live
+  todo state on a no-target `next-step` / todo auto-advance, before falling back
+  to document order. Free-text arms remain for model interpretation; explicit
+  `to` targets still win. `script-predicates.mjs` owns the vocabulary + pure
+  evaluator; `plan-compiler` emits `@focus.complete` for generated steps.
 
 ### 3.3 Coordinator visibility and verification (R3)
 - Subordinate todo completion posts a notice to the nearest parent coordinator
@@ -394,8 +400,9 @@ session-based — default configuration is assigned at agent create/edit time
   requiredProof/children) into a todo tree + an AGIS script with one phase per
   todo step in post-order, bound 1:1; `script-from-plan` installs the script,
   seeds the todos, and focuses the first step; completion advances focus + PC
-  in lockstep. Structured branch predicates remain a future enhancement (not
-  required for plan-generated steps, whose branches are deterministic).
+  in lockstep. Plan-generated steps use the structured `@focus.complete`
+  branch predicate (implemented 2026-12-25), so completion picks the next
+  phase through the runtime evaluator rather than relying on free text alone.
 
 ## 5. Verification
 
