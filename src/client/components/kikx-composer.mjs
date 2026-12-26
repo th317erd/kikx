@@ -8,6 +8,7 @@ import { ensureAutoScrollAfterSend } from './kikx-frame-scroll-lock.mjs';
 import {
   cancelComposerDraftSave,
   clearComposerDraftWithServer,
+  createDraftID,
   getComposerDraftController,
   markComposerDraftSent,
   replaceComposerText,
@@ -71,7 +72,20 @@ export async function onSubmit(app, event) {
   app._state.status = 'Committing message...';
   app._state.statusKind = 'pending';
   let sessionID = app._state.selectedSessionID;
-  let submittedDraftID = getComposerDraftController(app, sessionID)?.draftID || null;
+  let controller = getComposerDraftController(app, sessionID);
+  let submittedDraftID = controller?.draftID || null;
+  // The client id makes a send idempotent. If the response is lost (proxy HTML
+  // timeout, SSE reconnect, non-JSON gateway error) the server may already have
+  // committed the message; retrying with the SAME clientMessageID returns the
+  // existing frame instead of duplicating it or resurrecting the sent text in
+  // the composer (owner bug 2026-12-23: sent drafts reappeared while idle).
+  let clientMessageID = controller?.pendingClientMessageID && controller?.pendingClientMessageText === submittedDraft
+    ? controller.pendingClientMessageID
+    : createDraftID();
+  if (controller) {
+    controller.pendingClientMessageID = clientMessageID;
+    controller.pendingClientMessageText = submittedDraft;
+  }
   // The draft is being replaced by a committed message. Cancel its debounce and
   // delete it in the background; waiting for the draft round-trip before the
   // POST made a send feel like it took seconds. `clearComposerDraftWithServer`
@@ -81,15 +95,41 @@ export async function onSubmit(app, event) {
   let draftCleanup = clearComposerDraftWithServer(app, sessionID);
   clearComposerDraft(app);
 
+  let url = `/api/v1/sessions/${encodeURIComponent(sessionID)}/messages`;
+  let payload = {
+    text: draft,
+    authorDisplayName: app._state.account?.name || null,
+    ...(submittedDraftID ? { draftID: submittedDraftID } : {}),
+    clientMessageID,
+  };
+  let result;
   try {
-    let result = await app._postJSON(`/api/v1/sessions/${encodeURIComponent(sessionID)}/messages`, {
-      text: draft,
-      authorDisplayName: app._state.account?.name || null,
-      ...(submittedDraftID ? { draftID: submittedDraftID } : {}),
-    });
+    result = await app._postJSON(url, payload);
+  } catch (firstError) {
+    // Only a transient/ambiguous failure is retried. A definitive 4xx answer
+    // was not committed and must go straight to restoration.
+    if (!shouldRetryMessageSend(firstError)) {
+      restoreFailedSend(app, submittedDraft, firstError);
+      return;
+    }
+    app._state.status = 'Reconnecting to confirm message...';
+    app._state.statusKind = 'pending';
+    try {
+      result = await app._postJSON(url, { ...payload, retry: true });
+    } catch (secondError) {
+      restoreFailedSend(app, submittedDraft, secondError);
+      return;
+    }
+  }
+
+  try {
     // Delivery is the terminal state for this draft. Record it before rendering
     // so a reload cannot rehydrate the acknowledged text from localStorage or a
     // late/resurrected server draft row.
+    if (controller) {
+      controller.pendingClientMessageID = null;
+      controller.pendingClientMessageText = '';
+    }
     markComposerDraftSent(sessionID, { draftID: submittedDraftID, text: submittedDraft });
     upsertSession(result.data.session, app._state);
     // Do not wait for the reload window or the SSE echo to discover our own
@@ -120,11 +160,29 @@ export async function onSubmit(app, event) {
     // resetting scrollTop to zero. SSE delivers any later frames.
     Promise.resolve(draftCleanup).catch(() => null);
   } catch (error) {
-    restoreComposerDraftOnFailure(app, submittedDraft);
+    // The message is delivered; a UI/update failure after the acknowledged POST
+    // must not put the sent text back into the composer.
     app._state.status = error.message;
     app._state.statusKind = 'error';
-    app._render();
   }
+}
+
+function shouldRetryMessageSend(error) {
+  if (!error)
+    return true;
+  if (error.nonJSON === true)
+    return true;
+  let status = Number(error.status);
+  if (!Number.isFinite(status) || status === 0)
+    return true;
+  return status >= 500 || status === 408 || status === 429;
+}
+
+function restoreFailedSend(app, submittedDraft, error) {
+  restoreComposerDraftOnFailure(app, submittedDraft);
+  app._state.status = error?.message || String(error || 'Send failed');
+  app._state.statusKind = 'error';
+  app._render();
 }
 
 export function onComposerKeydown(app, event) {

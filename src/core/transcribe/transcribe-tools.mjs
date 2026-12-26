@@ -1,7 +1,7 @@
 'use strict';
 
 // =============================================================================
-// kikx:transcribe — the tool an agent actually calls
+// transcribe — the tool an agent actually calls
 // =============================================================================
 // Two verbs, one tool, because they are one decision apart:
 //
@@ -19,6 +19,7 @@ import { defaultModelDirectory, downloadModel, inspectModel } from './model-mana
 import { transcribeFile, whisperBinary } from './whisper.mjs';
 import { importLocalModel, searchLocalModels } from './local-models.mjs';
 import { PluginInterface } from '../plugins/plugin-interface.mjs';
+import { processEnvironment } from '../config/transcribe-config.mjs';
 
 // Extends PluginInterface because PluginRegistry.registerTool() throws
 // `Tool "kikx:transcribe" must extend PluginInterface` otherwise, and that throw aborted
@@ -51,8 +52,9 @@ export class TranscribeTool extends PluginInterface {
 
   constructor(context = {}) {
     super(context);
+    this.context = context;
     this.directory = context.modelDirectory || defaultModelDirectory();
-    this.env = context.env || process.env;
+    this.env = context.env || processEnvironment();
     this.fetchImpl = context.fetchImpl || globalThis.fetch;
   }
 
@@ -139,7 +141,7 @@ export class TranscribeTool extends PluginInterface {
 
 export function registerTranscribeTools(pluginRegistry) {
   if (!pluginRegistry?.registerTool) throw new TypeError('registerTranscribeTools() requires a plugin registry');
-  if (!pluginRegistry.getTool?.('kikx:transcribe'))
-    pluginRegistry.registerTool('kikx:transcribe', TranscribeTool);
+  if (!pluginRegistry.getTool?.('transcribe'))
+    pluginRegistry.registerTool('transcribe', TranscribeTool);
   return TranscribeTool;
 }

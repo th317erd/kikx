@@ -6,7 +6,7 @@
 import { isToolFrame } from '../../shared/frame-manager/frame-manager.mjs';
 import { moodBand } from '../../shared/mood.mjs';
 
-const BOT_COMMUNICATION_TYPES = new Set([ 'AgentMessage', 'AgentMessageDelta', 'AgentProgress' ]);
+const BOT_COMMUNICATION_TYPES = new Set([ 'AgentMessage', 'AgentMessageDelta', 'AgentProgress', 'EndTurnToolFrame' ]);
 
 const COMPACT_FRAME_TYPES = new Set([
   'CompactionFrame',

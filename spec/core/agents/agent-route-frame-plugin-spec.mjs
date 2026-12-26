@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { AgentRouteFramePlugin } from '../../../src/core/agents/agent-route-frame-plugin.mjs';
+import { postAgentSessionMessage } from '../../../src/core/tools/session-tool-helpers.mjs';
 import { CommandRegistry } from '../../../src/core/commands/index.mjs';
 import { AgentInterface, PluginRegistry } from '../../../src/core/plugins/index.mjs';
 import { FrameRouter } from '../../../src/core/routing/index.mjs';
@@ -1467,11 +1468,19 @@ test('AgentRouteFramePlugin rejects forwarded-frame requeue from non-coordinator
   assert.deepEqual(Object.keys(userFrame.mentions), [ 'agent_2' ]);
 
   let agentFrames = frames.filter((frame) => frame.authorID === 'agent_2');
-  assert.equal(agentFrames.length, 1);
-  assert.equal(agentFrames[0].hidden, false);
-  assert.equal(agentFrames[0].deleted, false);
-  assert.equal(agentFrames[0].content.status, 'error');
-  assert.match(agentFrames[0].content.text, /Only a coordinator agent can route frames/);
+  let errorFrames = agentFrames.filter((frame) => frame.content?.status === 'error');
+  assert.equal(errorFrames.length, 1);
+  assert.equal(errorFrames[0].hidden, false);
+  assert.equal(errorFrames[0].deleted, false);
+  assert.match(errorFrames[0].content.text, /Only a coordinator agent can route frames/);
+
+  // The failing bot also notifies and wakes the session coordinator with the
+  // error so it can correct the cause and carry on.
+  let notice = agentFrames.find((frame) => frame !== errorFrames[0]);
+  assert.ok(notice, 'the coordinator receives an error notice');
+  assert.equal(notice.targetAgentID, 'agent_1');
+  assert.match(notice.content.text, /Bot Mr\. Bennett \(agent_2\) in session ses_1 FAILED/);
+  assert.match(notice.content.text, /Only a coordinator agent can route frames/);
 });
 
 test('AgentRouteFramePlugin cleans up silent response placeholders', async () => {
@@ -1935,6 +1944,72 @@ test('AgentRouteFramePlugin routes individual agent failures without stopping ot
       .map((call) => call.agentID),
     [ 'agent_worker' ],
   );
+});
+
+test('a failing sub-agent notifies and wakes its creator in the child session where they participate with the exact error', async () => {
+  let runtime = createRuntime({
+    agents: new Map([
+      [ 'agent_zav', {
+        id: 'agent_zav',
+        name: 'Zav',
+        pluginID: 'streaming-agent',
+        config: { model: 'test-model' },
+        secrets: { apiKey: 'sk-zav' },
+        enabled: true,
+        isCoordinator: true,
+      } ],
+      [ 'agent_mimo', {
+        id: 'agent_mimo',
+        name: 'MiMo',
+        pluginID: 'failing-agent',
+        config: { model: 'MiMo' },
+        secrets: {},
+        enabled: true,
+        isCoordinator: false,
+      } ],
+    ]),
+  });
+
+  await runtime.createSession({
+    title: 'Parent',
+    participantAgentIDs: [ 'agent_zav' ],
+  });
+  await runtime.createSession({
+    id: 'ses_child',
+    title: 'MiMo child',
+    parentSessionID: 'ses_1',
+    createdByAgentID: 'agent_zav',
+    participantAgentIDs: [ 'agent_mimo' ],
+  });
+
+  await postAgentSessionMessage({
+    runtime,
+    context: { agent: { id: 'agent_zav', name: 'Zav' } },
+    sessionID: 'ses_child',
+    targetAgentID: 'agent_mimo',
+    text: 'MiMo: investigate the puppeteer flake',
+  });
+  await new Promise((resolve) => setTimeout(resolve, 25));
+
+  let childFrames = await runtime.listFrames('ses_child');
+  let notice = childFrames.find((frame) => frame.type === 'AgentMessage'
+    && frame.authorID === 'agent_mimo'
+    && /Bot MiMo \(agent_mimo\) in session ses_child FAILED/.test(frame.content?.text || ''));
+  assert.ok(notice, 'the child session must receive an error notice authored by the failing sub-agent');
+  assert.equal(notice.targetAgentID, 'agent_zav');
+  let parentFrames = await runtime.listFrames('ses_1');
+  assert.equal(parentFrames.some((frame) => frame.type === 'AgentMessage'
+    && /Bot MiMo \(agent_mimo\) in session ses_child FAILED/.test(frame.content?.text || '')), false,
+    'the parent session must not receive the child sub-agent error notice');
+  assert.match(notice.content.text, /Bot MiMo \(agent_mimo\) in session ses_child FAILED/);
+  assert.match(notice.content.text, /provider exploded/);
+  assert.match(notice.content.text, /Do not wait for a completion notice/);
+
+  let wokeCreator = runtime.services.calls.some((call) => call.method === 'run'
+    && call.agentID === 'agent_zav'
+    && call.frameType === 'AgentMessage'
+    && /Bot MiMo \(agent_mimo\) in session ses_child FAILED/.test(call.text));
+  assert.equal(wokeCreator, true, 'the creator is woken with the error so it can correct the cause and carry on');
 });
 
 test('AgentRouteFramePlugin writes a visible error when the coordinator is disabled', async () => {

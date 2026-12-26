@@ -2,6 +2,7 @@
 
 import { MAX_BEHAVIOR_SCRIPT_LENGTH } from '../agents/script-limits.mjs';
 import { SCRIPT_EVENT_NAMES } from './script-events.mjs';
+import { BRANCH_PREDICATE_TYPES, isKnownBranchPredicate } from './script-predicates.mjs';
 
 // P5(a) — deterministic structural validation of compiled script IR
 // (plan §12.2(5), §7 P5). The model is the compiler; this proves SHAPE only:
@@ -150,7 +151,17 @@ export function validateScriptIR(ir) {
         errors.push(`phase ${id}: branch arm must be an object`);
         continue;
       }
-      if (typeof arm.when !== 'string' || arm.when.trim() === '')
+      const hasWhen = typeof arm.when === 'string' && arm.when.trim() !== '';
+      const predicateType = arm.predicate == null
+        ? null
+        : (typeof arm.predicate === 'string' ? arm.predicate : arm.predicate?.type);
+      if (arm.predicate != null && !isKnownBranchPredicate(predicateType)) {
+        errors.push(
+          `phase ${id}: unknown branch predicate "${truncate(predicateType)}" `
+          + `(known: ${BRANCH_PREDICATE_TYPES.join(', ')})`,
+        );
+      }
+      if (!hasWhen && arm.predicate == null)
         errors.push(`phase ${id}: branch arm missing a "when" question`);
       const then = arm.then;
       if (!Array.isArray(then)) {

@@ -11,6 +11,7 @@ import {
   frameMoodBand,
   frameStatus,
   frameStatusClass,
+  isBotCommunicationFrame,
   isCompactFrame,
   normalizeFrameStatus,
   stripInjectedCwdPrefix,
@@ -293,8 +294,14 @@ test('todo result summaries recover a title from a truncated preview', () => {
 });
 
 test('ordinary communication frames are never compact', () => {
-  for (let type of [ 'UserMessage', 'AgentMessage', 'AgentMessageDelta', 'AgentProgress', 'AgentThinking', 'BeginTyping', 'EndTyping' ])
+  for (let type of [ 'UserMessage', 'AgentMessage', 'AgentMessageDelta', 'AgentProgress', 'EndTurnToolFrame', 'AgentThinking', 'BeginTyping', 'EndTyping' ])
     assert.equal(isCompactFrame({ id: type, type }), false, `${type} must stay a normal frame`);
+});
+
+test('end-turn reports count as bot communication for the shared frame shell', () => {
+  assert.equal(isBotCommunicationFrame({ type: 'EndTurnToolFrame' }), true);
+  assert.equal(isBotCommunicationFrame({ type: 'AgentProgress' }), true);
+  assert.equal(isBotCommunicationFrame({ type: 'UserMessage' }), false);
 });
 
 test('tool and control frames are compact', () => {

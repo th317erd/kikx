@@ -145,7 +145,8 @@ test('acceptance demo: scripted coordinator drives a multi-turn loop to task-com
   });
   assert.equal(workerNotice.posted, true);
   assert.equal(workerNotice.coordinatorAgentID, 'coord-1');
-  assert.equal(workerNotice.coordinatorSessionID, 'root');
+  assert.equal(workerNotice.coordinatorSessionID, 'child',
+    'the coordinator participates in the worker child session, so the notice stays there');
   assert.match(posts[0].text, /Exit reason: task-complete/);
   assert.match(posts[0].text, /Coordinator validation required/);
 

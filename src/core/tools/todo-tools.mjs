@@ -399,7 +399,7 @@ function hasOpenChildren(item) {
     && item.children.some((child) => child && child.status !== 'complete');
 }
 
-async function advanceScriptStepIfScripted(tool, agentID, scriptedRecord = null) {
+async function advanceScriptStepIfScripted(tool, agentID, scriptedRecord = null, options = {}) {
   let record = scriptedRecord || await scriptedAgentRecord(tool, agentID);
   if (!record)
     return null;
@@ -409,7 +409,7 @@ async function advanceScriptStepIfScripted(tool, agentID, scriptedRecord = null)
   if (typeof agentManager?.advanceAgentScriptPC !== 'function')
     return null;
   try {
-    let pc = await agentManager.advanceAgentScriptPC(agentID);
+    let pc = await agentManager.advanceAgentScriptPC(agentID, options);
     if (tool.context.agent && tool.context.agent.id === agentID)
       tool.context.agent.behaviorScriptPC = pc;
     return pc;
@@ -478,7 +478,10 @@ async function completeWithScriptGates(tool, agentID, params = {}) {
     advanceFocus: true,
     ...(proof !== '' ? { proof } : {}),
   });
-  await advanceScriptStepIfScripted(tool, agentID, scriptedRecord);
+  await advanceScriptStepIfScripted(tool, agentID, scriptedRecord, {
+    todoState: saved,
+    completedItemID: target.id,
+  });
   await notifyTodoCompletion(tool, agentID, saved, target.id);
   return saved;
 }

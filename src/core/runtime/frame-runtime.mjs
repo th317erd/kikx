@@ -8,6 +8,7 @@ import { HybridLogicalClock, defaultUnixMicros } from '../clock/hybrid-logical-c
 import { FrameEngine } from '../frames/frame-engine.mjs';
 import { FRAME_TYPE_CLASSES, FrameTypeDefault } from '../frames/frame-types/index.mjs';
 import { ScheduledFrameQueue } from './scheduled-frame-queue.mjs';
+import { resolveIdempotentUserMessage, userMessageFrameID } from './frame-runtime-idempotent-message.mjs';
 import { countMessageFrames } from '../../shared/frame-manager/frame-manager.mjs';
 import {
   effectivePreference,
@@ -522,8 +523,22 @@ export class FrameRuntime extends EventEmitter {
       let stamp = this.nextClockStamp();
       let now = stamp.at;
       let interactionID = input.interactionID || input.interactionId || this.idGenerator();
+      let clientMessageID = normalizeOptionalString(input.clientMessageID);
+      let frameID = userMessageFrameID({ input, clientMessageID, idGenerator: () => this.idGenerator() });
+      let duplicate = await resolveIdempotentUserMessage({
+        runtime: this,
+        entry,
+        sessionID,
+        type,
+        input,
+        frameID,
+        clientMessageID,
+      });
+      if (duplicate)
+        return duplicate;
+
       let frame = {
-        id: input.id || this.idGenerator(),
+        id: frameID,
         type,
         sessionID,
         interactionID,
@@ -541,6 +556,8 @@ export class FrameRuntime extends EventEmitter {
         recipients: normalizeStringArray(input.recipients),
         content: withDeliveryState(type, buildUserMessageContent(text, input.content)),
       };
+      if (clientMessageID)
+        frame.content = { ...frame.content, clientMessageID };
 
       // Off the frame entirely unless true, so every ordinary user message stays
       // byte-identical to before this path existed.

@@ -132,7 +132,11 @@ test('a live question.asked from a SIBLING session never enters this Inbox', () 
     'the owner sees inbox notifications for OUTSIDE sessions — the SSE ingest must gate on the scope subtree');
 });
 
-test('a live question.asked from a CHILD session stays visible (the gate must not over-block)', () => {
+test('a live question.asked from a CHILD session never enters the parent Inbox (child is its own scope)', () => {
+  // Owner incident 2026-12-23: while viewing Kikx2, a question from its child
+  // session ("molly self-exclusion lab") popped the Inbox badge and appeared in
+  // the Inbox. A child session has its own Inbox; it must not leak into the
+  // parent's.
   let state = baseState({ navigationStack: stackInAlphaWith('inbox'), selectedSessionID: '' });
   applyRuntimeQuestionEvent(fakeApp(state), {
     type: 'question.asked',
@@ -148,8 +152,31 @@ test('a live question.asked from a CHILD session stays visible (the gate must no
     } ],
   });
 
+  assert.equal(state.questionsState.questions.length, 0,
+    'a child session question belongs to the child session Inbox, not the parent Inbox');
+});
+
+test('a live question.asked from the child session itself stays visible in that child session', () => {
+  let state = baseState({
+    navigationStack: pushView(pushThread(createNavigationStack(), 'beta'), 'inbox'),
+    selectedSessionID: '',
+  });
+  applyRuntimeQuestionEvent(fakeApp(state), {
+    type: 'question.asked',
+    sessionID: 'beta',
+    questions: [ {
+      id: 'q-child',
+      text: 'Child question?',
+      status: 'open',
+      mode: 'wait',
+      sessionID: 'beta',
+      agentID: 'a1',
+      askedAt: 1,
+    } ],
+  });
+
   assert.equal(state.questionsState.questions.length, 1,
-    'beta is inside subtree(alpha): child-session questions belong in the scoped Inbox');
+    'viewing beta itself must show beta questions');
 });
 
 test('a live question.asked from a session the client does not know is dropped when a scope is active', () => {
@@ -200,7 +227,7 @@ test('an update to a row ALREADY in the model still applies (regression guard)',
 
 // --- 1. Inbox: fetch scope ------------------------------------------------
 
-test('the Inbox fetch is scoped by the session UNDER an open view, not by selectedSessionID', async () => {
+test('the Inbox fetch is scoped to the exact session UNDER an open view, not selectedSessionID or descendants', async () => {
   let urls = [];
   let state = baseState({ navigationStack: stackInAlphaWith('inbox'), selectedSessionID: '' });
   let app = {
@@ -216,8 +243,10 @@ test('the Inbox fetch is scoped by the session UNDER an open view, not by select
   await fetchQuestions(app);
 
   assert.ok(urls.length > 0, 'the fetch must run');
-  assert.ok(urls[0].includes('rootSessionID=alpha'),
-    `expected a subtree-scoped fetch while alpha is under the open Inbox; got ${urls[0]}`);
+  assert.ok(urls[0].includes('sessionID=alpha'),
+    `expected an exact-session fetch while alpha is under the open Inbox; got ${urls[0]}`);
+  assert.ok(!urls[0].includes('rootSessionID='),
+    `a child-session question must not be pulled into the parent's Inbox; got ${urls[0]}`);
 });
 
 test('at the workspace root the fetch stays global (regression guard)', async () => {
@@ -287,6 +316,26 @@ test('the status bar stays scoped to the session under an open view (no flip to 
   // Workspace totals here would be 3 / 1 / 16 / 3 — the reported leak.
   assert.deepEqual(values, [ '1', '1', '14', '2' ],
     'opening a view on top of a session must not widen the bar to workspace totals');
+});
+
+test('the Inbox badge counts only the current session, never a child or sibling row still in the model', async () => {
+  let { buildInboxSidebarEntry } = await import('../../src/client/components/kikx-inbox-view.mjs');
+  let state = baseState({
+    navigationStack: pushThread(createNavigationStack(), 'alpha'),
+    selectedSessionID: 'alpha',
+    questionsState: {
+      questions: [
+        { id: 'q-alpha', sessionID: 'alpha', status: 'open', mode: 'wait', text: 'Alpha?', agentID: 'a1', priority: 'normal', askedAt: 1, readAt: null, acknowledgedAt: 0 },
+        { id: 'q-child', sessionID: 'beta', status: 'open', mode: 'wait', text: 'Child?', agentID: 'a1', priority: 'normal', askedAt: 2, readAt: null, acknowledgedAt: 0 },
+        { id: 'q-other', sessionID: 'delta', status: 'open', mode: 'wait', text: 'Other?', agentID: 'a2', priority: 'normal', askedAt: 3, readAt: null, acknowledgedAt: 0 },
+      ],
+      counts: { open: 3 },
+      loaded: true, loading: false, error: null,
+    },
+  });
+  let entry = buildInboxSidebarEntry({ _state: state });
+  let badge = entry.querySelector?.('.kikx-sidebar__inbox-badge');
+  assert.equal(badge?.textContent, '1', 'only the current session question is counted in the badge');
 });
 
 // --- 2+3. Agents / Teams panel bodies ------------------------------------

@@ -28,6 +28,7 @@ import { runProviderWithRetry } from './provider-retry.mjs';
 import { withProviderWaitHeartbeat } from './provider-wait-heartbeat.mjs';
 import { framePriority } from '../../shared/frame-priority.mjs';
 import { resolveTurnCompletionContinuation } from './turn-completion.mjs';
+import { notifyParentOfAgentError } from './end-turn-notification.mjs';
 
 export class AgentRouteFramePlugin extends AgentRouteFramePluginBase {
   static pluginID = 'internal:agent-router';
@@ -487,13 +488,15 @@ export class AgentRouteFramePlugin extends AgentRouteFramePluginBase {
       // pre-created hidden `streaming` frame dangling. Finalize it as a visible
       // error so the placeholder never survives the turn.
       if (this.hasDanglingResponsePlaceholder(responseFrameID)) {
+        let missingResponseError = new Error('Agent provider finished without producing a response');
         this.appendAgentError({
           agent: agent || { id: agentID, name: agentID },
           frame,
-          error: new Error('Agent provider finished without producing a response'),
+          error: missingResponseError,
           responseFrameID,
         });
         await services?.frameRuntime?.frameStore?.flush?.();
+        await this.notifyAgentError({ agentID, agent, frame, sessionID, error: missingResponseError, agentManager, services, frameRuntime });
         doneStatus = doneStatus || 'error';
       }
 
@@ -506,10 +509,40 @@ export class AgentRouteFramePlugin extends AgentRouteFramePluginBase {
         responseFrameID,
       });
       await services?.frameRuntime?.frameStore?.flush?.();
+      await this.notifyAgentError({ agentID, agent, frame, sessionID, error, agentManager, services, frameRuntime });
 
       return { status: 'error' };
     } finally {
       frameRuntime?.markAgentRunEnd?.(sessionID, agentID);
+    }
+  }
+
+  // Owner report 2026-12-22: an agent that tried to use a sub-agent must be
+  // notified AND woken when that sub-agent dies on a provider/configuration
+  // error (MiMo with model "MiMo" -> Ollama HTTP 404), so it can correct the
+  // cause and carry on. Best-effort: the failure notice must never mask the
+  // original error.
+  async notifyAgentError({ agentID, agent, frame, sessionID, error, agentManager, services, frameRuntime }) {
+    try {
+      return await notifyParentOfAgentError({
+        context: {
+          agent: { id: agent?.id || agentID, name: agent?.name || agentID },
+          session: this.context.session || null,
+          frame: frame || this.context.frame || null,
+          frameRuntime: frameRuntime || this.context.frameRuntime || null,
+          services,
+          agentManager,
+        },
+        agentID,
+        agentName: agent?.name || agentID,
+        sessionID,
+        session: this.context.session || null,
+        errorMessage: error?.message || String(error || ''),
+        reason: 'agent-error',
+      });
+    } catch (notifyError) {
+      console.warn(`[kikx] unable to notify parent of agent error for ${agentID}: ${notifyError?.message || notifyError}`);
+      return null;
     }
   }
 }

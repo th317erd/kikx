@@ -816,6 +816,43 @@ test('POST /api/v1/sessions/:sessionID/messages appends a user message', async (
   }
 });
 
+test('POST /api/v1/sessions/:sessionID/messages forwards clientMessageID and retry for idempotent sends', async () => {
+  let runtime = createRuntime();
+  let server = await createServer({
+    context: new AppContext({
+      aeordb: {},
+      frameRuntime: runtime,
+    }),
+  });
+
+  let baseURL = await listen(server);
+
+  try {
+    let response = await jsonFetch(`${baseURL}/api/v1/sessions/ses_1/messages`, {
+      text: 'hello',
+      userID: 'usr_1',
+      draftID: 'draft_1',
+      clientMessageID: 'client_1',
+      retry: true,
+    });
+    assert.equal(response.status, 201);
+    assert.deepEqual(runtime.calls[0], {
+      method: 'appendUserMessage',
+      sessionID: 'ses_1',
+      input: {
+        text: 'hello',
+        userID: 'usr_1',
+        draftID: 'draft_1',
+        clientMessageID: 'client_1',
+        retry: true,
+        flushRouter: false,
+      },
+    });
+  } finally {
+    await close(server);
+  }
+});
+
 test('POST /api/v1/sessions/:sessionID/messages stamps account author metadata when signed in', async () => {
   let runtime = createRuntime();
   let token = unsignedJWT({ sub: 'usr_1' });

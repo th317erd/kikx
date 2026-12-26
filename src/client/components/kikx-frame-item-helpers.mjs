@@ -196,6 +196,7 @@ export function frameHeaderStatus(frame, compact, state = {}) {
   let isMessage = frame?.type === 'AgentMessage'
     || frame?.type === 'AgentMessageDelta'
     || frame?.type === 'AgentProgress'
+    || frame?.type === 'EndTurnToolFrame'
     || frame?.type === 'UserMessage';
 
   if (compact) {

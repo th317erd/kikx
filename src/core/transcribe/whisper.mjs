@@ -13,12 +13,13 @@
 // one it is given, only that it accepts those flags.
 
 import { execFile } from 'node:child_process';
+import { resolveWhisperBinary } from '../config/transcribe-config.mjs';
 
 export const DEFAULT_TIMEOUT_MS = 180_000;
 
 // Resolved once per call so an operator can point KIKX at a new build without a restart.
-export function whisperBinary(env = process.env) {
-  return env.KIKX_WHISPER_BIN || 'whisper-cli';
+export function whisperBinary(env = undefined) {
+  return resolveWhisperBinary(env);
 }
 
 export function buildArgs({ model, file, language = null, json = true }) {

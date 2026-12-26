@@ -1,8 +1,8 @@
 # kikx-transcribe — local Whisper transcription as an internal plugin
 
-Status: **first slice implemented, not yet wired into a release.** Tool `kikx:transcribe` with model
-catalogue, verified resumable download, and whisper.cpp invocation. Every claim below describes code
-on this branch; where something is not built, it says so instead of implying it.
+Status: **current** (first slice implemented, not yet wired into a release). Tool `transcribe` with model
+catalogue, verified resumable download, local-model adoption, and whisper.cpp invocation. Every claim
+below describes code on this branch; where something is not built, it says so instead of implying it.
 
 ## Why it lives in the core repo
 
@@ -33,8 +33,9 @@ A full licence review with sources is at `/home/wyatt/sansfix-evidence/20261222-
 | `src/core/transcribe/model-catalog.mjs` | the models that may be downloaded, from the whisper.cpp conversions on Hugging Face, plus URL building, exact published byte counts and sha256 digests, and name validation |
 | `src/core/transcribe/model-manager.mjs` | download to `<model>.part` under an exclusive lock, verify, rename on completion, resume an interrupted transfer, never re-download a verified file |
 | `src/core/transcribe/whisper.mjs` | subprocess runner with timeout, ENOENT detection, and transcript normalisation |
-| `src/core/transcribe/transcribe-tools.mjs` | the `kikx:transcribe` tool: `{audio}`, `{download}`, `{listModels}`, `{restartDownload}`, `{listLocal}`, `{import, from}` |
+| `src/core/transcribe/transcribe-tools.mjs` | the `transcribe` tool: `{audio}`, `{download}`, `{listModels}`, `{restartDownload}`, `{listLocal}`, `{import, from}` |
 | `src/core/transcribe/local-models.mjs` | find ggml models already on this machine and adopt one into the cache, verified against the published digest — no network |
+| `src/core/config/transcribe-config.mjs` | the only place raw `process.env` is read for transcribe (no-process-env gate); model dir + whisper binary resolution |
 | `src/core/tools/register-built-in-tools.mjs` | registers it beside the other internal tools |
 
 `entry.mb` is a rounded MiB label for humans. `entry.bytes` and `entry.sha256` are the exact
@@ -117,7 +118,7 @@ surprise nobody wants.
 
 ## Not built yet
 
-- **No UI surface.** The catalogue is reachable only through the `kikx:transcribe` tool call
+- **No UI surface.** The catalogue is reachable only through the `transcribe` tool call
   (`{listModels}`, `{download}`). There is a settings-plugins client surface
   (`src/client/components/kikx-settings-plugins-section.mjs`) that could host a Download button, but
   no button exists and none should be built until the shape is decided.

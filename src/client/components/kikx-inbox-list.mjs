@@ -65,7 +65,7 @@ function readQuestionsState(app) {
 // flight, so entering a session never flashes another subtree's questions.
 // A missing slice is a normal state (the view renders before the first fetch),
 // not an error.
-function readQuestions(app) {
+export function readQuestions(app) {
   let state = app?._state;
   let questions = readQuestionsState(app)?.questions;
   let rows = Array.isArray(questions) ? questions : [];

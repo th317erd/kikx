@@ -254,22 +254,24 @@ export function filterItemsInScope(viewerSessionID, items, sessions = []) {
 }
 
 // ---------------------------------------------------------------------------
-// Question rows and the scope rule (owner, 2026-12-19)
+// Question rows and the scope rule (owner correction 2026-12-23)
 // ---------------------------------------------------------------------------
 // The Inbox, its rail badge and the live `question.*` ingest all answer ONE
-// question: does this row belong to the viewer's subtree? Two trust levels,
-// deliberately not collapsed:
+// question: does this row belong to the session currently being viewed? Two
+// trust levels, deliberately not collapsed:
 //
-//   filterScopedQuestions(...)          RENDER rule. A fetch was already
-//     scoped server-side against the FULL tree, so a row whose session this
-//     client merely does not hold (beyond the 50-row page cap) stays — only a
-//     row this client KNOWS is outside the subtree is provable leak and drops.
-//     `failClosedForUnknown: true` INVERTS that for the ungated SSE channel:
-//     an unknown owner there is unverifiable, so it drops, exactly like a
-//     scoped fetch would never have returned it.
+//   filterScopedQuestions(...)          RENDER rule. A fetch is scoped
+//     server-side to the exact session, so a row whose session this client
+//     merely does not hold stays — only a row this client KNOWS is another
+//     session is provable leak and drops. `failClosedForUnknown: true` INVERTS
+//     that for the ungated SSE channel: an unknown owner there is unverifiable,
+//     so it drops, like a scoped fetch would never have returned it.
 //
-// A row already held by the model is never gated on re-entry: an answer to a
-// question this tab already shows must land whatever its owner resolves to.
+// Owner incident 2026-12-23: while viewing Kikx2, a question asked in its child
+// session ("molly self-exclusion lab") popped the Inbox badge and appeared in
+// the Inbox. A child session is its OWN scope (with its own Inbox), so questions
+// from it must not show in the parent's Inbox. The scope is therefore the exact
+// selected session, not its descendant subtree.
 
 /** Is `sessionID` inside `{viewer} ∪ descendants(viewer)`? Unknown ids say no. */
 export function isSessionInScope(sessionID, viewerSessionID, sessions = []) {
@@ -291,18 +293,17 @@ export function filterScopedQuestions(questions, viewerSessionID, sessions = [],
   if (!viewer)
     return rows;
 
-  let scope = descendantSessionIDs(viewer, Array.isArray(sessions) ? sessions : []);
-  let scopeSet = new Set(scope);
   let known = new Set((Array.isArray(sessions) ? sessions : []).map((session) => normalizeSessionID(session?.id)));
 
   return rows.filter((row) => {
     let id = normalizeSessionID(row?.sessionID);
-    if (id && scopeSet.has(id))
+    if (id && id === viewer)
       return true;
 
-    // Known-outside is a provable leak; unknown is only droppable on an
-    // untrusted channel (the option), because a scoped fetch may legitimately
-    // have delivered a descendant this client's page cap never listed.
+    // Known-outside (including a child session, which is its own scope) is a
+    // provable leak; unknown is only droppable on an untrusted channel (the
+    // option), because a scoped fetch may legitimately deliver a row this
+    // client's session page cap never listed.
     return !known.has(id) && options.failClosedForUnknown !== true;
   });
 }

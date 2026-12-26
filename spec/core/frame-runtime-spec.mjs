@@ -1836,6 +1836,49 @@ test('appendUserMessage clears the composer draft it commits', async () => {
   assert.equal(history.entries[0].kind, 'message');
 });
 
+test('appendUserMessage is idempotent by clientMessageID so a retried send is not duplicated', async () => {
+  let aeordb = createClient();
+  let runtime = createRuntime({
+    aeordb,
+    ids: [ 'ses_1', ...Array.from({ length: 40 }, (_value, index) => `idem_${index}`) ],
+  });
+  await runtime.createSession({ title: 'Idempotent send' });
+  await runtime.upsertComposerDraft('ses_1', {
+    userID: 'usr_1',
+    draftID: 'draft_retry',
+    text: 'sent once',
+  });
+
+  let first = await runtime.appendUserMessage('ses_1', {
+    text: 'sent once',
+    userID: 'usr_1',
+    draftID: 'draft_retry',
+    clientMessageID: 'client_retry_1',
+  });
+
+  // A second POST with the same clientMessageID (retry after a lost response)
+  // returns the committed frame and does not append another message.
+  let second = await runtime.appendUserMessage('ses_1', {
+    text: 'sent once',
+    userID: 'usr_1',
+    draftID: 'draft_retry',
+    clientMessageID: 'client_retry_1',
+    retry: true,
+  });
+
+  assert.equal(second.duplicate, true);
+  assert.equal(second.frame.id, first.frame.id);
+  assert.equal(second.frame.id, 'user-message-client_retry_1');
+  assert.equal(second.wakePending, false);
+  assert.equal(second.frame.content.clientMessageID, 'client_retry_1');
+
+  let raw = await runtime.listRawFrameWindow('ses_1', { limit: 100, raw: true });
+  let messages = raw.frames.filter((frame) => frame.type === 'UserMessage');
+  assert.equal(messages.length, 1, 'only one UserMessage frame may exist for one clientMessageID');
+  let drafts = await runtime.listComposerDrafts('ses_1', { userID: 'usr_1' });
+  assert.deepEqual(drafts.drafts, [], 'the retried commit still clears its composer draft');
+});
+
 test('appendUserMessage never waits for the router from inside a routing pass', async () => {
   let aeordb = createClient();
   let runtime = createRuntime({

@@ -34,6 +34,7 @@ import {
   validateScriptIR,
 } from '../scripts/script-ir.mjs';
 import { normalizeStallGuardFieldValue } from '../scripts/stall-guard.mjs';
+import { selectStructuredBranch } from '../scripts/script-predicates.mjs';
 import { CHAIN_DEPTH_RESET_FIELD } from '../runtime/autonomous-chain.mjs';
 import { normalizeTagInputList, tagNumber } from '../tags/tag-definitions.mjs';
 
@@ -308,6 +309,24 @@ export class AgentManager {
     let pc = agent[BEHAVIOR_SCRIPT_PC_FIELD] || { phase: null, lap: 1 };
     let to = typeof options.to === 'string' ? options.to.trim() : '';
     let lap = Number.isFinite(pc.lap) && pc.lap >= 1 ? pc.lap : 1;
+    // Structured branch predicates: a no-target move evaluates the current
+    // phase's @predicate arms against the agent's live todo state before the
+    // document-order fallback. An explicit target always wins (existing contract).
+    if (to === '' && options.todoState) {
+      let currentPhase = ir.phases.find((phase) => phase.id === pc.phase) || null;
+      if (currentPhase) {
+        let structured = selectStructuredBranch(currentPhase, {
+          todoState: options.todoState,
+          completedItemID: options.completedItemID || null,
+        });
+        if (structured) {
+          if (structured.to)
+            to = structured.to;
+          else if (structured.stay)
+            return { phase: currentPhase.id, lap, updatedAt: typeof pc.updatedAt === 'string' ? pc.updatedAt : new Date().toISOString() };
+        }
+      }
+    }
     let next;
     if (to !== '') {
       if (!labels.includes(to))

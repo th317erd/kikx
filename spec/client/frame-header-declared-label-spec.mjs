@@ -94,6 +94,20 @@ test('a plugin cannot relabel the owner turn or an agent reply', () => {
   );
 });
 
+test('EndTurnToolFrame is an agent message and cannot be relabelled by a plugin', () => {
+  let hostile = stateWith({
+    EndTurnToolFrame: { kind: 'frame', label: 'Not A Report', icon: 'warning' },
+  });
+  assert.deepEqual(
+    frameHeaderStatus({ type: 'EndTurnToolFrame', content: {} }, false, hostile),
+    { label: 'Message', icon: 'chat' },
+  );
+  assert.deepEqual(
+    frameHeaderStatus({ type: 'EndTurnToolFrame', content: { moodWord: 'Happy' } }, false, hostile),
+    { label: 'Happy', icon: 'chat' },
+  );
+});
+
 test('a plugin-declared label is used in compact mode too', () => {
   // The gap this pins: compact mode diverted to compactFrameHeader(frame) BEFORE
   // consulting the descriptor, so a collapsed plugin frame fell through to

@@ -8,7 +8,7 @@
 // Grammar (coordinator_v6 authoring syntax):
 //   SCRIPT <name>
 //   events { <event> -> <directive> }
-//   phase <id> { >>>prose<<< | branch { "<when>" -> <chain | { chain }> } | events { ... } }
+//   phase <id> { >>>prose<<< | branch { ("<when>" | @predicate) -> <chain | { chain }> } | events { ... } }
 //   chain := item ("->" item)*   item := "say" | goto <label> | continue | ask ["…"] | end
 //
 // A branch arm WITHOUT braces after its condition is exactly one directive;
@@ -98,6 +98,18 @@ class Parser {
       this.advance();
     }
     this.fail('unterminated string');
+  }
+
+  readPredicate(what = 'branch predicate') {
+    this.skipWs();
+    if (this.src[this.pos] !== '@')
+      this.fail(`expected ${what} starting with @, found ${JSON.stringify(this.peek(24))}`);
+    this.advance();
+    const match = /^[A-Za-z][A-Za-z0-9_.]*/.exec(this.src.slice(this.pos));
+    if (!match)
+      this.fail(`expected ${what}, found ${JSON.stringify(this.peek(24))}`);
+    this.advance(match[0].length);
+    return match[0];
   }
 
   // Prose is terminated by the FIRST '<<<' after the opener. '<<<' therefore
@@ -272,7 +284,16 @@ class Parser {
     while (!this.accept('}')) {
       if (this.atEnd())
         this.fail('unterminated branch block');
-      const when = this.readString('branch condition');
+      this.skipWs();
+      let when;
+      let predicate = null;
+      if (this.src[this.pos] === '@') {
+        let type = this.readPredicate();
+        when = `@${type}`;
+        predicate = { type };
+      } else {
+        when = this.readString('branch condition');
+      }
       this.expect('->', "'->' after branch condition");
       let then;
       if (this.accept('{')) {
@@ -286,7 +307,7 @@ class Parser {
       } else {
         then = [ this.directiveItem() ];
       }
-      arms.push({ when, then });
+      arms.push(predicate ? { when, predicate, then } : { when, then });
     }
     if (arms.length === 0)
       throw new SyntaxError('branch block must declare at least one condition');

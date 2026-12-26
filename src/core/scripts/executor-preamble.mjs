@@ -9,6 +9,7 @@ export const AGIS_EXECUTOR_PREAMBLE = [
   '- >>>...<<< thought block: reflect and act; never echo it back.',
   '- loop N { } / loop until "condition" { }: repeat; answer conditions honestly.',
   '- branch condition -> action / checkpoint condition { fail -> action }: conditionals; a failed checkpoint runs its fail handler.',
+  '- @focus.complete / @focus.open / @focus.hasOpenChildren / @focus.noOpenChildren / @todos.empty / @todos.open / @todos.allComplete: structured branch conditions the runtime evaluates on next-step; quoted conditions are interpreted by you.',
   '- as character { }: genuinely adopt that perspective; do not just label it.',
   '- [source: X] / [unverified]: mark claim provenance.',
   '',

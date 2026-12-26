@@ -30,10 +30,11 @@ import os from 'node:os';
 
 import { MODELS } from './model-catalog.mjs';
 import { assessPresentModel, defaultModelDirectory, inspectModel, modelPath, partialPath, sha256 } from './model-manager.mjs';
+import { processEnvironment } from '../config/transcribe-config.mjs';
 
 // Where ggml models actually live in the wild. Ordered by how likely they are to hold something
 // useful, which only affects the order results are reported in. Nothing here is required to exist.
-export function defaultSearchRoots(env = process.env) {
+export function defaultSearchRoots(env = processEnvironment()) {
   let home = env.HOME || env.USERPROFILE || os.homedir?.() || '.';
   return [
     defaultModelDirectory(),

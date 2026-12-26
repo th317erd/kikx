@@ -111,6 +111,7 @@ as current merely because it appears in the archive.
 - [Source map](./reference/source-map.md) — implementation locations by concern.
 - [Storage](./reference/storage.md) — logical document layout and store seams.
 - [Tools](./reference/tools.md) — built-in inventory, permissions, output, and
+- [Transcribe plugin](./transcribe-plugin.md) — local Whisper transcription (`transcribe` tool), model catalogue and download policy.
   asynchronous process behavior.
 
 ## Current guides
