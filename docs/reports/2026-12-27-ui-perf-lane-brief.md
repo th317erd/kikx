@@ -23,6 +23,65 @@ commit touches `src/client`, re-verify before trusting these line numbers.
 
 ---
 
+## 0.1 First-party corrections to this brief (measured by Pulse)
+
+Measured in headless chromium against the hermetic fixture server. These **correct three
+premises below** — read this before trusting §P1–§P3.
+
+Context: HEAD `469994d2`; repo `/home/wyatt/Projects/kikx-workspace/kikx`
+(`git diff --name-only 9bb03965..469994d2 | grep -E '^src/|^spec/'` is empty, confirming the
+section above); chrome `/opt/google/chrome/chrome`; fixture via `startStagehandUIServer`
+(`spec/ui/stagehand/stagehand-test-utils.mjs:325`, auth double at `:355-356`).
+
+### C1. `?scrolllog=0` is NOT a sufficient control for the logger (corrects §1 step 5)
+
+Three arms on one fixture: default → `loggerEnabled=true`; `?scrolllog=0` →
+`loggerEnabled=false` **but `scrollTop` and `scrollTo` still patched**; `?scrolllog=1` → true.
+Source agrees: `src/client/lib/scroll-debug-logger.mjs:291-302` — `install()` unconditionally
+calls `installSetterTrap()` (`:296`), `wrapMethod` for `scrollTo`/`scrollBy`/`scrollIntoView`
+(`:297-299`) and `installListeners()` (`:300`); `loggerEnabled()` (`:295`) gates only
+`record()` and `installObservers()` (`:301-302`). So `?scrolllog=0` silences recording; it does
+**not** remove the `Element.prototype` patch. A "no difference" result from that arm does not
+clear P3.
+
+### C2. The frame item is a tag, not a class; rendering appears capped (corrects §P1)
+
+Items are `<kikx-frame-item>` (`src/client/components/kikx-frame-item.mjs:743`);
+`querySelectorAll('.kikx-frame-item')` returns **0**. Via `kikx-app._renderStats.frameItem` on
+seeded fixtures: 100 frames → `100`; 400 → `400`; **1200 → `480`**. Total DOM nodes
+1744 / 6250 / 7451; scrollHeight 11044 / 14929 / 44749. So P1's "builds and lays out every
+frame item eagerly" is **wrong as written** — something caps materialisation between 400 and
+1200. `grep -rnE '\b480\b' src/client/` matches only SVG path data, so the cap is not a
+literal. **The cap mechanism was not located**; naming it with `file:line` is the lane's first
+job.
+
+### C3. Scroll cost did not scale with frame count (weakens §P2)
+
+Scrolling the list top→bottom in 400px steps, one rAF between steps: N=100 → 449ms/28 steps;
+N=400 → 1837ms/111 steps. Both ≈ **16.5ms per step**, i.e. one animation frame. That is a
+weak measurement (headless, no compositing pressure) and is not a clearance of P2, but it is a
+reason to measure the non-passive listeners properly rather than assume them costly.
+
+### C4. Live-app numbers were retracted, not reported
+
+An earlier probe of `:3001` reported ≈1.8s per module and an empty 31-node body. That was an
+**unauthenticated** load, proven by `ctx.cookies()` returning empty afterwards: the magic links
+in `/tmp/codex/kikx/kikx-auth.log` live ~60s and are single-use, so stale links die and yield a
+401 against a login-gated app. Withdrawn. The controlled result is the opposite and is the only
+live-app figure worth keeping: unauthenticated `goto /` with `waitUntil:'load'` → **171ms, 170
+`/client/` responses, zero responses ≥400**, app upgrades to `KikxApp` with `_renderStats`
+present. There is no dev auth bypass (`grep -rnE "KIKX_(DEV|TEST)_|dev-login|test-login|autoLogin"
+src/server/ .env.dev` → 0 hits). **Rule: after any login step, `ctx.cookies()` must be
+non-empty or the measurement is void.**
+
+### C5. Provenance hazard
+
+`require.resolve('playwright')` in this checkout resolves to
+`/home/wyatt/Projects/kikx-workspace/kikx2/node_modules/playwright/index.js` — a sibling
+checkout. Name which browser build ran, not just the repo.
+
+---
+
 ## 0. Why a browser lane is the right next move
 
 The existing performance audit
