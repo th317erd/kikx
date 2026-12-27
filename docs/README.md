@@ -198,6 +198,7 @@ architecture. Their own authority banners govern how they may be used.
 - [Docs / spec consistency audit — driver fallback, tool inventory, documentation gate, 2026-12-27](./reports/2026-12-27-spec-docs-config.md)
 - [Role / Agentic-script separation — per-role scripts, per-session role, coordinator flag defects, 2026-12-27](./reports/2026-12-27-role-script-separation.md)
 - [Client / UI lane defect report — unbounded boot fetch, spec-aggregate freeze, AEOR rules cleared, 2026-12-27](./reports/client-lane-2026-12-27.md)
+- [UI performance lane — measurement brief and named suspects, 2026-12-27](./reports/2026-12-27-ui-perf-lane-brief.md)
 - [Composer emoji typeahead, 2026-10-30](./reports/emoji-typeahead-2026-10-30.md)
 - [Browser-lane control, 2026-10-30](./reports/browser-lane-control-2026-10-30.md)
 - [Browser-lane decision, 2026-10-30](./reports/browser-lane-decision-2026-10-30.md)
