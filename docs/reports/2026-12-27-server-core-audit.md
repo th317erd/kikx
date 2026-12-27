@@ -1,5 +1,10 @@
 # Server-core read-only audit — 2026-12-27
 
+> **Partially superseded (2026-12-27).** A first-party re-validation found errors in the S1
+> crossover arithmetic and its stated probe method, an over-strong S3 framing, and missing
+> probe durability. Read [`2026-12-27-server-core-audit-errata.md`](./2026-12-27-server-core-audit-errata.md)
+> for the corrected numbers before acting on S1.
+
 **Lane:** `src/server/**`, turn lifecycle, tool lifecycle, compaction trigger arithmetic
 **Auditor:** Marie (agent `0cab9505-0dfc-4c28-88c6-89a59bd744f5`)
 **cwd:** `/home/wyatt/Projects/kikx-workspace/kikx`
