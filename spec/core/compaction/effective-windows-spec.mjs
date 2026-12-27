@@ -24,6 +24,32 @@ class WindowProvider extends AgentInterface {
   }
 }
 
+class AsyncWindowProvider extends AgentInterface {
+  static pluginID = 'async-window-provider';
+
+  // The sync resolver cannot discover a remote alias and returns the safe 32k
+  // fallback; the async resolver follows /api/show + /api/tags to the real 1M.
+  resolveContextWindow() {
+    return 32768;
+  }
+
+  async resolveContextWindowAsync() {
+    return 1048576;
+  }
+}
+
+class RejectingAsyncWindowProvider extends AgentInterface {
+  static pluginID = 'rejecting-async-window-provider';
+
+  resolveContextWindow() {
+    return 40000;
+  }
+
+  async resolveContextWindowAsync() {
+    throw new Error('discovery unavailable');
+  }
+}
+
 class NoResolverProvider extends AgentInterface {
   static pluginID = 'no-resolver';
 
@@ -157,6 +183,42 @@ test('resolveSessionWindows loads participants and reports per-agent meta and th
   assert.deepEqual(result.participants.map((participant) => participant.agent.id), [ 'big', 'small' ]);
   assert.deepEqual(result.participants.map((participant) => participant.window), [ 50000, 24000 ]);
   assert.equal(result.smallestWindow, 24000);
+});
+
+test('resolveSessionWindows prefers an async provider resolver for alias discovery', async () => {
+  let pluginRegistry = new PluginRegistry();
+  pluginRegistry.registerAgentProvider('async-window-provider', AsyncWindowProvider);
+  let agentManager = {
+    async getAgent() {
+      return { id: 'alias', pluginID: 'async-window-provider', config: { model: 'MiMo' }, enabled: true };
+    },
+    listModels() { return []; },
+  };
+  let result = await resolveSessionWindows({
+    session: { id: 'ses_alias', participantAgentIDs: [ 'alias' ] },
+    agentManager,
+    pluginRegistry,
+    catalog: [],
+  });
+  assert.equal(result.smallestWindow, 1048576, 'async discovery must win over the 32k sync fallback');
+});
+
+test('resolveSessionWindows falls back to the sync resolver when async discovery rejects', async () => {
+  let pluginRegistry = new PluginRegistry();
+  pluginRegistry.registerAgentProvider('rejecting-async-window-provider', RejectingAsyncWindowProvider);
+  let agentManager = {
+    async getAgent() {
+      return { id: 'alias', pluginID: 'rejecting-async-window-provider', config: { model: 'x' }, enabled: true };
+    },
+    listModels() { return []; },
+  };
+  let result = await resolveSessionWindows({
+    session: { id: 'ses_alias', participantAgentIDs: [ 'alias' ] },
+    agentManager,
+    pluginRegistry,
+    catalog: [],
+  });
+  assert.equal(result.smallestWindow, 40000);
 });
 
 // --- contextWindowFor must not guess ------------------------------------------

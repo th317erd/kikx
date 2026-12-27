@@ -75,7 +75,11 @@ export async function resolveSessionWindows({ session, agentManager, pluginRegis
       continue;
 
     let providerClass = pluginRegistry?.getAgentProvider?.(agent.pluginID) || null;
-    let window = resolveEffectiveContextWindow({ agent, providerClass, catalog });
+    // Prefer an async provider resolver when it exposes one: it may need to
+    // discover an alias's real window (Ollama /api/show + /api/tags) before a
+    // compaction decision. The sync resolver remains the fallback.
+    let asyncWindow = await resolveProviderWindowAsync({ agent, providerClass });
+    let window = asyncWindow ?? resolveEffectiveContextWindow({ agent, providerClass, catalog });
     participants.push({
       agent,
       providerClass,
@@ -106,6 +110,30 @@ function resolveProviderWindow({ agent, providerClass }) {
       config: agent?.config || {},
       baseUrl: agent?.config?.baseUrl,
     }));
+  } catch (_error) {
+    return null;
+  }
+}
+
+async function resolveProviderWindowAsync({ agent, providerClass }) {
+  if (typeof providerClass !== 'function')
+    return null;
+
+  try {
+    let provider = new providerClass({
+      agent,
+      config: agent?.config || {},
+    });
+
+    if (typeof provider.resolveContextWindowAsync !== 'function')
+      return null;
+
+    let value = await provider.resolveContextWindowAsync({
+      config: agent?.config || {},
+      baseUrl: agent?.config?.baseUrl,
+      agent,
+    });
+    return normalizePositiveInteger(value);
   } catch (_error) {
     return null;
   }
