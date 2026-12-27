@@ -192,6 +192,7 @@ architecture. Their own authority banners govern how they may be used.
 - [Agentic scripts (P6) — defect report, 2026-12-01](./reports/2026-12-01-agentic-scripts-p6-defect-report.md)
 - [Server-core read-only audit — compaction crossover, body-reader error loss, duplicate serving identity, 2026-12-27](./reports/2026-12-27-server-core-audit.md)
 - [Erratum and re-validation — server-core audit corrected S1 crossover numbers, S9 control, S3 sharpened, 2026-12-27](./reports/2026-12-27-server-core-audit-errata.md)
+- [Agent-loop state audit — dispatch of a permitted scripted end-turn notice, script-finalize frame type, 2026-12-27](./reports/2026-12-27-agent-loop-state-audit.md)
 - [Composer emoji typeahead, 2026-10-30](./reports/emoji-typeahead-2026-10-30.md)
 - [Browser-lane control, 2026-10-30](./reports/browser-lane-control-2026-10-30.md)
 - [Browser-lane decision, 2026-10-30](./reports/browser-lane-decision-2026-10-30.md)
