@@ -22,6 +22,8 @@
 | S6 | Medium | policy / AGENTS.md | `plugin-registry.mjs` is exactly 800 lines — at the documented hard cap, so the next edit must refactor first | `src/core/plugins/plugin-registry.mjs` |
 | S7 | — | **cleared** | Request-body errors *do* reach the client; router has no `try/catch` by design and is wrapped | `src/server/http-helpers.mjs:9-31`, `src/server/create-server.mjs:747-765` |
 | S8 | — | plan correction | The lane brief names `src/core/agents/agent-loop-state.mjs` (does not exist) and treats `src/server/index.mjs` as the agent loop (it is a 203-line boot/shutdown shim) | see §S8 |
+| S9 | Medium | silent stall | A backgrounded tool's completion wake is dropped with **no log line** when agent or session identity is missing — the agent is never told the tool finished | `src/core/tools/tool-background.mjs:88-89` |
+| S10 | — | **cleared** | The detached completion inside the timeout branch is *not* an unhandled rejection — both handlers are supplied | `src/core/tools/tool-execution-service.mjs:171-176` |
 
 ---
 
@@ -308,12 +310,64 @@ The "streaming-turn restart hazards" question therefore remains **open and unaud
 
 ---
 
+## S9 — A backgrounded tool's completion wake is dropped silently
+
+**Severity:** medium — silent stall. The work is not lost, but the agent is never told it finished and nothing is logged.
+**Files:** `src/core/tools/tool-background.mjs:80-96`, reached from `src/core/tools/tool-execution-service.mjs:177-215`
+
+`51b610c6` (2026-12-27) made every tool call race a 2.5 s foreground grace (`tool-background.mjs:16,31-52`; `DEFAULT_EXEC_GRACE_MS = 2500` at `process-manager-constants.mjs:10`). On timeout the call returns a pending result, the real completion is recorded later, and `scheduleToolBackgroundWake` is supposed to wake the agent.
+
+That function has four distinct early-return-`null` paths. One of them logs; the other three do not:
+
+```js
+:80  let frameRuntime = resolveFrameRuntime(context);
+:81  if (!frameRuntime?.ensureSessionEntry)   return null;   // silent
+:88  if (!sessionID || !agentID)              return null;   // silent
+:93  if (exceedsChainLimit(depth)) { logger?.warn?.(…) ; return null; }   // LOGS
+:100   if (!entry?.frameEngine)               return null;   // silent
+```
+
+### Measured
+
+Probe: `/tmp/marie-docs-audit/probe-wake-drop.mjs`, importing the real module with a `frameRuntime` stub that satisfies the guard — so `sessionID`/`agentID` is the only variable:
+
+```
+no agent, no session       => NULL — no wake scheduled   logger.warn calls = 0
+session only, no agent     => NULL — no wake scheduled   logger.warn calls = 0
+agent only, no session     => NULL — no wake scheduled   logger.warn calls = 0
+both present               => wake-1                     logger.warn calls = 0
+```
+
+### Why it matters
+
+The result frame *is* written before the wake is attempted (`finishSuccess` / `finishError` at `tool-execution-service.mjs:176,208` precede the `scheduleToolBackgroundWake` calls at `:177,190,207`), so no data is lost. The defect is that the agent's turn never resumes and **the log says nothing**. The one condition that a reader could diagnose from the log — the 64-step autonomous-chain cap (`MAX_AUTONOMOUS_CHAIN_STEPS = 64`, `autonomous-chain.mjs:13,83-85`) — is exactly the one that warns, while the identity failures, which are the more likely degraded cases under load or after a session/target change, are invisible.
+
+For a system whose stated goal is that "a mind that forgets at the right moment is the goal; one that forgets at an arbitrary moment is just lossy", a completion that is recorded and then never announced is the arbitrary case: the agent holds a pending result, believes it will be woken, and parks. The turn ends and nothing in the record explains why.
+
+### Suggested remediation
+
+Route all four exits through one `logger?.warn?.()` naming the reason (`no-frame-runtime` / `no-agent-or-session` / `chain-limit` / `no-session-entry`), so a stall is diagnosable from the log alone. Consider, for the identity-missing case only, appending the completion to the agent's durable queue instead of dropping it — but that is a behaviour decision for the owner, not a mechanical fix.
+
+---
+
+## S10 — Cleared: the detached completion is not an unhandled rejection
+
+Investigated because `raceToolExecution` (`tool-background.mjs:31-52`) resolves on timeout and leaves `executionPromise` running, after which the service detaches it with `void executionPromise.then(…)` (`tool-execution-service.mjs:171`). A bare `void p.then(onFulfilled)` would surface a late rejection as an unhandled rejection — and `process-error-policy.mjs:44-53` logs those without terminating, so it would be a silent-ish log stream, not a crash.
+
+**Not a defect:** the detach supplies *both* handlers — `:172` `async (result) => {…}` and `:203` `async (error) => {…}` — so the promise is fully handled. Cleared.
+
+Also verified, because the feature is eight minutes older than this audit: the behaviour **is** documented. `51b610c6` updated `docs/reference/tools.md:29` to describe the shared 2.5 s foreground grace, the pending result, the kept-running call frame, the completion wake, and the `managesOwnAsync` exemption. The commit also states the unit lane result: *"4634 executed / 4668 registered / 34 skipped / 0 failed"* — a claim I did **not** re-run, so it is quoted as the commit's own statement, not as my measurement.
+
+
+---
+
 ## Method and limits
 
 - **Read-only.** No file outside `docs/` was written. `git status --porcelain` was empty at audit start and at every measurement point. Probe scripts live in `/tmp/marie-docs-audit/` only.
 - **Probes drove real modules**, not copies: `FrameContextBuilder` from `src/core/compaction/frame-context-builder.mjs`, `readBoundedJsonBody` from `src/server/routes/bounded-json-body.mjs`, `installProcessErrorPolicy` from `src/server/process-error-policy.mjs`.
 - **S3 was measured against live processes**, naming PID, port, cwd and served `/health` payload — not inferred from a checkout path.
 - **Baseline green, measured:** `node --test spec/server/shutdown-spec.mjs spec/server/process-error-policy-spec.mjs spec/server/server-version-spec.mjs` -> tests 14, pass 14, fail 0, RC=0. So S3/S4 are environment findings against green helper specs, not symptoms of failing code.
+- **Second pass (tool lifecycle, same report):** `tool-background.mjs` read in full; `tool-execution-service.mjs:140-215` read; `tool-background-timeout-spec.mjs` titles inspected (5 tests). The spec's 5 titles do not include a wake-suppression case, so S9 is uncovered — consistent with it existing.
 - **Not done, therefore not claimed:** the full unit lane was not run (broader than this lane's scope); the agent-loop/turn-lifecycle sources named in S8 were read only at file-size and import level, not audited; the doc's 4,852 / 6,612 / 7,825 token figures were taken as given rather than re-measured; no browser verification was performed, which is precisely why S3 matters to whoever does.
 
 ---
