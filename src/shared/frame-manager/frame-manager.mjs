@@ -582,6 +582,15 @@ function visibleSortTime(frame) {
 }
 
 function isVisibleAgentResponseFrame(frame) {
+  if (frame?.type === 'EndTurnToolFrame') {
+    if (frame.hidden === true || frame.phantom === true)
+      return false;
+
+    return frame?.state?.lifecycle?.status === 'closed'
+      || frame?.content?.status === 'complete'
+      || frame?.content?.turnReport === true;
+  }
+
   if (frame?.type !== 'AgentMessage' || frame.hidden === true || frame.phantom === true)
     return false;
 

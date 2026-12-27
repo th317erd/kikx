@@ -570,6 +570,11 @@ function logicalSortTime(frame) {
 }
 
 function isClosedAgentMessage(frame) {
+  if (frame?.type === 'EndTurnToolFrame') {
+    return frame?.state?.lifecycle?.status === 'closed'
+      || frame?.content?.status === 'complete'
+      || frame?.content?.turnReport === true;
+  }
   return frame?.type === 'AgentMessage'
     && (
       frame?.state?.lifecycle?.status === 'closed'

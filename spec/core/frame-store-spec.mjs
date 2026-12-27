@@ -614,6 +614,41 @@ test('FrameStore orders closed agent responses by close clock on reload', async 
   assert.deepEqual(frames.map((frame) => frame.id), [ 'user_1', 'agent_1', 'user_2' ]);
 });
 
+test('FrameStore orders a closed EndTurnToolFrame report by its close clock on reload', async () => {
+  let aeordb = createClient();
+  let store = new FrameStore({ aeordb, rootPath: '/kikx' });
+
+  aeordb.files.set('/kikx/sessions/ses_1/interactions/int_1/frames/0000000000000001-EndTurnToolFrame-end_1.json', {
+    id: 'end_1',
+    type: 'EndTurnToolFrame',
+    order: 1,
+    createdClock: '0000000001000000-000000-runner',
+    updatedClock: '0000000009000000-000000-runner',
+    hidden: false,
+    content: { text: 'final answer', status: 'complete', turnReport: true },
+    state: {
+      lifecycle: {
+        status: 'closed',
+        closedClock: '0000000009000001-000000-runner',
+        closedAt: 9000001,
+      },
+    },
+  });
+  aeordb.files.set('/kikx/sessions/ses_1/interactions/int_1/frames/0000000000000002-ShellToolFrame-tool_1.json', {
+    id: 'tool_1',
+    type: 'ShellToolFrame',
+    order: 2,
+    createdClock: '0000000005000000-000000-runner',
+    updatedClock: '0000000005000000-000000-runner',
+    hidden: false,
+    content: { toolName: 'exec', phase: 'result', status: 'success', toolCallID: 'tc_1' },
+  });
+
+  let frames = await store.listFrames('ses_1');
+
+  assert.deepEqual(frames.map((frame) => frame.id), [ 'tool_1', 'end_1' ]);
+});
+
 test('FrameStore preserves frame load failures as visible non-persisted placeholders', async () => {
   let aeordb = createClient({
     failGetPath: '0000000000000002-AgentMessage-bad_msg.json',
