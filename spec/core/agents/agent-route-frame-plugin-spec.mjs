@@ -1157,9 +1157,11 @@ test('AgentRouteFramePlugin passes per-agent todo state to providers', async () 
     ]),
     services: {
       agentTodoStore: {
-        async getTodoState(agentID) {
+        async getTodoState(agentID, sessionID) {
+          assert.equal(sessionID, 'ses_1');
           return {
             agentID,
+            sessionID,
             items: [ {
               id: 'todo_1',
               title: 'Verify todo primer',

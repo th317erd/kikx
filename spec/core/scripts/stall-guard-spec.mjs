@@ -109,6 +109,7 @@ test('next-step reports a stall notice after N zero-acceptance laps', async () =
   let ctx = {
     services: { agentManager: manager, agentTodoStore: todosWithDone(0) },
     agent: { id: agent.id },
+    session: { id: 'session_1' },
     isCoordinator: false,
   };
   let tools = createLoopTools(createLoopState(), ctx);
@@ -142,6 +143,7 @@ test('next-step stays quiet when todos are being accepted, and without a store',
       },
     },
     agent: { id: agent.id },
+    session: { id: 'session_1' },
     isCoordinator: false,
   });
   let complete = 5;
@@ -153,6 +155,7 @@ test('next-step stays quiet when todos are being accepted, and without a store',
   let noStore = createLoopTools(createLoopState(), {
     services: { agentManager: manager },
     agent: { id: agent.id },
+    session: { id: 'session_1' },
     isCoordinator: false,
   });
   for (let i = 0; i < 4; i++) {

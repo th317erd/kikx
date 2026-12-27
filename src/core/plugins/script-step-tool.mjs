@@ -46,11 +46,16 @@ export async function advanceAgentNextStep(input, context = {}) {
   let priorPhase = typeof context.agent?.behaviorScriptPC?.phase === 'string'
     ? context.agent.behaviorScriptPC.phase
     : null;
+  let sessionID = normalizeOptionalPromptString(
+    context.session?.id
+    || context.session?.sessionID
+    || context.frame?.sessionID,
+  );
   let store = context.agentTodoStore || context.services?.agentTodoStore || null;
   let todoState = null;
-  if (typeof store?.getTodoState === 'function') {
+  if (sessionID && typeof store?.getTodoState === 'function') {
     try {
-      todoState = await store.getTodoState(targetAgentID);
+      todoState = await store.getTodoState(targetAgentID, sessionID);
     } catch (_error) {
       todoState = null;
     }

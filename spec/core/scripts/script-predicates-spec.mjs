@@ -261,10 +261,11 @@ test('todo-complete auto-advance selects a structured branch instead of document
     '',
   ].join('\n');
   await agentManager.updateAgentScript(agent.id, source, { ir: compileScriptSource(source) });
-  let added = await todoStore.addItem(agent.id, { title: 'Only step', focus: true });
+  let added = await todoStore.addItem(agent.id, 'root', { title: 'Only step', focus: true });
   let record = await agentManager.getAgent(agent.id);
   let context = {
     agent: record,
+    session: { id: 'root' },
     agentManager,
     agentTodoStore: todoStore,
     services: { agentManager, agentTodoStore: todoStore },

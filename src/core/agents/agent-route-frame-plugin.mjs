@@ -352,7 +352,7 @@ export class AgentRouteFramePlugin extends AgentRouteFramePluginBase {
       let responseFrame = await this.createResponseFrame({ agent, frame, responseFrameID, services });
       let tokenUsage = resolveService(services, 'tokenUsage');
       let tokenUsageSnapshot = typeof tokenUsage?.snapshot === 'function' ? tokenUsage.snapshot() : {};
-      let todoState = await this.loadAgentTodoState({ agent, services });
+      let todoState = await this.loadAgentTodoState({ agent, services, session: this.context.session });
       let questionsState = await this.loadAgentQuestionsState({ agent, services });
       let cwdState = await this.loadAgentCwdState({ agent, services, session: this.context.session });
       let providerServices = this.providerServices({ services, agent, frame });

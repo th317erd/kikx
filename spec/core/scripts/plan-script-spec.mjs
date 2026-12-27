@@ -115,6 +115,7 @@ test('script-from-plan installs the generated script, seeds the todo tree, and s
   let todoStore = createTodoStore();
   let context = {
     agent: { id: agent.id, name: 'Worker' },
+    session: { id: 'root' },
     agentManager,
     agentTodoStore: todoStore,
     services: { agentManager, agentTodoStore: todoStore },
@@ -135,7 +136,7 @@ test('script-from-plan installs the generated script, seeds the todo tree, and s
   assert.deepEqual(stored.behaviorScriptIR.phases.map((phase) => phase.id), [ 'step_1', 'step_2', 'step_3', 'step_4' ]);
   assert.equal(stored.behaviorScriptPC.phase, 'step_1');
 
-  let state = await todoStore.getTodoState(agent.id);
+  let state = await todoStore.getTodoState(agent.id, 'root');
   assert.equal(state.items.length, 2);
   assert.equal(state.items[0].id, 't1');
   assert.equal(state.items[0].children.length, 2);
@@ -189,7 +190,7 @@ test('script-from-plan enforces mutation authority when targeting another agent'
     agent: 'Worker',
   });
   assert.equal(result.content.agentID, worker.id);
-  let workerState = await todoStore.getTodoState(worker.id);
+  let workerState = await todoStore.getTodoState(worker.id, 'root');
   assert.equal(workerState.items[0].title, 'Only step');
 
   let workerContext = {

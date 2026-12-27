@@ -63,12 +63,13 @@ export class AgentRouteFramePluginBase extends BaseFramePlugin {
     return agents;
   }
 
-  async loadAgentTodoState({ agent, services = {} }) {
+  async loadAgentTodoState({ agent, services = {}, session = null }) {
     let store = resolveService(services, 'agentTodoStore');
-    if (!agent?.id || typeof store?.getTodoState !== 'function')
+    let sessionID = session?.id || this.context.session?.id || null;
+    if (!agent?.id || !sessionID || typeof store?.getTodoState !== 'function')
       return null;
 
-    return await store.getTodoState(agent.id);
+    return await store.getTodoState(agent.id, sessionID);
   }
 
   // Open questions this agent is still waiting on, rendered into the brief so

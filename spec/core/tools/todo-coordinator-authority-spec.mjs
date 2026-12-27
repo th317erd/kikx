@@ -72,7 +72,7 @@ function setup() {
 test('a coordinator can read and manage a descendant agent todo list via the agent parameter', async () => {
   let { store, contextFor } = setup();
   let coord = contextFor(agentsGet('coord', contextFor));
-  await store.addItem('worker1', { title: 'Worker task', owner: 'worker1' });
+  await store.addItem('worker1', 'root', { title: 'Worker task', owner: 'worker1' });
 
   let get = await new TodoGetTool(contextFor({ id: 'coord' })).execute({ agent: 'Worker One' });
   assert.equal(get.items.length, 1);
@@ -101,7 +101,7 @@ test('a coordinator can read and manage a descendant agent todo list via the age
   assert.equal(completed.items[1].status, 'complete');
 
   // The coordinator's own list is untouched.
-  let own = await store.getTodoState('coord');
+  let own = await store.getTodoState('coord', 'root');
   assert.deepEqual(own.items, []);
 });
 
@@ -133,8 +133,24 @@ test('self todo operations need no agent parameter and remain allowed', async ()
   let context = contextFor({ id: 'worker1' });
   let added = await new TodoAddTool(context).execute({ title: 'Own work' });
   assert.equal(added.items[0].title, 'Own work');
-  let state = await store.getTodoState('worker1');
+  let state = await store.getTodoState('worker1', 'root');
   assert.equal(state.items.length, 1);
+});
+
+test('the same agent has a separate todo list in each session', async () => {
+  let { store, contextFor } = setup();
+  await store.addItem('worker1', 'root', { title: 'Root task', focus: true });
+  await store.addItem('worker1', 'child', { title: 'Child task', focus: true });
+
+  let root = await new TodoGetTool(contextFor({ id: 'worker1' }, 'root')).execute({});
+  let child = await new TodoGetTool(contextFor({ id: 'worker1' }, 'child')).execute({});
+  assert.deepEqual(root.items.map((item) => item.title), [ 'Root task' ]);
+  assert.deepEqual(child.items.map((item) => item.title), [ 'Child task' ]);
+
+  let added = await new TodoAddTool(contextFor({ id: 'worker1' }, 'child')).execute({ title: 'Child second' });
+  assert.deepEqual(added.items.map((item) => item.title), [ 'Child task', 'Child second' ]);
+  let rootAfter = await store.getTodoState('worker1', 'root');
+  assert.deepEqual(rootAfter.items.map((item) => item.title), [ 'Root task' ]);
 });
 
 function agentsGet(id, contextFor) {

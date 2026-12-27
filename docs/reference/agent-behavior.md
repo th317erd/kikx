@@ -142,7 +142,7 @@ inventing evidence.
 Implemented in the runtime today:
 
 - coordinator-first routing and silent non-participation;
-- persisted todos, cwd, character, questions, and session state;
+- session-scoped persisted todos and cwd, plus character, questions, and session state;
 - explicit child-session delegation and cross-session messaging;
 - progress/end/continue/route control semantics;
 - autonomous-depth safety, cancellation on new user input, and process wakes;

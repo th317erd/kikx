@@ -169,7 +169,8 @@ export class FocusTodoFramePlugin {
     }
 
     let agentID = resolveAgentID(frame, context.engine, context.session);
-    if (!agentID) {
+    let sessionID = normalizeID(context.session?.id) || normalizeID(frame.sessionID);
+    if (!agentID || !sessionID) {
       await next(context);
       return;
     }
@@ -184,7 +185,7 @@ export class FocusTodoFramePlugin {
 
     let state;
     try {
-      state = await todoStore.getTodoState(agentID);
+      state = await todoStore.getTodoState(agentID, sessionID);
     } catch {
       await next(context);
       return;
