@@ -190,6 +190,7 @@ architecture. Their own authority banners govern how they may be used.
 - [Test-estate recovery: 0/28 infra-dead to one gated blocker, 2026-11-14](./reports/2026-11-14-shell-views-test-estate-recovery.md)
 - [All-repo git sync, 2026-11-15](./reports/2026-11-15-all-repo-git-sync.md)
 - [Agentic scripts (P6) — defect report, 2026-12-01](./reports/2026-12-01-agentic-scripts-p6-defect-report.md)
+- [Server-core read-only audit — compaction crossover, body-reader error loss, duplicate serving identity, 2026-12-27](./reports/2026-12-27-server-core-audit.md)
 - [Composer emoji typeahead, 2026-10-30](./reports/emoji-typeahead-2026-10-30.md)
 - [Browser-lane control, 2026-10-30](./reports/browser-lane-control-2026-10-30.md)
 - [Browser-lane decision, 2026-10-30](./reports/browser-lane-decision-2026-10-30.md)
