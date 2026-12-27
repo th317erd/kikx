@@ -168,3 +168,74 @@ destructive and unauthorised.
 ---
 
 *Re-validation by Marie. Documentation only — no source change, no process touched.*
+
+---
+
+## Addendum — HEAD-drift re-check: do the S-findings survive `d419671b`?
+
+**Requested** by the coordinator at 2026-12-27T20:06Z. Measured first-party, docs only.
+
+**State measured** (`date -Is` = `2026-12-27T13:11:10-07:00`):
+
+| Fact | Value |
+| --- | --- |
+| `git rev-parse HEAD` | `09e919474d8468b1f657c5e5bcec94a614148e2f` |
+| `git status --porcelain` | **0 entries** — tree clean |
+| Original audits pinned | `51b610c6` (server-core), `86f52713` (errata re-validation) |
+| Commit in between | `d419671b` "fix(todos): scope agent todo lists per session instead of per agent" (Wyatt Greenway, 2026-12-27 13:00:43 -0700, 20 files, +227/−131) |
+
+**Method.** `d419671b` touches 6 non-doc source files and 13 specs. I extracted every
+`src|spec|docs` path cited across all three of my 2026-12-27 reports, then intersected the two
+sets exactly rather than by eye.
+
+**Result of the intersection.** Exactly **one** cited path appears in `d419671b`:
+`src/core/agents/agent-route-frame-plugin.mjs`, cited by the agent-loop-state audit at **T7** — a
+*cleared* finding. Its diff there is a single line:
+
+```
+@@ -352,7 +352,7 @@ export class AgentRouteFramePlugin extends AgentRouteFramePluginBase {
+-      let todoState = await this.loadAgentTodoState({ agent, services });
++      let todoState = await this.loadAgentTodoState({ agent, services, session: this.context.session });
+```
+
+That is line 352; T7 cites lines 487-500. The dangling-placeholder finalizer T7 clears is
+byte-identical at HEAD — I re-read 482-505 and the `hasDanglingResponsePlaceholder` →
+`appendAgentError` → `notifyAgentError` sequence is unchanged. **T7 stays cleared; the
+`d419671b` change does not touch it.**
+
+**Zero overlap** with: `bounded-json-body.mjs` (S2), `create-server.mjs` (S1, S3, S7),
+`server/index.mjs` (S5), `process-error-policy.mjs` (S5), `tool-background.mjs` (S9),
+`tool-execution-service.mjs` (S10), `frame-context-builder.mjs` + `compaction-service.mjs` (S1),
+`docs/reference/configuration.md` (S1), `plugin-registry.mjs` (S6), `agent-interface.mjs` (T1-T3),
+`agent-loop-state.mjs` (T2, T4). A loose earlier grep had suggested
+`plugins/todo-focus-index/index.mjs` matched a cited `index.mjs`; that was an artifact of the
+alternative, not a citation.
+
+**Re-measured at HEAD `09e91947`, all still true:**
+
+- S1 — `frame-context-builder.mjs:66-67` still reads
+  `let reserveRemainderTokens = Math.max(0, baseReserveTokens - usageOverheadTokens);` /
+  `let hardLimit = Math.max(1, contextWindowTokens - reserveRemainderTokens);`
+  i.e. reserve-remainder, not window-minus-full-reserve. The doc/code gap stands.
+- S2 — `readBoundedJsonBody` still returns `null` from a bare `catch (_e) { return null; }` (line 18)
+  for empty, malformed, oversized and stream-error alike.
+- S5 — unchanged; this commit does not touch `src/server/index.mjs`.
+- S6 — `wc -l src/core/plugins/plugin-registry.mjs` = **800** lines, still exactly at the cap.
+- S9 — `tool-background.mjs:88-89` still `if (!sessionID || !agentID) return null;` with no log
+  line, while the chain-limit path at :94-96 still calls `logger?.warn?.(...)`.
+- T1 — `agent-interface.mjs:221` still reads
+  `} else if (state.finalFrame && !state.yieldedAgentMessage) {` with
+  `await dispatchEndTurnNotice(state, context);` at :227, inside that branch.
+- T2 — `agent-interface.mjs:169-176` still hardcodes `type: 'AgentMessage'` in the script
+  `finalize` step.
+
+**Verdict: no S- or T-finding is invalidated by `d419671b`.** The one shared file's changed line
+(352) is 135 lines from the only cited range, and that finding was already "cleared".
+
+**Method limit, stated:** this is a citation-intersection plus verbatim re-read of each cited
+locus, not a re-derivation of every probe. The S1 arithmetic and S9 wake-suppression behaviour were
+re-probed at `86f52713` (above) and their sources are untouched by `d419671b`, but I did not re-run
+those probes a third time at `09e91947`. An implementing agent should still re-derive S1 rather
+than trust the table — unchanged advice from errata item 1.
+
+*Appended 2026-12-27T13:11Z by Marie. Documentation only — no source change, no process touched.*
