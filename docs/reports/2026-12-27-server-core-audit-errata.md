@@ -134,7 +134,18 @@ destructive and unauthorised.
   `null` for empty, malformed, oversized and stream-error alike; four call sites still answer
   "missing field". No spec references the module (`grep` over `spec/` → no match).
 - **S4** — `./server.pid` still names PID 274558, not running.
-- **S5** — startup throw at `index.mjs:67` still surfaces without a stage name.
+- **S5** — startup throw at `index.mjs:67` (`await main();`) still surfaces with no stage name.
+  Re-run this pass against the real policy:
+
+  ```
+  LOG_CAPTURED: ["Kikx process uncaughtException simulated startup failure (what index.mjs:67
+                  await main() would surface)"]
+  stage/boot/listen/init words in the surfaced text: 0
+  ```
+
+  i.e. the message names the *failure* but never the *stage*, which is the diagnostic gap S5
+  describes. (`node /tmp/marie-reverify/boot6.mjs`.) A first attempt at this probe printed `0`
+  because it read the buffer before the throw fired — instrument fault, corrected.
 - **S6** — `src/core/plugins/plugin-registry.mjs` is still exactly **800** lines, at the `AGENTS.md`
   cap.
 - **Baseline specs green:** `node --test spec/server/{shutdown,process-error-policy,server-version}-spec.mjs`
