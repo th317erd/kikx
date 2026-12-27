@@ -2,7 +2,6 @@
 
 import { installRuntimeMethods } from './frame-runtime-mixins.mjs';
 import {
-  MAX_SESSION_FRAME_LIMIT,
   normalizeFrameLimit,
   normalizeFrameOffset,
   normalizeFrameWindowLimit,
@@ -74,7 +73,7 @@ const frameMethods = {
         continue;
 
       let entry = await this.ensureSessionEntry(session.id, {
-        frameLimit: normalizeFrameLimit(options.frameLimit || MAX_SESSION_FRAME_LIMIT),
+        ...(options.frameLimit != null ? { frameLimit: normalizeFrameLimit(options.frameLimit) } : {}),
       });
       let frames = entry.frameEngine.toArray();
       let toolResultIDs = collectToolResultIDs(frames);

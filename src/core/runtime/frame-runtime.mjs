@@ -741,6 +741,11 @@ export class FrameRuntime extends EventEmitter {
         this.emitRuntimeEvent(eventType, { sessionID, frame, commit });
       }
       this.emitRuntimeEvent('commit', { sessionID, commit, frames: Array.isArray(frames) ? frames.slice() : [] });
+      // Runtime events and the store's commit listener hold the original
+      // frames array for persistence; the in-memory map/history can now drop
+      // duplicate tool results and finished tool args/previews.
+      if (Array.isArray(frames) && frames.length > 0)
+        frameEngine.flushFrameMemoryPayloads?.(frames.map((frame) => frame?.id).filter(Boolean), { preserveThinking: true });
     };
 
     frameEngine.on('frame:phantom', phantomHandler);

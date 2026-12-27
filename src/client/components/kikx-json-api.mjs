@@ -9,10 +9,28 @@ import {
 } from '../state/kikx-state.mjs';
 import { readResponse } from './kikx-app-helpers.mjs';
 
+export const DEFAULT_REQUEST_TIMEOUT_MS = 15000;
+
+function timeoutSignal(timeoutMs, existingSignal = undefined) {
+  if (!(Number.isFinite(timeoutMs) && timeoutMs > 0))
+    return existingSignal;
+  if (typeof AbortSignal === 'undefined' || typeof AbortSignal.timeout !== 'function')
+    return existingSignal;
+  let signal = AbortSignal.timeout(timeoutMs);
+  if (!existingSignal)
+    return signal;
+  if (typeof AbortSignal.any === 'function')
+    return AbortSignal.any([ existingSignal, signal ]);
+  return existingSignal;
+}
+
 export async function requestJSON(app, url, options = {}) {
+  let { timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS, ...fetchOptions } = options;
+  let signal = timeoutSignal(timeoutMs, fetchOptions.signal);
   let request = {
-    ...options,
+    ...fetchOptions,
     headers: apiHeaders(app, options.headers),
+    ...(signal ? { signal } : {}),
   };
   let response = await fetch(url, request);
   if (response.status !== 401 || !shouldRefreshForURL(url))
@@ -22,9 +40,11 @@ export async function requestJSON(app, url, options = {}) {
   if (!refreshed)
     return response;
 
+  let retrySignal = timeoutSignal(timeoutMs, fetchOptions.signal);
   return await fetch(url, {
-    ...options,
+    ...fetchOptions,
     headers: apiHeaders(app, options.headers),
+    ...(retrySignal ? { signal: retrySignal } : {}),
   });
 }
 
@@ -113,10 +133,12 @@ async function refreshAuthTokenNow(app) {
 
   let refreshToken = app._state.refreshToken;
   try {
+    let signal = timeoutSignal(DEFAULT_REQUEST_TIMEOUT_MS);
     let response = await fetch('/api/v1/auth/refresh', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ refresh_token: refreshToken }),
+      ...(signal ? { signal } : {}),
     });
     let result = await response.json().catch(() => null);
     if (!response.ok) {

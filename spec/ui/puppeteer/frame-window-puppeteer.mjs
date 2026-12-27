@@ -99,10 +99,14 @@ const MAX_TOTAL_RENDERED_FRAMES = numericConstant(
 const PAGE_SIZE = numericConstant(
   PAGE_CONTEXT_SOURCE, 'export const PAGE_SIZE = (\\d+);', 'PAGE_SIZE');
 
-// Six pages at the shipped page size: enough that the window is bounded by page
-// arithmetic in every state, and small enough that the reveal can materialise
-// the whole thread without hitting eviction.
-const FRAME_COUNT = 700;
+// Above both MAX_TOTAL_RENDERED_FRAMES (800) and the paged read-ahead band, so
+// the DOM-bound assertion can actually fail if scroll-time eviction regresses
+// (U1/U6, 2026-12-27 UI performance measurements).
+const FRAME_COUNT = 1200;
+// The vendor read-ahead default is 3 pages each side of the center: 7 pages.
+// The adapter's scroll-time eviction must keep mounted pages inside that band.
+const PREFETCH_PAGE_RADIUS = 3;
+const RENDERED_DOM_BOUND = Math.max(MAX_TOTAL_RENDERED_FRAMES, (2 * PREFETCH_PAGE_RADIUS + 1) * PAGE_SIZE);
 
 // When the configured page size covers the whole fixture, one server page holds
 // every frame and the page source mounts the entire thread. The flag selects the
@@ -242,17 +246,12 @@ async function wheelUntil(page, predicateBody, { deltaY, steps = 240, stepMs = 2
   return page.evaluate(predicateBody);
 }
 
-test('Puppeteer keeps the initial thread window bounded and reveals older frames on a real scroll', async (t) => {
+test('Puppeteer keeps the scrolled thread window bounded and evicts pages outside the read-ahead band', async (t) => {
   let chromePath = findChromeExecutable();
   if (!chromePath) {
     t.skip('Puppeteer local smoke requires Chrome');
     return;
   }
-
-  // The reveal assertions assume the whole thread fits under the hard cap. This
-  // is a fixture/cap relationship, not the constant under test.
-  assert.ok(FRAME_COUNT <= MAX_TOTAL_RENDERED_FRAMES,
-    `the fixture (${FRAME_COUNT}) must fit under MAX_TOTAL_RENDERED_FRAMES (${MAX_TOTAL_RENDERED_FRAMES})`);
 
   if (SINGLE_PAGE_THREAD)
     t.diagnostic(`PAGE_SIZE ${PAGE_SIZE} >= fixture ${FRAME_COUNT}: the whole thread is one server page`);
@@ -324,21 +323,16 @@ test('Puppeteer keeps the initial thread window bounded and reveals older frames
       oldestID);
     // Let the last page finish settling so the count assertion sees the final
     // window rather than a mid-load one.
-    await page.waitForFunction(
-      (total) => document.querySelectorAll('.kikx-frame-list kikx-frame-item[data-frame-id]').length === total,
-      { timeout: 15000, polling: 50 },
-      FRAME_COUNT);
-
-    let older = await snapshot(page);
+    let older = await settledSnapshot(page);
     assert.equal(older.ids.includes(oldestID), true,
       'scrolling up reveals the oldest frame');
-    assert.equal(older.ids.at(-1), newestID,
-      'the newest frame is retained while the thread fits under the hard cap');
+    assert.equal(older.ids.includes(newestID), false,
+      'pages outside the read-ahead band are evicted after scrolling to the top');
     assert.equal(older.distinct, older.count, 'the reveal does not duplicate frames');
-    assert.ok(older.count <= MAX_TOTAL_RENDERED_FRAMES,
-      `the reveal stays within the hard cap (${older.count} <= ${MAX_TOTAL_RENDERED_FRAMES})`);
-    assert.equal(older.count, FRAME_COUNT,
-      `a thread under the hard cap reveals every frame (${older.count} === ${FRAME_COUNT})`);
+    assert.ok(older.count <= RENDERED_DOM_BOUND,
+      `the scrolled DOM stays inside the read-ahead band (${older.count} <= ${RENDERED_DOM_BOUND}; PAGE_SIZE ${PAGE_SIZE})`);
+    assert.ok(older.count < FRAME_COUNT,
+      `the scrolled thread does not mount every historical frame (${older.count} < ${FRAME_COUNT})`);
     assert.equal(older.windowStart, older.firstMountedIndex,
       `windowStart follows the reveal to the first mounted frame (windowStart ${older.windowStart} === first mounted ${older.firstMountedIndex})`);
 
@@ -357,10 +351,14 @@ test('Puppeteer keeps the initial thread window bounded and reveals older frames
       { timeout: 15000, polling: 50 },
       newestID);
 
-    let latest = await snapshot(page);
+    let latest = await settledSnapshot(page);
     assert.equal(latest.ids.at(-1), newestID, 'returning to the bottom keeps the newest frame');
-    assert.ok(latest.count <= MAX_TOTAL_RENDERED_FRAMES,
-      `the thread stays within the hard cap (${latest.count} <= ${MAX_TOTAL_RENDERED_FRAMES})`);
+    assert.equal(latest.ids.includes(oldestID), false,
+      'returning to the tail evicts the far older pages again');
+    assert.ok(latest.count <= RENDERED_DOM_BOUND,
+      `the thread stays inside the read-ahead band (${latest.count} <= ${RENDERED_DOM_BOUND}; PAGE_SIZE ${PAGE_SIZE})`);
+    assert.ok(latest.count < FRAME_COUNT,
+      `the tail view does not mount every historical frame (${latest.count} < ${FRAME_COUNT})`);
     assert.equal(latest.distinct, latest.count, 'returning to the bottom does not duplicate frames');
   } finally {
     await browser.close().catch(() => {});

@@ -63,7 +63,14 @@ export function readCompactionMetadata(frame) {
 
 function loadFrame(frameEngine, frameID) {
   let id = normalizeOptionalString(frameID);
-  if (!id || typeof frameEngine?.get !== 'function')
+  if (!id)
+    return null;
+
+  if (frameEngine instanceof Map)
+    return frameEngine.get(id) || null;
+  if (typeof frameEngine === 'function')
+    return frameEngine(id) || null;
+  if (typeof frameEngine?.get !== 'function')
     return null;
 
   return frameEngine.get(id) || null;

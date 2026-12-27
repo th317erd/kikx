@@ -35,6 +35,10 @@ const IGNORED_SEGMENTS = new Set([
   'old-app',
 ]);
 const START_COMMAND = [ process.execPath, [ 'scripts/start-kikx-dev.mjs' ] ];
+// owner ruling (2026-12-27 perf audit): recursive tree stats do not need to run
+// every second; five seconds keeps reload latency imperceptible while removing
+// continuous filesystem churn.
+export const WATCH_POLL_INTERVAL_MS = 5000;
 
 let currentChild = null;
 let shuttingDown = false;
@@ -112,7 +116,7 @@ async function main() {
   console.log(`[dev-watch] Watching ${watchEntries.join(', ')} for changes... (Ctrl+C to stop)`);
 
   while (!shuttingDown) {
-    await sleep(1000);
+    await sleep(WATCH_POLL_INTERVAL_MS);
 
     if (currentChild && hasChildExited(currentChild) && !shuttingDown) {
       console.log('[dev-watch] Kikx exited unexpectedly -- restarting...');

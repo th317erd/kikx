@@ -456,6 +456,18 @@ test('the gap between card and rail keeps the rail reachable (owner: buttons mus
     await page.goto(`${fixture.baseURL}/?session=session_side_container`, { waitUntil: 'domcontentloaded', timeout: 15000 });
     await page.waitForSelector(`kikx-frame-item[data-frame-id="${NARROW_ID}"]`, { timeout: 15000 });
 
+    // Quick actions build lazily on first hover (TD5); reveal before measuring geometry.
+    let reveal = await page.evaluate((id) => {
+      let host = document.querySelector(`kikx-frame-item[data-frame-id="${id}"]`);
+      let card = host?.querySelector('.kikx-frame') || host;
+      let rect = card?.getBoundingClientRect();
+      return rect ? { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 } : null;
+    }, NARROW_ID);
+    if (reveal) {
+      await page.mouse.move(reveal.x, reveal.y);
+      await new Promise((resolve) => setTimeout(resolve, 180));
+    }
+
     let geo = await page.evaluate((id) => {
       let host = document.querySelector(`kikx-frame-item[data-frame-id="${id}"]`);
       let card = host.querySelector('.kikx-frame') || host;

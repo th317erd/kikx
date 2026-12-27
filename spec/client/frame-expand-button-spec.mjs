@@ -36,12 +36,27 @@ function click(element) {
   element.dispatchEvent(new Event('click', { bubbles: true, cancelable: true }));
 }
 
+function revealQuickActions(item) {
+  item.dispatchEvent(new Event('mouseenter'));
+}
+
+test('the quick-action rail is built lazily on first pointer/focus reveal (TD5)', () => {
+  let item = frameItem();
+  item.updateFrame({ id: 'frame-lazy', type: 'AgentMessage', content: { text: 'lazy rail' } }, {});
+  assert.equal(item.querySelector('.kikx-frame__quick-actions'), null,
+    'frames do not eagerly build the Quote/Copy/Expand toolbar during render');
+  item.dispatchEvent(new Event('mouseenter'));
+  assert.ok(item.querySelector('.kikx-frame__quick-actions'), 'reveal builds the toolbar');
+  assert.ok(item.querySelector('.kikx-frame__quick-action--quote'));
+});
+
 test('a frame whose subtree has no disclosures gets no expand button', () => {
   let item = frameItem();
   item.updateFrame(
     { id: 'frame-plain', type: 'AgentMessage', content: { text: 'a plain reply' } },
     {},
   );
+  revealQuickActions(item);
 
   assert.ok(item.querySelector('details') === null, 'a plain reply has nothing to expand');
   assert.ok(item.querySelector('.kikx-frame__quick-action--quote'), 'quote is always available');
@@ -58,6 +73,7 @@ test('a frame whose class renders disclosures gets an expand button that expands
     { id: 'frame-user', type: 'UserMessage', content: { text: 'hello' } },
     {},
   );
+  revealQuickActions(item);
 
   let details = item.querySelector('details.kikx-user-message__prompt');
   assert.ok(details, 'the user-message component renders its prompt disclosure');
@@ -79,6 +95,7 @@ test('a compact tool frame keeps the button and toggles its compact disclosure',
     { id: 'frame-tool', type: 'ToolCall', content: { toolName: 'exec', text: 'ran a command' } },
     {},
   );
+  revealQuickActions(item);
 
   let details = item.querySelector('details.kikx-frame__compact');
   assert.ok(details, 'the compact disclosure exists');

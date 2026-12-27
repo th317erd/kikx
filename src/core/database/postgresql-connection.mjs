@@ -148,6 +148,13 @@ export class PostgreSQLConnection extends DatabaseConnectionBase {
       this.pool = new Pool(this.pgConfig);
       await this.pool.query(CREATE_DOCUMENTS_TABLE);
       this.trigram = await ensureSearchIndexes(this.pool);
+      // Every path-range query uses COLLATE "C" (byte order for the sentinel
+      // bounds and stable frame paging). The primary key uses the database
+      // default collation (en_US.UTF-8 here), so it cannot serve those
+      // predicates — without this index PostgreSQL falls back to a parallel
+      // sequential scan of the whole 1.4M-row table. Keep documents_pkey for
+      // uniqueness/ON CONFLICT and add the matching C-collation range index.
+      await this.pool.query('CREATE INDEX CONCURRENTLY IF NOT EXISTS documents_path_c_idx ON documents (path COLLATE "C")');
       // Feed keyset index (filter-system plan §10.1, measured 0.4ms vs 39ms
       // for newest-first candidate pages): rides ORDER BY updated_at DESC
       // with before/after cursors directly. Ensure-at-connect IS the
@@ -342,6 +349,11 @@ export class PostgreSQLConnection extends DatabaseConnectionBase {
     let glob = options.glob || '**';
     let offset = Number.isInteger(options.offset) && options.offset > 0 ? options.offset : 0;
     let limit = Number.isInteger(options.limit) && options.limit >= 0 ? options.limit : null;
+    let includeTotal = options.includeTotal !== false;
+    let descending = options.descending === true;
+    let minBasename = typeof options.minBasename === 'string' && options.minBasename.trim() !== ''
+      ? options.minBasename
+      : null;
     // substr() is 1-based: skip `base` chars plus the '/' boundary, leaving
     // the same relative path selectDocumentPaths hands to matchGlob. The
     // literal is a runtime-computed NUMBER, never caller text.
@@ -356,18 +368,27 @@ export class PostgreSQLConnection extends DatabaseConnectionBase {
     }
     if (!recursive)
       clauses.push(`substr(path, ${relStart}) NOT LIKE '%/%'`);
+    if (minBasename != null) {
+      params.push(minBasename);
+      clauses.push(`split_part(path, '/', -1) COLLATE "C" >= $${params.length}`);
+    }
 
     let where = clauses.join(' AND ');
     // The count runs WITHOUT page clauses: `total` is the unconditional match
-    // count (the paginate contract), independent of limit/offset.
-    let countRow = (await this.pool.query(`SELECT count(*)::int AS n FROM documents WHERE ${where}`, params)).rows[0];
+    // count (the paginate contract), independent of limit/offset. Callers
+    // that only need a page (frame directory paging, latest-frame hydration)
+    // pass includeTotal:false so they do not pay for a second scan/sort.
+    let countRow = includeTotal
+      ? (await this.pool.query(`SELECT count(*)::int AS n FROM documents WHERE ${where}`, params)).rows[0]
+      : null;
 
     // Basename-then-path is compareByBasenameThenPath in SQL; COLLATE "C"
     // keeps byte order identical to the JS comparison (frame basenames are
     // ASCII by construction: order-prefix, type, uuid).
     let pageParams = [ ...params ];
+    let direction = descending ? 'DESC' : 'ASC';
     let pageSql = `SELECT path FROM documents WHERE ${where} `
-      + `ORDER BY split_part(path, '/', -1) COLLATE "C", path COLLATE "C"`;
+      + `ORDER BY split_part(path, '/', -1) COLLATE "C" ${direction}, path COLLATE "C" ${direction}`;
     if (limit != null) {
       pageParams.push(limit);
       pageSql += ` LIMIT $${pageParams.length}`;
@@ -380,7 +401,10 @@ export class PostgreSQLConnection extends DatabaseConnectionBase {
     }
 
     let rows = (await this.pool.query(pageSql, pageParams)).rows;
-    return { items: rows.map((row) => ({ path: row.path })), total: Number(countRow?.n) || 0 };
+    return {
+      items: rows.map((row) => ({ path: row.path })),
+      ...(includeTotal ? { total: Number(countRow?.n) || 0 } : {}),
+    };
   }
 
   // The pre-pushdown path, kept verbatim as the fallback: fetch EVERY matching
@@ -393,8 +417,20 @@ export class PostgreSQLConnection extends DatabaseConnectionBase {
       ? await this.pool.query(DESCENDANT_QUERY_GLOB, [ ...pathBounds(base), globLike ])
       : await this.pool.query(DESCENDANT_QUERY, pathBounds(base));
     let matches = selectDocumentPaths(result.rows.map((row) => row.path), prefix, options);
+    if (typeof options.minBasename === 'string' && options.minBasename.trim() !== '') {
+      let min = options.minBasename;
+      matches = matches.filter((path) => {
+        let name = String(path).split('/').pop() || '';
+        return name >= min;
+      });
+    }
+    if (options.descending === true)
+      matches = matches.slice().reverse();
     let items = paginate(matches, options).map((key) => ({ path: key }));
-    return { items, total: matches.length };
+    return {
+      items,
+      ...(options.includeTotal === false ? {} : { total: matches.length }),
+    };
   }
 
   async *entries(prefix, options = {}) {
@@ -549,11 +585,21 @@ export class PostgreSQLConnection extends DatabaseConnectionBase {
   // Page the ordered descendant keys so a consumer never materializes the whole
   // table (and can stop early after N yields).
   async *_iteratePaths(base) {
-    let offset = 0;
+    let lastPath = null;
     while (true) {
+      let params = [ ...pathBounds(base) ];
+      let where = 'path COLLATE "C" >= $1 AND path COLLATE "C" < $2';
+      if (lastPath != null) {
+        params.push(lastPath);
+        where += ` AND path COLLATE "C" > $${params.length}`;
+      }
+      params.push(STREAM_PAGE_SIZE);
+      // Keyset paging: each page seeks past the previous last path instead of
+      // re-scanning and discarding OFFSET rows (the old `OFFSET 5000, 10000...`
+      // grew O(n^2) on large sessions).
       let result = await this.pool.query(
-        `${DESCENDANT_QUERY} LIMIT $3 OFFSET $4`,
-        [ ...pathBounds(base), STREAM_PAGE_SIZE, offset ],
+        `SELECT path FROM documents WHERE ${where} ORDER BY path COLLATE "C" LIMIT $${params.length}`,
+        params,
       );
       for (let row of result.rows)
         yield row.path;
@@ -561,7 +607,7 @@ export class PostgreSQLConnection extends DatabaseConnectionBase {
       if (result.rows.length < STREAM_PAGE_SIZE)
         return;
 
-      offset += result.rows.length;
+      lastPath = result.rows[result.rows.length - 1].path;
     }
   }
 }

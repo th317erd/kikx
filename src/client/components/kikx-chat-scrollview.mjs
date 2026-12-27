@@ -15,6 +15,11 @@ import { defaultFrameFilters, normalizeFrameFilters, windowFiltersAreDefault } f
 import { promoteTailResponse } from './thread-display-order.mjs';
 import { prepareFrameEntryAnimation, startFrameEntryAnimation } from './frame-entry-animation.mjs';
 import { PAGE_SIZE, pageCount } from './kikx-page-context.mjs';
+import {
+  bindScrollViewSearchObservers,
+  installScrollBudgetListener,
+  visiblePageIndexes,
+} from './scroll-view-performance.mjs';
 
 const CSS_ESCAPE = globalThis.CSS?.escape || ((value) => String(value).replace(/["\\]/g, '\\$&'));
 
@@ -39,6 +44,8 @@ export class KikxChatScrollView {
     this._userPageAnchorTimer = null;
     this._pinAfterContext = false;
     this._pinHoldUntil = 0;
+    this._scrollBudgetViewport = null;
+    this._scrollBudgetRaf = null;
   }
 
   get frameList() {
@@ -190,7 +197,7 @@ export class KikxChatScrollView {
 
     let indexes = [ ...this.pageSource.rawPages.keys() ]
       .filter((index) => this.element.pages?.[index]?.loaded === true);
-    let visible = this._visiblePageIndexes(indexes);
+    let visible = visiblePageIndexes(this, indexes);
     let visibleSet = new Set(visible);
     let anchor = captureFrameListAnchor(this.frameList);
     let filterAnchor = captureFilterAnchor(this.frameList);
@@ -217,6 +224,7 @@ export class KikxChatScrollView {
       if (epoch !== this._pageContextEpoch || this._pageSourceKey !== key)
         return;
       this._promoteTailResponse();
+      bindScrollViewSearchObservers(this);
       if (pinBottom) {
         this.pinToEnd();
         // Enforce the bounded-offscreen contract DETERMINISTICALLY after the
@@ -238,14 +246,16 @@ export class KikxChatScrollView {
   // Runs only after an explicit bottom pin, where the center is the tail: the
   // kept band is tail..tail-radius (<=4 pages with the default radius 3), so
   // re-projections that landed mid-document during the clear cannot linger.
-  _enforceLoadedPageBudget() {
+  _enforceLoadedPageBudget(centerOverride = null) {
     let element = this.element;
     if (!element?.metrics || !Array.isArray(element.pages))
       return;
     let radius = Number(element.prefetchPages);
     if (!Number.isFinite(radius) || radius < 0)
       radius = 3;
-    let center = Number(element.metrics().centerPage);
+    let center = Number.isInteger(centerOverride)
+      ? centerOverride
+      : Number(element.metrics().centerPage);
     if (!Number.isInteger(center))
       return;
     let excess = [];
@@ -290,35 +300,6 @@ export class KikxChatScrollView {
     this._pendingPage = last;
     this.element.scrollToEnd({ follow: true, animate: false, immediate: true });
     return true;
-  }
-
-  _visiblePageIndexes(indexes) {
-    let element = this.element;
-    if (!element?.metrics)
-      return indexes.slice();
-    // Segment metadata, not rects (owner cap regression, 2026-11-05): with
-    // content-visibility, offscreen pages report PLACEHOLDER geometry whose
-    // seeded height drifts from the real one, so rect intersection kept 2-3
-    // extra pages "near" the viewport and the post-clear loaded-page count
-    // flapped 5..8 against a <=6 cap. Offsets/bounds are the same metadata the
-    // pending-page, band and pin math already use — one source of truth, and
-    // no layout reads at a moment when a filter change is rebuilding pages.
-    let metrics = element.metrics();
-    let top = metrics.scrollTop;
-    let bottom = top + metrics.clientHeight;
-    let margin = Math.max(0, metrics.clientHeight * 0.5);
-    let visible = indexes.filter((index) => {
-      let bounds = element.pageBounds?.(index);
-      return Boolean(bounds) && bounds.bottom >= top - margin && bounds.top <= bottom + margin;
-    });
-    if (visible.length === 0) {
-      let center = Number(metrics.centerPage);
-      if (Number.isInteger(center) && indexes.includes(center))
-        visible.push(center);
-      else if (indexes.length > 0)
-        visible.push(indexes[indexes.length - 1]);
-    }
-    return visible.sort((left, right) => left - right);
   }
 
   _installEvents() {
@@ -459,6 +440,7 @@ export class KikxChatScrollView {
         // (items on !loaded pages) inside its band forever.
         this._enforceLoadedPageBudget();
       }
+      bindScrollViewSearchObservers(this);
     });
   }
 
@@ -467,6 +449,7 @@ export class KikxChatScrollView {
     let stream = this.element?.querySelector?.('.aeor-scrollview__window');
     viewport?.classList.add('kikx-frame-list');
     stream?.classList.add('kikx-frame-stream');
+    installScrollBudgetListener(this, viewport);
   }
 
   _setSource(frames, { anchor = null, page = null, align = 'end' } = {}) {
@@ -736,6 +719,7 @@ export class KikxChatScrollView {
       let item = this.frameList?.querySelector(`kikx-frame-item[data-frame-id="${CSS_ESCAPE(frame.id)}"]`);
       item?.updateFrame?.(frame, appState || this.getAppState(), { force: options.force === true });
     }
+    bindScrollViewSearchObservers(this);
   }
 
   _pageForFrame(frames, frameID) {

@@ -15,6 +15,7 @@ const STACK_LIMIT = 12;
 
 let installed = false;
 let enabled = false;
+let runtimeInstalled = false;
 let observer = null;
 let entries = [];
 let lastTops = new WeakMap();
@@ -288,29 +289,43 @@ function installListeners() {
   }
 }
 
-function install() {
-  if (installed)
+function installRuntime() {
+  if (runtimeInstalled)
     return;
-  installed = true;
-  enabled = loggerEnabled();
+  runtimeInstalled = true;
   installSetterTrap();
   wrapMethod(Element.prototype, 'scrollTo', 'scrollTo');
   wrapMethod(Element.prototype, 'scrollBy', 'scrollBy');
   wrapMethod(Element.prototype, 'scrollIntoView', 'scrollIntoView');
   installListeners();
-  if (enabled)
+}
+
+function install() {
+  if (installed)
+    return;
+  installed = true;
+  enabled = loggerEnabled();
+  // ?scrolllog=0 must mean NO global prototype patches. Only install the
+  // traps/listeners when logging is actually enabled; enable() installs them
+  // lazily if the operator turns logging on later.
+  if (enabled) {
+    installRuntime();
     installObservers();
+  }
 
   globalThis.kikxScrollLog = {
     get enabled() { return enabled; },
     enable() {
       enabled = true;
       try { globalThis.localStorage?.setItem(STORAGE_KEY, '1'); } catch (_error) {}
+      installRuntime();
       installObservers();
       record('enabled');
     },
     disable() {
       enabled = false;
+      observer?.disconnect?.();
+      observer = null;
       try { globalThis.localStorage?.removeItem(STORAGE_KEY); } catch (_error) {}
     },
     clear() {

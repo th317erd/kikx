@@ -73,19 +73,22 @@ const sessionMethods = {
     let entry = this.sessions.get(sessionID);
     if (entry) {
       let frameLimit = normalizeFrameLimit(options.frameLimit);
-      if (options.loadFrames !== false && (!entry.framesLoaded || entry.framesLoadedLimit < frameLimit)) {
-        let frames = await this.frameStore.listFrames(sessionID, {
-          limit: frameLimit,
-          latest: true,
-        });
+      let needsHydration = options.loadFrames !== false
+        && (!entry.framesLoaded
+          || (entry.framesHydrationMode !== 'compaction-window' && entry.framesLoadedLimit < frameLimit));
+      if (needsHydration) {
+        let hydration = await loadSessionHydrationFrames(this.frameStore, sessionID, frameLimit);
+        let frames = hydration.frames;
         entry.frameEngine.hydrate(frames);
         await this.hydrateSessionSuspension(entry, frames);
-        // A window of exactly `frameLimit` frames may be truncated; remember
-        // that so a recomputed messageCount from it cannot lower the manifest.
-        entry.framesWindowComplete = frames.length < frameLimit;
+        // A bounded compaction window (or exactly `frameLimit` frames) is not
+        // the authoritative full frame set; remember that so a recomputed
+        // messageCount from it cannot lower the manifest.
+        entry.framesWindowComplete = hydration.bounded === true ? false : frames.length < frameLimit;
+        entry.framesHydrationMode = hydration.bounded === true ? 'compaction-window' : 'window';
         this.syncSessionManifestFromEngine(entry, { persist: true });
         entry.framesLoaded = true;
-        entry.framesLoadedLimit = frameLimit;
+        entry.framesLoadedLimit = hydration.bounded === true ? Number.MAX_SAFE_INTEGER : frameLimit;
         // Re-arm the strand repair: a wider window may now include a
         // stranded streaming AgentMessage the first scan never saw
         // (strand-finalize, mission 2026-12-10). One scan per hydration;
@@ -113,15 +116,17 @@ const sessionMethods = {
     });
 
     let framesWindowComplete = false;
+    let framesHydrationMode = 'window';
+    let framesLoadedLimit = options.loadFrames === false ? 0 : normalizeFrameLimit(options.frameLimit);
     let loadedFrames = [];
     if (options.loadFrames !== false) {
       let frameLimit = normalizeFrameLimit(options.frameLimit);
-      loadedFrames = await this.frameStore.listFrames(sessionID, {
-        limit: frameLimit,
-        latest: true,
-      });
+      let hydration = await loadSessionHydrationFrames(this.frameStore, sessionID, frameLimit);
+      loadedFrames = hydration.frames;
+      framesHydrationMode = hydration.bounded === true ? 'compaction-window' : 'window';
+      framesLoadedLimit = hydration.bounded === true ? Number.MAX_SAFE_INTEGER : frameLimit;
       frameEngine.hydrate(loadedFrames);
-      framesWindowComplete = loadedFrames.length < frameLimit;
+      framesWindowComplete = hydration.bounded === true ? false : loadedFrames.length < frameLimit;
     }
 
     let disconnect = this.connectFrameEngine(frameEngine, session);
@@ -130,7 +135,8 @@ const sessionMethods = {
       frameEngine,
       disconnectStore: disconnect,
       framesLoaded: options.loadFrames !== false,
-      framesLoadedLimit: options.loadFrames === false ? 0 : normalizeFrameLimit(options.frameLimit),
+      framesLoadedLimit,
+      framesHydrationMode,
       framesWindowComplete,
       activeRuns: 0,
       activeAgentRuns: new Map(),
@@ -544,4 +550,23 @@ Object.assign(sessionMethods, sessionSuspensionMethods);
 
 export function installSessionMethods(prototype) {
   installRuntimeMethods(prototype, sessionMethods);
+}
+
+async function loadSessionHydrationFrames(frameStore, sessionID, frameLimit) {
+  if (typeof frameStore?.listRuntimeFrames === 'function') {
+    let result = await frameStore.listRuntimeFrames(sessionID, { limit: frameLimit });
+    return {
+      frames: Array.isArray(result?.frames) ? result.frames : [],
+      bounded: result?.bounded === true,
+    };
+  }
+
+  let frames = await frameStore.listFrames(sessionID, {
+    limit: frameLimit,
+    latest: true,
+  });
+  return {
+    frames: Array.isArray(frames) ? frames : [],
+    bounded: false,
+  };
 }

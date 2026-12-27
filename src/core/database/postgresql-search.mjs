@@ -25,10 +25,11 @@ const HARD_MAX_SNIPPET_CHARS = 4096;
 const DEFAULT_MATCH_CONTEXT_LINES = 2;
 const MAX_MATCH_CONTEXT_LINES = 100;
 
-// `raw` documents were not necessarily valid JSON, so the jsonb cast is only
-// evaluated for non-raw rows. CASE guarantees the untaken branch is never
-// evaluated, which is what keeps a malformed/raw body from throwing.
-const JSON_DOC = '(CASE WHEN raw THEN NULL ELSE body::jsonb END)';
+// Structured queries add an explicit `raw = false` clause so the jsonb cast
+// never touches a malformed/raw body. Using the bare `body::jsonb` expression
+// (with a literal field name) is what lets the planner match expression
+// indexes such as documents_focus_todo_id_idx:
+//   ((body::jsonb) -> 'focus_todo_id') WHERE raw = false
 
 // Best-effort search acceleration. `pg_trgm` is optional and may not be
 // installable by the connecting role; failures are swallowed so search still
@@ -64,24 +65,40 @@ export async function searchDocuments(pool, request = {}, options = {}) {
   let params = [ ...pathBounds(base) ];
   let clauses = [ 'path COLLATE "C" >= $1', 'path COLLATE "C" < $2' ];
 
-  let queryParamIndex = null;
   if (query) {
-    params.push(query.toLowerCase());
-    queryParamIndex = params.length;
-    clauses.push(`strpos(lower(body), $${queryParamIndex}) > 0`);
+    // The trigram GIN index supports LIKE/ILIKE, not strpos(lower(body), ...).
+    // Match with an escaped ILIKE pattern so documents_body_trgm_idx can serve
+    // the predicate. The similarity parameter is page-only and appended below
+    // so the count query passes only parameters its SQL references (PostgreSQL
+    // cannot type an unused bind parameter).
+    params.push(`%${escapeLikePattern(query)}%`);
+    let patternParamIndex = params.length;
+    clauses.push(`body ILIKE $${patternParamIndex} ESCAPE '\\'`);
   }
-  if (where)
+  if (where) {
+    clauses.push('raw = false');
     clauses.push(buildWhereSQL(where, params));
+  }
 
   let whereSQL = clauses.join(' AND ');
-  let scoreSelect = (options.trigram && queryParamIndex) ? `, similarity(body, $${queryParamIndex}) AS trgm_score` : '';
+  let countParams = params.slice();
+  let pageParams = params.slice();
+  let scoreSelect = '';
+  if (options.trigram && query) {
+    pageParams.push(query.toLowerCase());
+    scoreSelect = `, similarity(body, $${pageParams.length}) AS trgm_score`;
+  }
+  pageParams.push(limit);
+  let limitIndex = pageParams.length;
+  pageParams.push(offset);
+  let offsetIndex = pageParams.length;
   let countSQL = `SELECT count(*)::bigint AS total FROM documents WHERE ${whereSQL}`;
   let pageSQL = `SELECT path, body, raw, updated_at${scoreSelect} FROM documents WHERE ${whereSQL} `
-    + `ORDER BY path COLLATE "C" LIMIT $${params.length + 1} OFFSET $${params.length + 2}`;
+    + `ORDER BY path COLLATE "C" LIMIT $${limitIndex} OFFSET $${offsetIndex}`;
 
   let [ countResult, pageResult ] = await Promise.all([
-    pool.query(countSQL, params),
-    pool.query(pageSQL, [ ...params, limit, offset ]),
+    pool.query(countSQL, countParams),
+    pool.query(pageSQL, pageParams),
   ]);
 
   let total = Number(countResult.rows[0]?.total ?? 0);
@@ -115,7 +132,7 @@ export async function queryDocuments(pool, request = {}) {
   let projection = resolveProjection(request.select);
 
   let params = [ ...pathBounds(base) ];
-  let clauses = [ 'path COLLATE "C" >= $1', 'path COLLATE "C" < $2' ];
+  let clauses = [ 'path COLLATE "C" >= $1', 'path COLLATE "C" < $2', 'raw = false' ];
   clauses.push(buildWhereSQL(where, params));
   let whereSQL = clauses.join(' AND ');
 
@@ -171,9 +188,12 @@ function buildConditionSQL(condition, params) {
   if (typeof op !== 'string' || op === '')
     throw invalidQuery('where condition requires an operator');
 
-  let fieldParam = addParam(params, field);
-  let json = `(${JSON_DOC} -> ${fieldParam})`;
-  let text = `(${JSON_DOC} ->> ${fieldParam})`;
+  // Field names are literal SQL text so the planner can match field-specific
+  // expression indexes; single quotes are escaped for safety. Callers pair
+  // this with `raw = false`, which keeps the jsonb cast away from raw docs.
+  let fieldLiteral = `'${field.replaceAll("'", "''")}'`;
+  let json = `(body::jsonb -> ${fieldLiteral})`;
+  let text = `(body::jsonb ->> ${fieldLiteral})`;
 
   switch (op) {
     case 'eq':
@@ -198,10 +218,14 @@ function buildConditionSQL(condition, params) {
     case 'prefix':
       return `starts_with(${text}, ${addParam(params, String(value ?? ''))})`;
     case 'exists':
-      return `(${JSON_DOC} ? ${fieldParam})`;
+      return `(body::jsonb ? ${fieldLiteral})`;
     default:
       throw invalidQuery(`unsupported where operator: ${op}`);
   }
+}
+
+function escapeLikePattern(value) {
+  return String(value ?? '').replace(/[\\%_]/g, '\\$&');
 }
 
 function jsonParam(params, value) {

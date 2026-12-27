@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 
 import { HybridLogicalClock, defaultUnixMicros } from '../clock/hybrid-logical-clock.mjs';
 import { cloneValue, deepMerge } from './deep-merge.mjs';
+import { stripFrameMemoryPayload } from './frame-memory.mjs';
 
 const MERGEABLE_FIELDS = new Set([ 'content', 'hidden', 'deleted', 'updatedAt', 'state' ]);
 
@@ -152,6 +153,69 @@ export class FrameEngine extends EventEmitter {
 
   getLatestCommit() {
     return this._commits[this._commits.length - 1];
+  }
+
+  // Owner memory contract (2026-12-27): in-memory state retains only the latest
+  // boundary CompactionFrame plus the frames following it. A live runtime used
+  // to keep every pre-boundary frame (and its history versions) forever, even
+  // after a compaction made them unreachable for model context. Remove those
+  // frames from the in-memory maps; durable storage is untouched and can
+  // re-supply them for tools (retry, audit, frame windows).
+  // Replace in-memory copies with slimmed payloads after the durable commit
+  // has been captured (the commit event's frames array keeps the full objects,
+  // so persistence is unaffected). Returns how many frames changed.
+  flushFrameMemoryPayloads(frameIDs = [], options = {}) {
+    let changedCount = 0;
+    for (let frameID of frameIDs) {
+      let frame = this._frames.get(frameID);
+      if (!frame)
+        continue;
+      let stripped = stripFrameMemoryPayload(frame, options);
+      if (stripped === frame)
+        continue;
+      this._frames.set(frameID, stripped);
+      // Version history would otherwise pin every old full-payload version.
+      this._history.set(frameID, [ stripped ]);
+      changedCount++;
+    }
+    return changedCount;
+  }
+
+  pruneToLatestCompactionBoundary() {
+    let latest = null;
+    for (let frame of this._frames.values()) {
+      if (!isTerminalCompactionFrame(frame))
+        continue;
+      if (!latest || compareCompactionBoundary(frame, latest) > 0)
+        latest = frame;
+    }
+    if (!latest)
+      return 0;
+
+    let boundaryOrder = compactionBoundaryOrder(latest);
+    let removed = [];
+    for (let [ frameID, frame ] of this._frames) {
+      if (frameID === latest.id)
+        continue;
+      if (Number(frame.order || 0) > boundaryOrder)
+        continue;
+      this._frames.delete(frameID);
+      this._history.delete(frameID);
+      this._children.delete(frameID);
+      removed.push(frameID);
+    }
+    if (removed.length === 0)
+      return 0;
+
+    let removedSet = new Set(removed);
+    for (let [ parentID, children ] of this._children) {
+      let kept = children.filter((childID) => !removedSet.has(childID));
+      if (kept.length === 0)
+        this._children.delete(parentID);
+      else if (kept.length !== children.length)
+        this._children.set(parentID, kept);
+    }
+    return removed.length;
   }
 
   hydrate(frames, options = {}) {
@@ -537,6 +601,25 @@ export class FrameEngine extends EventEmitter {
 
     this._refs = snapshot.refs;
   }
+}
+
+function isTerminalCompactionFrame(frame) {
+  if (!frame?.id || frame.type !== 'CompactionFrame')
+    return false;
+  let status = frame.content?.status;
+  return status !== 'started' && status !== 'running';
+}
+
+function compactionBoundaryOrder(frame) {
+  let raw = frame?.compaction?.boundaryOrder ?? frame?.content?.boundaryOrder ?? frame?.order ?? 0;
+  let order = Number(raw);
+  return Number.isFinite(order) ? order : 0;
+}
+
+function compareCompactionBoundary(left, right) {
+  return compactionBoundaryOrder(left) - compactionBoundaryOrder(right)
+    || Number(left?.createdAt || left?.timestamp || 0) - Number(right?.createdAt || right?.timestamp || 0)
+    || String(left?.id || '').localeCompare(String(right?.id || ''));
 }
 
 function normalizePositiveLimit(value, fallback) {

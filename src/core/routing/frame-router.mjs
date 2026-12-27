@@ -17,6 +17,7 @@ export class FrameRouter {
     // recipients). Each chain holds a priority queue, so a conversation message
     // queued behind a command wake runs first once the current turn yields.
     this._sessionChains = new Map();
+    this._pendingMemoryPrunes = new Set();
   }
 
   registerSelector(selector, PluginClass, pluginName = null) {
@@ -163,6 +164,15 @@ export class FrameRouter {
       }
     }
 
+    // Compaction-boundary memory pruning runs only after the queued commits
+    // have routed, so an older commit cannot lose its version history mid-flight.
+    if (this._pendingMemoryPrunes.size > 0) {
+      let engines = [ ...this._pendingMemoryPrunes ];
+      this._pendingMemoryPrunes.clear();
+      for (let engine of engines)
+        engine.pruneToLatestCompactionBoundary?.();
+    }
+
     this._processing = false;
     this._resolveFlushWaiters();
   }
@@ -171,11 +181,17 @@ export class FrameRouter {
     if (!commit?.changes?.length || commit.silent)
       return;
 
+    let terminalCompaction = false;
     for (let change of commit.changes) {
       let history = frameEngine.getVersionHistory(change.frameID);
       let { frame, previousFrame } = resolveCommitFrame(history, commit);
       if (!frame)
         continue;
+
+      if (frame.type === 'CompactionFrame'
+        && frame.content?.status !== 'started'
+        && frame.content?.status !== 'running')
+        terminalCompaction = true;
 
       if (shouldDeferScheduledFrame(frame, commit))
         continue;
@@ -195,6 +211,11 @@ export class FrameRouter {
       });
       await this.executeChain(registrations, context);
     }
+
+    // The compaction boundary is now routed; queue memory pruning after the
+    // current router queue drains (owner memory contract 2026-12-27).
+    if (terminalCompaction)
+      this._pendingMemoryPrunes.add(frameEngine);
   }
 
   createContext({ frameEngine, commit, change, frame, previousFrame = null, session, options }) {

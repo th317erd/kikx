@@ -98,7 +98,7 @@ export function renderAppShell(app) {
       buildUnifiedTopbar(app),
       app._state.authToken
         ? (hasSessionDeepLink() && app._deepLinkReady !== true
-          ? buildStartupLoading()
+          ? buildStartupLoading(app)
           : app._buildRunnerShell())
         : app._buildAuthShell(),
     ];
@@ -212,16 +212,26 @@ export function buildSidebarMenuScrim(app) {
     .onClick(() => closeSidebarMenu(app))();
 }
 
-export function buildStartupLoading() {
-  return main.class('kikx-startup-loading').ariaBusy('true')(
-    section.class('kikx-startup-loading__panel').role('status').ariaLive('polite')(
-      div.class('kikx-startup-loading__spinner').ariaHidden('true')(),
-      h2('Loading session'),
-      p('Restoring messages and scroll position…'),
-      div.class('kikx-startup-loading__track').ariaHidden('true')(
-        span.class('kikx-startup-loading__fill')(),
-      ),
+export function buildStartupLoading(app = null) {
+  let panel = section.class('kikx-startup-loading__panel').role('status').ariaLive('polite')(
+    div.class('kikx-startup-loading__spinner').ariaHidden('true')(),
+    h2('Loading session'),
+    p('Restoring messages and scroll position…'),
+    div.class('kikx-startup-loading__track').ariaHidden('true')(
+      span.class('kikx-startup-loading__fill')(),
     ),
+  );
+  if (!app)
+    return main.class('kikx-startup-loading').ariaBusy('true')(panel);
+
+  // TD2 (2026-12-27 dogfood perf): keep the Projects rail/tabs mounted while
+  // the deep-linked session restores, so the user is not looking at a shell
+  // with no controls for the whole load window.
+  let entry = getCurrentEntry(app._state);
+  let viewName = entry?.view || null;
+  return main.class('kikx-main')(
+    buildProjectsContainer(app, { entry, viewName }),
+    div.class('kikx-view-container__surface kikx-startup-loading').ariaBusy('true')(panel),
   );
 }
 

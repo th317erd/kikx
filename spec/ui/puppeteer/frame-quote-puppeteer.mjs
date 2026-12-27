@@ -118,6 +118,10 @@ test('Puppeteer can move from a frame into the quote gutter and click Quote', as
     assert.match(value, /quote me/);
 
     // A second quote must not be blocked by the first quote's draft-save chain.
+    // Quick actions build lazily on hover, so reveal the second frame's rail first.
+    let second = await page.$('kikx-frame-item[data-frame-id="quote_2"]');
+    await second.hover();
+    await new Promise((resolve) => setTimeout(resolve, 150));
     await page.evaluate(() => document.querySelector('kikx-frame-item[data-frame-id="quote_2"] .kikx-frame__quick-action--quote')?.click());
     await page.waitForFunction(() => (
       document.querySelector('textarea[name="message"]')?.value || ''
