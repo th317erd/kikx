@@ -16,6 +16,7 @@ export const MAX_AUTONOMOUS_CHAIN_STEPS = 64;
 export const CHAIN_DEPTH_RESET_FIELD = 'chainDepthReset';
 export const AUTONOMOUS_CONTINUATION_KINDS = [
   'exec-wake-on-completion',
+  'tool-background-completion',
   'send',
   // Legacy: pre-rename continuations persisted this kind. Tolerate it on read so
   // cancel paths recognise and retire old frames correctly.

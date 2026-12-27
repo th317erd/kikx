@@ -26,10 +26,10 @@ A tool extends `PluginInterface` and normally declares:
 3. pins a cross-session target runtime so it cannot be evicted mid-call;
 4. persists a tool-call frame;
 5. marks the call started;
-6. executes the tool;
+6. executes the tool with the shared foreground grace window (the same 2.5s `ShellTool` wait used by `exec`); if the tool has not returned by then, returns a pending "still running in the background" result and keeps the call frame running, then records the real result/error and schedules an agent completion wake when it finishes. Tools that own their async path (`exec`, `exec-script`) declare `managesOwnAsync = true` and keep their process-manager behavior;
 7. stores output or error details;
 8. persists the result frame and completion timestamps;
-9. untracks shutdown state and releases the session pin in `finally` paths.
+9. untracks shutdown state and releases the session pin in `finally` paths (a backgrounded call keeps its cross-session pin until the real completion lands).
 
 Enriched internal fields carry agent, target-session, source-session, source-frame, and coordinator context without requiring the model to supply them.
 
@@ -53,6 +53,10 @@ The HTTP API also exposes bounded reads of stored output. Documentation should s
 `exec` always uses `ProcessManager`. The manager starts a foreground child process, waits a short grace period for trivial commands, and returns either the completed result or a managed process ID. Long work remains observable and can wake the originating agent when it finishes.
 
 Managed process operations include list, status, ranged output read, grep, termination, suspension, and resumption. Records and output paths are persisted; boot rehydrates durable records and recovers pending wake delivery. Access checks constrain ordinary agents to their own/session-visible processes while coordinator context permits broader management.
+
+The foreground grace/async fallback is not exec-only: `ToolExecutionService` applies the same 2.5s wait to every tool that does not manage its own async path, including database search, web fetch/search, transcribe, OCR, and plugin tools. The immediate pending result says the tool is still running in the background and that the agent will be notified; the eventual result is recorded normally and wakes the originating agent.
+
+`database-search` paginates by default: it returns one page (default `limit` 20, `offset` 0) with `has_more`, `total_count`, and `next_offset`; request the next page with the same query/where/path plus `offset` and `limit`.
 
 `exec-script` uses the same process pipeline. It creates an isolated temporary workspace, writes the declared files, optionally installs declared npm dependencies, then runs the provided start command. Keeping the temporary directory is opt-in.
 
