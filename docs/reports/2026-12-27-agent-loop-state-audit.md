@@ -1,5 +1,9 @@
 # Agent-loop state audit — turn/loop restart hazards — 2026-12-27
 
+> **Current documentation — Kikx v3 (unreleased).** Read-only audit of
+> `src/core/plugins/agent-loop-state.mjs` and its loop host `agent-interface.mjs`; no source
+> or spec file was modified. Measured at HEAD `9bb03965`.
+
 > Closes finding **S8** of [`2026-12-27-server-core-audit.md`](./2026-12-27-server-core-audit.md):
 > the "streaming-turn restart hazards" question that went unaudited because the lane brief
 > named a path that does not exist (`src/core/agents/agent-loop-state.mjs`).
