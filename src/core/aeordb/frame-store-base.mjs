@@ -157,6 +157,38 @@ export class FrameStoreSessionBase {
     return sessions.sort(compareSessionOrder);
   }
 
+  // Page through every session manifest without a hard 500-session ceiling.
+  // Callers that walk all sessions (startup recovery, scheduled-frame fallback)
+  // must keep working as the workspace grows; a store that ignores paging is
+  // safe because duplicate ids terminate the walk.
+  async *iterateSessions({ pageSize = 200, includeDeleted = true } = {}) {
+    let size = Number.isInteger(pageSize) && pageSize > 0 ? Math.min(pageSize, 500) : 200;
+    let offset = 0;
+    let seen = new Set();
+
+    while (true) {
+      let page = await this.listSessions({ limit: size, offset });
+      if (!Array.isArray(page) || page.length === 0)
+        break;
+
+      let fresh = 0;
+      for (let session of page) {
+        if (!session?.id || seen.has(session.id))
+          continue;
+
+        seen.add(session.id);
+        fresh++;
+        if (!includeDeleted && session.deletedAt)
+          continue;
+        yield session;
+      }
+
+      offset += page.length;
+      if (page.length < size || fresh === 0)
+        break;
+    }
+  }
+
   async listSessionManifestPathsShallow(options = {}) {
     let result;
     try {

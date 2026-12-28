@@ -76,12 +76,30 @@ function createClient(options = {}) {
         items.push({ path: filePath });
       }
 
+      let minBasename = typeof options?.minBasename === 'string' && options.minBasename.trim() !== ''
+        ? options.minBasename
+        : null;
+      let maxBasename = typeof options?.maxBasename === 'string' && options.maxBasename.trim() !== ''
+        ? options.maxBasename
+        : null;
+      if (minBasename != null || maxBasename != null) {
+        items = items.filter((item) => {
+          let name = item.path.split('/').pop() || '';
+          if (minBasename != null && name < minBasename)
+            return false;
+          if (maxBasename != null && name > maxBasename)
+            return false;
+          return true;
+        });
+      }
+
       // Match real AeorDB: basename-sorted (frame filenames are zero-padded order
-      // prefixes, so this is also chronological).
+      // prefixes, so this is also chronological), then full path.
+      let direction = options?.descending === true ? -1 : 1;
       items.sort((left, right) => {
         let leftName = left.path.split('/').pop();
         let rightName = right.path.split('/').pop();
-        return leftName.localeCompare(rightName);
+        return leftName.localeCompare(rightName) * direction;
       });
 
       let offset = options?.offset || 0;
@@ -479,6 +497,41 @@ test('FrameStore falls back to scanning when scheduled-frame search is unsupport
   assert.deepEqual(scheduledFrames.map((frame) => frame.id), [ 'later' ]);
   assert.ok(aeordb.calls.some((call) => call.method === 'searchFiles'));
   assert.ok(aeordb.calls.some((call) => call.method === 'listDirectory'));
+});
+
+test('FrameStore scheduled fallback scans sessions and frames past the old 500 cap', async () => {
+  let aeordb = createClient();
+  let store = new FrameStore({ aeordb, rootPath: '/kikx' });
+  for (let index = 0; index < 501; index++) {
+    let id = `ses_${String(index).padStart(4, '0')}`;
+    aeordb.files.set(`/kikx/sessions/${id}/session.json`, { id, title: `Session ${id}`, updatedAt: index + 1 });
+  }
+  let target = 'ses_0500';
+  for (let order = 1; order <= 500; order++) {
+    let frameID = `frame_${order}`;
+    aeordb.files.set(`/kikx/sessions/${target}/interactions/int_1/frames/${String(order).padStart(16, '0')}-UserMessage-${frameID}.json`, {
+      id: frameID,
+      type: 'UserMessage',
+      sessionID: target,
+      interactionID: 'int_1',
+      order,
+      content: { text: `old ${order}` },
+    });
+  }
+  aeordb.files.set(`/kikx/sessions/${target}/interactions/int_1/frames/0000000000000501-UserMessage-later.json`, {
+    id: 'later',
+    type: 'UserMessage',
+    sessionID: target,
+    interactionID: 'int_1',
+    order: 501,
+    scheduledAt: 5000,
+    scheduledStatus: 'pending',
+    content: { text: 'later' },
+  });
+
+  let scheduledFrames = await store.listScheduledFrames();
+
+  assert.deepEqual(scheduledFrames.map((frame) => frame.id), [ 'later' ]);
 });
 
 test('FrameStore keeps stable frame order and exposes missing committed frames last', async () => {

@@ -54,6 +54,17 @@ test('sqlite list supports descending order, minBasename, and includeTotal:false
     });
     assert.deepEqual(after.items.map((item) => item.path.split('/').pop().slice(-7)), [ 'f4.json', 'f5.json' ]);
     assert.equal(after.total, 2);
+
+    let before = await db.list('/kikx/sessions/s1', {
+      recursive: true,
+      glob: '**/frames/*.json',
+      descending: true,
+      maxBasename: '0000000000000004',
+      includeTotal: false,
+      limit: 2,
+    });
+    assert.deepEqual(before.items.map((item) => item.path.split('/').pop().slice(-7)), [ 'f3.json', 'f2.json' ]);
+    assert.equal('total' in before, false);
   } finally {
     await db.close();
   }
@@ -80,6 +91,69 @@ test('postgres list pushdown skips count when includeTotal:false and emits desce
   assert.match(sql, /split_part\(path, '\/', -1\) COLLATE "C" >= \$4/);
   assert.deepEqual(params.slice(-1), [ '0000000000000004' ]);
   assert.doesNotMatch(sql, /count\(\*\)/i);
+});
+
+test('postgres frame directory listing pins the session frame-order index predicate', async () => {
+  let db = new PostgreSQLConnection({});
+  let pool = fakePostgresPool([ { path: '/kikx/sessions/s1/interactions/i/frames/0000000000000005-UserMessage-f5.json' } ]);
+  db.pool = pool;
+
+  await db._listPushdown('/kikx/sessions/s1/interactions', {
+    recursive: true,
+    glob: '**/frames/*.json',
+    descending: true,
+    includeTotal: false,
+    minBasename: '0000000000000004',
+    limit: 10,
+  });
+
+  let { sql, params } = pool.queries[0];
+  assert.match(sql, /path LIKE '\/kikx\/sessions\/%\/frames\/%.json'/);
+  assert.match(sql, /split_part\(path, '\/', 4\) = \$\d+/);
+  assert.equal(params.includes('s1'), true);
+  assert.match(sql, /split_part\(path, '\/', -2\) = 'frames'/);
+  assert.doesNotMatch(sql, /~ \$/);
+  assert.match(sql, /ORDER BY split_part\(path, '\/', -1\) COLLATE "C" DESC, path COLLATE "C" DESC/);
+});
+
+test('postgres list pushdown supports inclusive maxBasename for before-cursor pages', async () => {
+  let db = new PostgreSQLConnection({});
+  let pool = fakePostgresPool([ { path: '/kikx/sessions/s1/interactions/i/frames/0000000000000003-UserMessage-f3.json' } ]);
+  db.pool = pool;
+
+  await db._listPushdown('/kikx/sessions/s1/interactions', {
+    recursive: true,
+    glob: '**/frames/*.json',
+    descending: true,
+    maxBasename: '0000000000000003',
+    includeTotal: false,
+    limit: 2,
+  });
+
+  let { sql, params } = pool.queries[0];
+  assert.match(sql, /split_part\(path, '\/', -1\) COLLATE "C" <= \$\d+/);
+  assert.equal(params.includes('0000000000000003'), true);
+});
+
+test('postgres compaction frame listing rides the compaction partial index predicate', async () => {
+  let db = new PostgreSQLConnection({});
+  let pool = fakePostgresPool([ { path: '/kikx/sessions/s1/interactions/i/frames/0000000000000005-CompactionFrame-c1.json' } ]);
+  db.pool = pool;
+
+  await db._listPushdown('/kikx/sessions/s1/interactions', {
+    recursive: true,
+    glob: '**/frames/*-CompactionFrame-*.json',
+    descending: true,
+    includeTotal: false,
+    limit: 5,
+  });
+
+  let { sql, params } = pool.queries[0];
+  assert.match(sql, /path LIKE '\/kikx\/sessions\/%\/frames\/%-CompactionFrame-%.json'/);
+  assert.match(sql, /strpos\(split_part\(path, '\/', -1\), '-CompactionFrame-'\) > 0/);
+  assert.match(sql, /split_part\(path, '\/', 4\) = \$\d+/);
+  assert.equal(params.includes('s1'), true);
+  assert.doesNotMatch(sql, /~ \$/);
 });
 
 test('postgres stream iteration uses keyset paging instead of OFFSET', async () => {

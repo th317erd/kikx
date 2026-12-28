@@ -21,8 +21,9 @@ import { frameOrderFromPath, sortFramePathsByOrder } from './frame-store-orderin
 import { createFrameLoadError } from './frame-store-errors.mjs';
 import { windowFiltersAreDefault } from '../../shared/frame-window-filters.mjs';
 import { countSessionFrames, listFilteredFrameWindow } from './frame-store-window-scan.mjs';
-import { encodeSegment } from './frame-store-paths.mjs';
+import { encodeSegment, padOrder } from './frame-store-paths.mjs';
 import { projectFrameMessages } from '../../shared/frame-manager/frame-manager.mjs';
+import { readCursorFrameWindow } from './frame-store-cursor-window.mjs';
 
 export class FrameStorePreviewBase extends FrameStoreScheduledBase {
   async listSessionPreviews(sessionIDs, options = {}) {
@@ -135,8 +136,29 @@ export class FrameStorePreviewBase extends FrameStoreScheduledBase {
     let total = normalizePreviewTotal(probe?.total);
     let windowPaths;
     let startOffset;
+    let cursorWindow = null;
 
     if (total > 0) {
+      // Cursor/newest pages are keyset reads on the frame basename order:
+      // descending for the tail and `before`, inclusive minBasename for
+      // `after`. This avoids loading every frame path to find an offset and
+      // avoids an OFFSET scan on 100k-frame sessions. Older/fake drivers that
+      // ignore descending/min/max fail validation and take the offset path.
+      cursorWindow = await readCursorFrameWindow(this, {
+        interactionsPath,
+        listOptions,
+        total,
+        limit,
+        before,
+        after,
+        startID,
+      });
+    }
+
+    if (cursorWindow) {
+      windowPaths = cursorWindow.paths;
+      startOffset = cursorWindow.startOffset;
+    } else if (total > 0) {
       let startByID = startID
         ? await this.findFrameOffsetByID(interactionsPath, startID, total)
         : null;
@@ -419,13 +441,27 @@ export class FrameStorePreviewBase extends FrameStoreScheduledBase {
 
     while (true) {
       offset = Math.max(0, total - rawLimit);
-      let tailPaths = await this.listDirectoryPaths(interactionsPath, {
-        depth: -1,
-        glob: '**/frames/*.json',
+      let fastTail = await readCursorFrameWindow(this, {
+        interactionsPath,
+        listOptions: { depth: -1, glob: '**/frames/*.json' },
+        total,
         limit: rawLimit,
-        offset,
+        before: null,
+        after: null,
+        startID: null,
       });
-      tailPaths = tailPaths.filter((path) => path.includes('/frames/'));
+      let tailPaths;
+      if (fastTail) {
+        tailPaths = fastTail.paths;
+      } else {
+        tailPaths = await this.listDirectoryPaths(interactionsPath, {
+          depth: -1,
+          glob: '**/frames/*.json',
+          limit: rawLimit,
+          offset,
+        });
+        tailPaths = tailPaths.filter((path) => path.includes('/frames/'));
+      }
       let sortedPaths = sortFramePathsByOrder(tailPaths);
 
       let reads = await readJSONFiles(this.aeordb, sortedPaths, {

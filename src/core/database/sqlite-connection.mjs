@@ -333,6 +333,9 @@ export class SQLiteConnection extends DatabaseConnectionBase {
     let minBasename = typeof options.minBasename === 'string' && options.minBasename.trim() !== ''
       ? options.minBasename
       : null;
+    let maxBasename = typeof options.maxBasename === 'string' && options.maxBasename.trim() !== ''
+      ? options.maxBasename
+      : null;
     // substr() is 1-based: skip `base` chars plus the '/' boundary, leaving
     // the same relative path selectDocumentPaths hands to matchGlob. The
     // literal is a runtime-computed NUMBER, never caller text.
@@ -350,6 +353,10 @@ export class SQLiteConnection extends DatabaseConnectionBase {
     if (minBasename != null) {
       params.push(minBasename);
       clauses.push('kikx_basename(path) >= ?');
+    }
+    if (maxBasename != null) {
+      params.push(maxBasename);
+      clauses.push('kikx_basename(path) <= ?');
     }
 
     let where = clauses.join(' AND ');
@@ -390,6 +397,13 @@ export class SQLiteConnection extends DatabaseConnectionBase {
       matches = matches.filter((path) => {
         let name = String(path).split('/').pop() || '';
         return name >= min;
+      });
+    }
+    if (typeof options.maxBasename === 'string' && options.maxBasename.trim() !== '') {
+      let max = options.maxBasename;
+      matches = matches.filter((path) => {
+        let name = String(path).split('/').pop() || '';
+        return name <= max;
       });
     }
     if (options.descending === true)

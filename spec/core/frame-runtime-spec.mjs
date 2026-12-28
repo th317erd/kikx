@@ -42,7 +42,9 @@ function createClient(options = {}) {
 
         items.push({ path: filePath });
       }
-      return { items };
+      let offset = requestOptions?.offset || 0;
+      let limit = requestOptions?.limit || items.length;
+      return { items: items.slice(offset, offset + limit) };
     },
   };
 }
@@ -397,7 +399,7 @@ test('FrameRuntime re-drives the trigger when only the agent stream was interrup
     hidden: true,
     content: { text: '', status: 'streaming' },
   });
-  let runtime = createRuntime({ aeordb, ids: [ 'hydrate_commit' ], now: 2000 });
+  let runtime = createRuntime({ aeordb, ids: [ 'hydrate_commit', 'trigger_commit' ], now: 2000 });
 
   let result = await runtime.recoverStaleRuntimeFrames({ sessionLimit: 10 });
   let frames = await runtime.listFrames('ses_1');
@@ -459,6 +461,46 @@ test('FrameRuntime wakes the agent that owned an interrupted tool call', async (
   assert.equal(routed.length, 1);
   assert.equal(routed[0].changes[0].frameID, 'recovery_wake');
   assert.equal(routed[0].scheduledDispatch, true);
+});
+
+test('FrameRuntime recovery pages past 500 sessions and releases idle runtimes', async () => {
+  let aeordb = createClient();
+  for (let index = 0; index < 501; index++) {
+    let id = `ses_${String(index).padStart(4, '0')}`;
+    aeordb.files.set(`/kikx/sessions/${id}/session.json`, { id, title: `Session ${id}`, updatedAt: index + 1 });
+  }
+  let target = 'ses_0500';
+  aeordb.files.set(`/kikx/sessions/${target}/interactions/int_1/frames/0000000000000001-UserMessage-msg_go.json`, {
+    id: 'msg_go',
+    type: 'UserMessage',
+    sessionID: target,
+    interactionID: 'int_1',
+    order: 1,
+    hidden: false,
+    content: { text: 'go' },
+  });
+  aeordb.files.set(`/kikx/sessions/${target}/interactions/int_1/frames/0000000000000002-AgentMessage-agent_pending.json`, {
+    id: 'agent_pending',
+    type: 'AgentMessage',
+    sessionID: target,
+    interactionID: 'int_1',
+    parentID: 'msg_go',
+    authorType: 'agent',
+    authorID: 'agent_1',
+    order: 2,
+    hidden: true,
+    content: { text: '', status: 'streaming' },
+  });
+  let runtime = createRuntime({ aeordb, ids: [ 'hydrate_commit', 'recovery_wake' ], now: 2000 });
+
+  let result = await runtime.recoverStaleRuntimeFrames();
+
+  assert.equal(result.sessionsScanned, 501);
+  assert.equal(result.recoveredAgentResponses, 1);
+  assert.equal(runtime.sessions.size, 0, 'idle recovered sessions are released instead of retained');
+  let frames = await runtime.listFrames(target);
+  let pending = frames.find((frame) => frame.id === 'agent_pending');
+  assert.equal(pending.content.status, 'error');
 });
 
 test('FrameRuntime waits for active agent runs during shutdown drain', async () => {

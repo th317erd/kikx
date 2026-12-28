@@ -20,9 +20,13 @@ export class FrameStoreCommitBase extends FrameStoreSessionBase {
     if (options.latest === true)
       return await this.listLatestFrames(sessionID, { limit });
 
+    // Frames live under interaction directories as `**/frames/*.json`. The
+    // older `**/*.json` glob also admitted .aeordb-config JSON and missed the
+    // partial frame-order index predicate; frames are filtered below anyway, so
+    // ask for the exact frame glob up front.
     let paths = await this.listDirectoryPaths(`${this.rootPath}/sessions/${encodeSegment(sessionID)}/interactions`, {
       depth: -1,
-      glob: '**/*.json',
+      glob: '**/frames/*.json',
       limit,
       offset,
     });
@@ -205,9 +209,13 @@ export class FrameStoreCommitBase extends FrameStoreSessionBase {
   async findLatestBoundaryCompactionFrame(interactionsPath) {
     let paths = [];
     try {
+      // Newest first: a long-lived session can accumulate thousands of
+      // compactions, and the ascending first page would otherwise inspect the
+      // OLDEST 5000 and pick a stale boundary, hydrating huge compacted history.
       let result = await this.aeordb.listDirectory(interactionsPath, {
         depth: -1,
         glob: '**/frames/*-CompactionFrame-*.json',
+        descending: true,
         limit: 5000,
         offset: 0,
         includeTotal: false,

@@ -13,20 +13,11 @@ import {
   selectDocumentPaths,
 } from './document-utils.mjs';
 import {
-  ensureSearchIndexes,
   queryDocuments,
   searchDocuments,
 } from './postgresql-search.mjs';
 import { fetchDocumentRanges } from './document-ranges.mjs';
-
-const CREATE_DOCUMENTS_TABLE = [
-  'CREATE TABLE IF NOT EXISTS documents (',
-  '  path text PRIMARY KEY,',
-  '  body text NOT NULL,',
-  '  raw boolean NOT NULL DEFAULT false,',
-  '  updated_at bigint NOT NULL',
-  ')',
-].join('\n');
+import { ensurePostgresSchema } from './postgresql-schema.mjs';
 
 // PostgreSQL's jsonb rejects the \u0000 escape, and any body that isn't valid JSON makes
 // every `body::jsonb` query in the row's path range throw — which is how the scheduled-
@@ -146,20 +137,7 @@ export class PostgreSQLConnection extends DatabaseConnectionBase {
     try {
       let { Pool } = await import('pg');
       this.pool = new Pool(this.pgConfig);
-      await this.pool.query(CREATE_DOCUMENTS_TABLE);
-      this.trigram = await ensureSearchIndexes(this.pool);
-      // Every path-range query uses COLLATE "C" (byte order for the sentinel
-      // bounds and stable frame paging). The primary key uses the database
-      // default collation (en_US.UTF-8 here), so it cannot serve those
-      // predicates — without this index PostgreSQL falls back to a parallel
-      // sequential scan of the whole 1.4M-row table. Keep documents_pkey for
-      // uniqueness/ON CONFLICT and add the matching C-collation range index.
-      await this.pool.query('CREATE INDEX CONCURRENTLY IF NOT EXISTS documents_path_c_idx ON documents (path COLLATE "C")');
-      // Feed keyset index (filter-system plan §10.1, measured 0.4ms vs 39ms
-      // for newest-first candidate pages): rides ORDER BY updated_at DESC
-      // with before/after cursors directly. Ensure-at-connect IS the
-      // migration for core schema (house pattern).
-      await this.pool.query('CREATE INDEX IF NOT EXISTS documents_updated_at_idx ON documents (updated_at DESC)');
+      this.trigram = await ensurePostgresSchema(this.pool);
       this._connected = true;
       return this;
     } catch (error) {
@@ -354,6 +332,9 @@ export class PostgreSQLConnection extends DatabaseConnectionBase {
     let minBasename = typeof options.minBasename === 'string' && options.minBasename.trim() !== ''
       ? options.minBasename
       : null;
+    let maxBasename = typeof options.maxBasename === 'string' && options.maxBasename.trim() !== ''
+      ? options.maxBasename
+      : null;
     // substr() is 1-based: skip `base` chars plus the '/' boundary, leaving
     // the same relative path selectDocumentPaths hands to matchGlob. The
     // literal is a runtime-computed NUMBER, never caller text.
@@ -361,8 +342,30 @@ export class PostgreSQLConnection extends DatabaseConnectionBase {
 
     let params = [ ...pathBounds(base) ];
     let clauses = [ 'path COLLATE "C" >= $1', 'path COLLATE "C" < $2' ];
+    let frameSessionSegment = sessionSegmentFromInteractionsPath(base);
+    let frameGlobKind = frameSessionSegment && glob === '**/frames/*.json'
+      ? 'frames'
+      : frameSessionSegment && glob === '**/frames/*-CompactionFrame-*.json'
+        ? 'compaction'
+        : null;
     let globSource = globToPGRegexSource(glob);
-    if (globSource != null) {
+    if (frameGlobKind === 'frames') {
+      // Exact cheap equivalent of `**/frames/*.json` for a session
+      // interactions tree: every path is under /frames/, and the parent
+      // directory must be `frames` (no nested directories after it). This
+      // avoids running a regex over 100k+ index entries during count/page
+      // queries while matching the partial index predicate literally.
+      clauses.push("path LIKE '/kikx/sessions/%/frames/%.json'");
+      clauses.push("split_part(path, '/', -2) = 'frames'");
+      params.push(frameSessionSegment);
+      clauses.push(`split_part(path, '/', 4) = $${params.length}`);
+    } else if (frameGlobKind === 'compaction') {
+      clauses.push("path LIKE '/kikx/sessions/%/frames/%-CompactionFrame-%.json'");
+      clauses.push("split_part(path, '/', -2) = 'frames'");
+      clauses.push("strpos(split_part(path, '/', -1), '-CompactionFrame-') > 0");
+      params.push(frameSessionSegment);
+      clauses.push(`split_part(path, '/', 4) = $${params.length}`);
+    } else if (globSource != null) {
       params.push(`^(?:${globSource})$`);
       clauses.push(`substr(path, ${relStart}) ~ $${params.length}`);
     }
@@ -371,6 +374,10 @@ export class PostgreSQLConnection extends DatabaseConnectionBase {
     if (minBasename != null) {
       params.push(minBasename);
       clauses.push(`split_part(path, '/', -1) COLLATE "C" >= $${params.length}`);
+    }
+    if (maxBasename != null) {
+      params.push(maxBasename);
+      clauses.push(`split_part(path, '/', -1) COLLATE "C" <= $${params.length}`);
     }
 
     let where = clauses.join(' AND ');
@@ -422,6 +429,13 @@ export class PostgreSQLConnection extends DatabaseConnectionBase {
       matches = matches.filter((path) => {
         let name = String(path).split('/').pop() || '';
         return name >= min;
+      });
+    }
+    if (typeof options.maxBasename === 'string' && options.maxBasename.trim() !== '') {
+      let max = options.maxBasename;
+      matches = matches.filter((path) => {
+        let name = String(path).split('/').pop() || '';
+        return name <= max;
       });
     }
     if (options.descending === true)
@@ -615,6 +629,11 @@ export class PostgreSQLConnection extends DatabaseConnectionBase {
 import { globToPGRegexSource, globToSQLLike } from './glob-sql.mjs';
 // Re-export: the connection spec and older importers read it from here.
 export { globToSQLLike };
+
+function sessionSegmentFromInteractionsPath(base) {
+  let match = /^\/kikx\/sessions\/([^/]+)\/interactions(?:$|\/)/.exec(base);
+  return match ? match[1] : null;
+}
 
 function notFound(path) {
   return new DatabaseError(`Database document not found: ${path}`, { status: 404, code: 'not_found' });

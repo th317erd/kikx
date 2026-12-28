@@ -60,18 +60,21 @@ const frameMethods = {
   },
 
   async recoverStaleRuntimeFrames(options = {}) {
-    let sessions = await this.listSessions({
-      limit: normalizeRecoveryLimit(options.sessionLimit, 500),
-      offset: 0,
-    });
+    let sessionLimit = options.sessionLimit == null
+      ? Infinity
+      : normalizeRecoveryLimit(options.sessionLimit, 500);
+    let sessionsScanned = 0;
     let recoveredAgentResponses = 0;
     let recoveredToolCalls = 0;
     let recoveredTurns = 0;
 
-    for (let session of sessions) {
+    for await (let session of this.frameStore.iterateSessions({ pageSize: 200, includeDeleted: false })) {
+      if (sessionsScanned >= sessionLimit)
+        break;
       if (!session?.id)
         continue;
 
+      sessionsScanned++;
       let entry = await this.ensureSessionEntry(session.id, {
         ...(options.frameLimit != null ? { frameLimit: normalizeFrameLimit(options.frameLimit) } : {}),
       });
@@ -187,10 +190,17 @@ const frameMethods = {
         await this.frameStore.flush();
         recoveredTurns += wakeFrames.length;
       }
+
+      // Recovery scans durable sessions one at a time; idle runtimes are not
+      // kept in the cache afterwards. Startup on an ever-growing workspace then
+      // costs O(one session window) memory instead of retaining every recovered
+      // session in `this.sessions` (which would grow with session count).
+      if (options.keepSessions !== true && (entry.activeRuns || 0) === 0)
+        this.evictSession(session.id);
     }
 
     return {
-      sessionsScanned: sessions.length,
+      sessionsScanned,
       recoveredAgentResponses,
       recoveredToolCalls,
       recoveredTurns,
