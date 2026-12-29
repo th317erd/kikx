@@ -45,6 +45,36 @@ investigation.
 
 Analysis complete, durable evidence exists, hand it to an implementation bot.
 
+- **Internal `ocr` tool cannot return a result inline — it always backgrounds,
+  and the caller waits on a hidden completion.** `src/core/tools/ocr-tool.mjs`
+  does not set `managesOwnAsync`, so `tool-execution-service.mjs:156-157`
+  (`canBackground = ToolClass?.managesOwnAsync !== true`) hands it the
+  **global** background budget: `tool-background.mjs:16`
+  `DEFAULT_TOOL_BACKGROUND_TIMEOUT_MS = DEFAULT_EXEC_GRACE_MS`, and
+  `process-manager-constants.mjs:10` sets that to **2500 ms**. Measured real
+  runtime is **~11.7 s** (4.7x over), so every real screenshot call defers and
+  the completion arrives as a hidden frame — the reason report `834a984d`
+  records Rook and this agent as reporting the tool "dispatched but never
+  returned" and stalling.
+  *Owner ruling 2026-12-29:* this is the **Vision-aligned** path and its defects
+  are the work to fix — *"it is obviously the alignment with Kikx Vision, and
+  should be documented so it can be fixed. It should work as bots need it to,
+  and expect it to."* `bot-ocr` is a temporary fallback workaround only, never
+  the recommendation.
+  *Work required:* give `ocr` a supported way to declare itself long-running
+  so its completion is a **visible** result, or make the tool fast enough to
+  fit the inline budget. No per-tool ocr budget exists today; the only
+  existing escape is `ToolClass.managesOwnAsync` (see `exec-tool.mjs:16`,
+  `exec-script-tool.mjs:22`).
+  *Evidence:* `src/core/tools/ocr-tool.mjs` (65 lines, grep `managesOwnAsync`
+  = 0), `tool-execution-service.mjs:156-157`, `tool-background.mjs:16`,
+  `process-manager-constants.mjs:10`; AeorDB reports `834a984d` (budget vs
+  runtime + hidden completion), `7fdf3abb` (correction: no per-tool ocr
+  budget), `d86d6e3b` (the `bot-ocr` PATH defect, a defect record only) and
+  `6d3fad32` (this framing correction).
+  *Gate:* **[OWNER: approval required]** before any src edit — this team
+  describes and plans; it does not implement.
+
 - **Compaction spec pin — `spec/core/compaction/compaction-service-spec.mjs:518`
   still asserts the pre-ruling prompt wording.** The implemented prompt
   (`src/core/compaction/compaction-service.mjs`, `composeInstructions`) now
@@ -75,8 +105,8 @@ Analysis complete, durable evidence exists, hand it to an implementation bot.
   column decides, not the row's presence. S1 shipped in `418792c5`, T1 shipped
   in `0a35a401`, S9 shipped in `16578e01`, D1 shipped in `771ac4c8`, D2/D3
   shipped in `cbfc1188`, D4 verified fixed by `0d218304`, S2 shipped in
-  `d8ad0ebd`, C1 shipped in `565c72d4` (see SHIPPED); the index still lists the
-  remaining rows.
+  `d8ad0ebd`, C1 shipped in `565c72d4`, S5 shipped in `a4684622` (see SHIPPED);
+  the index still lists the remaining rows.
 - **UI perf: locate the `_renderStats.frameItem` cap between 400 and 1200
   frames.** The cap's existence is measured (100/400/1200 frames →
   100/400/**480**), the mechanism is **unlocated**, and this invalidates R3/R4.
@@ -240,6 +270,21 @@ Proof-linked and done. Nothing here needs picking up.
   repeated install, teardown, reconnect reinstall, and real app disconnect;
   `npm run test:unit` isolated worktree at `b952e270` -> 4736 pass / 0 fail /
   34 skipped (RC=0). AGIS beginning/end passes recorded in `565c72d4`.
+
+- **S5 — startup failures reported by named stage, not uncaughtException.**
+  `src/server/index.mjs` wrapped config/createServer/auth/listen stages with a
+  new `startupStage` helper and top-level `runStartupMain` in
+  `src/server/startup.mjs`, which logs
+  `Kikx failed to start at stage "<stage>":`, attempts
+  `shutdown('startup', 1)` best-effort, and exits 1; listen errors are now
+  awaited instead of async uncaught. Successful boot still logs the listening
+  line.
+  *Evidence:* commit `a4684622`; new failing-first
+  `spec/server/startup-failure-spec.mjs` 5/5 pass including a real spawned
+  `index.mjs` boot failure (invalid driver) -> exit 1 with stage-named stderr,
+  no `Kikx process uncaughtException`, no listening line; `npm run test:unit`
+  isolated worktree at `7c9436a2` -> 4741 pass / 0 fail / 34 skipped (RC=0).
+  AGIS beginning/end passes recorded in `a4684622`.
 
 - **Timezone docs reconciliation — owner ruling recorded and landed.** Wyatt's
   2026-12-29 ruling recorded verbatim as an "Owner decision (2026-12-29)"
