@@ -105,8 +105,8 @@ Analysis complete, durable evidence exists, hand it to an implementation bot.
   column decides, not the row's presence. S1 shipped in `418792c5`, T1 shipped
   in `0a35a401`, S9 shipped in `16578e01`, D1 shipped in `771ac4c8`, D2/D3
   shipped in `cbfc1188`, D4 verified fixed by `0d218304`, S2 shipped in
-  `d8ad0ebd`, C1 shipped in `565c72d4`, S5 shipped in `a4684622` (see SHIPPED);
-  the index still lists the remaining rows.
+  `d8ad0ebd`, C1 shipped in `565c72d4`, S5 shipped in `a4684622`, T2 shipped in
+  `4b417fce` (see SHIPPED); the index still lists the remaining rows.
 - **UI perf: locate the `_renderStats.frameItem` cap between 400 and 1200
   frames.** The cap's existence is measured (100/400/1200 frames →
   100/400/**480**), the mechanism is **unlocated**, and this invalidates R3/R4.
@@ -285,6 +285,17 @@ Proof-linked and done. Nothing here needs picking up.
   no `Kikx process uncaughtException`, no listening line; `npm run test:unit`
   isolated worktree at `7c9436a2` -> 4741 pass / 0 fail / 34 skipped (RC=0).
   AGIS beginning/end passes recorded in `a4684622`.
+
+- **T2 — script finalize routes through `finalizeFrameType()`.**
+  The script `finalize` step hardcoded `AgentMessage`, so a scripted finalize
+  with `turnReport: true` bypassed the Update card / EndTurnToolFrame contract.
+  Exported `finalizeFrameType` from agent-loop-state.mjs and used it in the
+  script finalize branch; non-report finalize still commits AgentMessage.
+  *Evidence:* commit `4b417fce`; failing-first turnReport test failed
+  (AgentMessage vs EndTurnToolFrame) then 40/40 pass in agent-interface-spec
+  and 78 pass across related agent/loop specs; `npm run test:unit` isolated
+  worktree at `46bcacff` -> 4742 pass / 0 fail / 34 skipped (RC=0). AGIS
+  beginning/end passes recorded in `4b417fce`.
 
 - **Timezone docs reconciliation — owner ruling recorded and landed.** Wyatt's
   2026-12-29 ruling recorded verbatim as an "Owner decision (2026-12-29)"
