@@ -166,6 +166,12 @@ Analysis complete, durable evidence exists, hand it to an implementation bot.
   *Evidence:* screenshot-triage proof, todo `d75baeb6` (session transcript).
   *Not a defect:* the card's right-alignment itself is **already fixed** by
   commit `01e4d821`; these three are the residues.
+  *Update 2026-12-29:* (c) fixed in `8f0bda2c` — stripped the seven literal
+  `?v=` cache-busters from `src/client/index.html`; serve-time asset stamping
+  supplies the content hash (`spec/server/asset-stamping-spec.mjs` 13/13,
+  `npm run test:unit` isolated worktree -> 4751 pass / 0 fail / 34 skipped).
+  (a) and (b) remain open; questions appended for Wyatt (see
+  `/tmp/pi-bg/kanban-worker-questions.md`).
 
 ## 2. BLOCKED — OWNER DECISION (Wyatt)
 
