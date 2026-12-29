@@ -84,6 +84,16 @@ function stylesheetHrefs(html) {
   return hrefs;
 }
 
+test('raw index.html carries no hardcoded cache-buster query', async () => {
+  let html = await fsp.readFile(path.join(CLIENT_ROOT, 'index.html'), 'utf8');
+  let hrefs = stylesheetHrefs(html);
+  assert.ok(hrefs.length >= 20, `expected the full stylesheet set, saw ${hrefs.length}`);
+  for (let href of hrefs) {
+    assert.equal(new URL(href, 'http://x').searchParams.has('v'), false,
+      `index.html must keep plain hrefs; serve-time stamping supplies the content hash: ${href}`);
+  }
+});
+
 test('index.html stamps every stylesheet with a content version', async () => {
   await withServer(async (baseURL) => {
     let response = await fetch(`${baseURL}/`);
