@@ -1,6 +1,7 @@
 'use strict';
 
 import { PROCESS_AUTHOR_ID } from './process-manager-constants.mjs';
+import { loadProcessRecordForParams } from './process-manager-recovery.mjs';
 import { createProcessID, normalizeOptionalString } from './process-manager-normalizers.mjs';
 import { buildProcessWakePrompt } from './process-manager-prompts.mjs';
 import {
@@ -29,7 +30,16 @@ function setWake(manager, record, params = {}, context = {}, continuationPrompt 
 }
 
 async function wakeOnCompletion(manager, params = {}, context = {}) {
-  let record = manager.requireProcess(params.processID || params.id, params._agentID || context.agent?.id, params._isCoordinator === true || context.isCoordinator === true);
+  await loadProcessRecordForParams(manager, {
+    ...params,
+    _sessionID: params._sessionID || context.session?.id,
+  });
+  let record = manager.requireProcess(
+    params.processID || params.id,
+    params._agentID || context.agent?.id,
+    params._isCoordinator === true || context.isCoordinator === true,
+    params._sessionID || context.session?.id,
+  );
   let continuationPrompt = normalizeOptionalString(params.continuationPrompt || params.prompt)
     || `Process ${record.processID} has completed. Inspect its status and output, then continue the task.`;
   setWake(manager, record, params, context, continuationPrompt);

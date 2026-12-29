@@ -133,6 +133,97 @@ export class ProcessStore {
     }
   }
 
+  // Boot recovery only needs records that require action: live processes that
+  // were interrupted by shutdown, or completed processes whose wake was never
+  // persisted/dispatched. Loading all 71k+ historical process records and their
+  // 1.27GB of stdio at boot dominated startup memory/time on grown workspaces.
+  // Returns null when the driver cannot run structured queries so callers fall
+  // back to the full listing (small/test/fake stores).
+  async listRecoveryRecords() {
+    if (typeof this.aeordb?.query !== 'function' || typeof this.aeordb?.listDirectory !== 'function')
+      return null;
+
+    let sessionPaths = [];
+    try {
+      let result = await this.aeordb.listDirectory(`${this.rootPath}/sessions`, {
+        depth: -1,
+        glob: '**/session.json',
+        limit: 5000,
+        offset: 0,
+        includeTotal: false,
+      });
+      sessionPaths = pathsFromItems(result?.items);
+    } catch (error) {
+      if (error?.status === 404)
+        return [];
+      throw error;
+    }
+
+    let sessionSegments = [];
+    let seenSegments = new Set();
+    for (let sessionPath of sessionPaths) {
+      let parts = String(sessionPath).split('/');
+      let index = parts.lastIndexOf('sessions');
+      let segment = index >= 0 ? parts[index + 1] : '';
+      if (segment && !seenSegments.has(segment)) {
+        seenSegments.add(segment);
+        sessionSegments.push(segment);
+      }
+    }
+
+    let recoveryPaths = new Set();
+    let where = {
+      or: [
+        { field: 'status', op: 'in', value: [ 'running', 'suspended' ] },
+        {
+          and: [
+            { field: 'wakeOnCompletion', op: 'ne', value: null },
+            { field: 'wakeFrameID', op: 'eq', value: null },
+          ],
+        },
+      ],
+    };
+
+    for (let segment of sessionSegments) {
+      let path = `${this.rootPath}/sessions/${segment}/processes`;
+      let offset = 0;
+      let limit = 500;
+      while (true) {
+        let result = await this.aeordb.query({
+          path,
+          pathSuffix: '.json',
+          where,
+          select: [ 'path' ],
+          limit,
+          offset,
+        });
+        let results = Array.isArray(result?.results) ? result.results : [];
+        for (let item of results) {
+          if (item?.path)
+            recoveryPaths.add(item.path);
+        }
+        let total = Number(result?.total_count) || 0;
+        offset += results.length;
+        if (results.length < limit || offset >= total)
+          break;
+      }
+    }
+
+    if (recoveryPaths.size === 0)
+      return [];
+
+    let reads = await readJSONFiles(this.aeordb, [ ...recoveryPaths ], {
+      fallbackOnBatchError: true,
+      continueOnError: true,
+    });
+    let records = [];
+    for (let read of reads) {
+      if (!read.error && read.value?.processID)
+        records.push(read.value);
+    }
+    return records;
+  }
+
   async listRecords(options = {}) {
     let paths = await this.listRecordPaths(options);
     let reads = await readJSONFiles(this.aeordb, paths, {

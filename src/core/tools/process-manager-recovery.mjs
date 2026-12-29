@@ -25,7 +25,11 @@ export async function rehydrate(manager, options = {}) {
   if (!manager.processStore)
     return { records: [], interrupted: 0, skipped: true };
 
-  let persisted = await manager.processStore.listRecords(options);
+  let persisted = null;
+  if (typeof manager.processStore.listRecoveryRecords === 'function')
+    persisted = await manager.processStore.listRecoveryRecords(options);
+  if (persisted == null)
+    persisted = await manager.processStore.listRecords(options);
   let records = [];
   let interrupted = 0;
   let now = manager.clock();
@@ -127,6 +131,29 @@ export async function restoreStdio(manager, record) {
   } catch (error) {
     manager.logger?.error?.('Failed to read durable process stdio', error);
   }
+}
+
+export async function loadProcessRecordForParams(manager, params = {}) {
+  if (!manager || !params)
+    return null;
+
+  let processID = normalizeOptionalString(params.processID || params.id);
+  if (!processID)
+    return null;
+  if (manager.processes?.has(processID))
+    return manager.processes.get(processID);
+
+  let sessionID = normalizeOptionalString(params._sessionID);
+  if (!sessionID || typeof manager.processStore?.loadRecord !== 'function')
+    return null;
+
+  let stored = await manager.processStore.loadRecord(sessionID, processID);
+  if (!stored?.processID)
+    return null;
+
+  let record = createRecordFromPersisted(stored);
+  manager.processes.set(record.processID, record);
+  return record;
 }
 
 export function createRecordFromPersisted(stored = {}) {

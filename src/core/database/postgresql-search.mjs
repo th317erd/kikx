@@ -145,6 +145,10 @@ export async function queryDocuments(pool, request = {}) {
 
   let params = [ ...pathBounds(base) ];
   let clauses = [ 'path COLLATE "C" >= $1', 'path COLLATE "C" < $2', 'raw = false' ];
+  if (typeof request.pathSuffix === 'string' && request.pathSuffix.trim() !== '') {
+    params.push(`%${escapeLikePattern(request.pathSuffix.trim())}`);
+    clauses.push(`path LIKE $${params.length} ESCAPE '\\'`);
+  }
   clauses.push(buildWhereSQL(where, params));
   let whereSQL = clauses.join(' AND ');
 

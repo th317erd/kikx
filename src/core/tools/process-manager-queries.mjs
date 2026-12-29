@@ -22,7 +22,7 @@ import {
   readStreamRange,
 } from './process-manager-reading.mjs';
 import { publicRecord } from './process-manager-results.mjs';
-import { ensureRecordStdio } from './process-manager-recovery.mjs';
+import { ensureRecordStdio, loadProcessRecordForParams } from './process-manager-recovery.mjs';
 
 function listProcesses(manager, params = {}) {
   let agentID = normalizeOptionalString(params._agentID);
@@ -59,11 +59,16 @@ function listProcesses(manager, params = {}) {
 }
 
 function statusProcess(manager, params = {}) {
-  let record = manager.requireProcess(params.processID || params.id, params._agentID, params._isCoordinator === true, params._sessionID);
+  let processID = params.processID || params.id;
+  if (processID && !manager.processes.has(processID) && params._sessionID) {
+    return loadProcessRecordForParams(manager, params).then(() => statusProcess(manager, params));
+  }
+  let record = manager.requireProcess(processID, params._agentID, params._isCoordinator === true, params._sessionID);
   return publicRecord(record, { includeInstructions: true });
 }
 
 async function readProcess(manager, params = {}) {
+  await loadProcessRecordForParams(manager, params);
   let record = manager.requireProcess(params.processID || params.id, params._agentID, params._isCoordinator === true, params._sessionID);
   if (record.rehydrated === true)
     await ensureRecordStdio(manager, record);
@@ -98,6 +103,7 @@ async function readProcess(manager, params = {}) {
 }
 
 async function grepProcess(manager, params = {}) {
+  await loadProcessRecordForParams(manager, params);
   let record = manager.requireProcess(params.processID || params.id, params._agentID, params._isCoordinator === true, params._sessionID);
   if (record.rehydrated === true)
     await ensureRecordStdio(manager, record);

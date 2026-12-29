@@ -179,6 +179,20 @@ test('scheduled-frame search matches the scheduledAt jsonb expression index', as
   assert.match(page.sql, /WITH candidates AS MATERIALIZED/);
 });
 
+test('structured query pathSuffix excludes huge raw sibling files before jsonb filters', async () => {
+  let pool = fakePostgresPool([]);
+  await queryDocuments(pool, {
+    path: '/kikx/sessions/s1/processes',
+    pathSuffix: '.json',
+    where: { field: 'status', op: 'eq', value: 'running' },
+  });
+  let count = pool.queries[0];
+  assert.match(count.sql, /path LIKE \$\d+ ESCAPE '\\'/);
+  assert.equal(count.params.includes('%.json'), true);
+  assert.ok(count.sql.indexOf('path LIKE') < count.sql.indexOf('(body::jsonb'),
+    'path suffix filter is present so raw stdout siblings never reach jsonb evaluation');
+});
+
 test('postgres stream iteration uses keyset paging instead of OFFSET', async () => {
   let db = new PostgreSQLConnection({});
   let pool = {
