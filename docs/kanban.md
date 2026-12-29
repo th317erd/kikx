@@ -45,6 +45,35 @@ investigation.
 
 Analysis complete, durable evidence exists, hand it to an implementation bot.
 
+- **A pending tool call whose persisted input was truncated can never be
+  replayed after a restart — it is failed unconditionally.** The call frame
+  stores `sanitizeVisibleToolInput(input)` (`tool-execution-service.mjs:470` and
+  `:621`), which caps the payload at **4000 chars**; above that it keeps only
+  short top-level scalars plus a `preview` string and sets `truncated: true`
+  (`tool-input-sanitization.mjs:6`, `:58`). `pending-tool-recovery.mjs:147` then
+  short-circuits any resumed call carrying `input.truncated === true` into
+  `RESUME_INPUT_TRUNCATED_MESSAGE` (`:7`) — "Please reissue it with the full
+  input" — while never echoing the input, so the agent cannot comply without
+  reconstructing its arguments from the transcript.
+  *Consequence:* `write-file` content, `feedback-report` bodies,
+  `session-message` text and `todo-*` items with long proofs are exactly the
+  calls most likely to exceed 4000 chars, so they are the least replayable and
+  the most expensive to lose. The 2026-12-29 restart-resume fix therefore does
+  not cover them, and the failure is reported as a plain tool failure, which is
+  indistinguishable from a call that genuinely failed.
+  *Work required:* retain a durable full input for write-class calls (or raise
+  the replay cap above the display cap), and change the failure text so it names
+  the call and echoes a digest or leading portion of the lost input.
+  *Evidence:* probe run at HEAD — a 9052-char `write-file` input persists as
+  `path,mode,truncated,preview` with `content` dropped, while a small input
+  round-trips byte-identical (negative control); AeorDB `479e5edf` (this
+  defect), tracker `e5e6501a` (60 s force-clobber), `eae082c1` (silent loss);
+  the current fail-without-replay behaviour is already pinned by
+  `spec/core/tools/pending-tool-recovery-spec.mjs:72-115`, so an implementer must
+  move that spec with the behaviour.
+  *Gate:* **[OWNER: approval required]** before any src/spec edit — this team
+  describes and plans; it does not implement.
+
 - **Internal `ocr` tool cannot return a result inline — it always backgrounds,
   and the caller waits on a hidden completion.** `src/core/tools/ocr-tool.mjs`
   does not set `managesOwnAsync`, so `tool-execution-service.mjs:156-157`
@@ -106,7 +135,8 @@ Analysis complete, durable evidence exists, hand it to an implementation bot.
   in `0a35a401`, S9 shipped in `16578e01`, D1 shipped in `771ac4c8`, D2/D3
   shipped in `cbfc1188`, D4 verified fixed by `0d218304`, S2 shipped in
   `d8ad0ebd`, C1 shipped in `565c72d4`, S5 shipped in `a4684622`, T2 shipped in
-  `4b417fce` (see SHIPPED); the index still lists the remaining rows.
+  `4b417fce`, T3 shipped in `4535a633` (see SHIPPED); the index still lists the
+  remaining rows.
 - **UI perf: locate the `_renderStats.frameItem` cap between 400 and 1200
   frames.** The cap's existence is measured (100/400/1200 frames →
   100/400/**480**), the mechanism is **unlocated**, and this invalidates R3/R4.
@@ -296,6 +326,18 @@ Proof-linked and done. Nothing here needs picking up.
   and 78 pass across related agent/loop specs; `npm run test:unit` isolated
   worktree at `46bcacff` -> 4742 pass / 0 fail / 34 skipped (RC=0). AGIS
   beginning/end passes recorded in `4b417fce`.
+
+- **T3 — inert `yieldedAgentMessage` guard removed; phantom frames no longer
+  suppress explicit final frames.** `state.yieldedAgentMessage` was written
+  only on the phantom-AgentMessage path and guarded final-frame emit, so a
+  phantom AgentMessage silently dropped a later end-turn/script final frame.
+  Removed guard, dead state field and writer; `suppressFinalFrame` deferral
+  path and T1 notice ordering preserved.
+  *Evidence:* commit `4535a633`; failing-first phantom+end-turn test failed
+  ([AgentMessage, Done], missing EndTurnToolFrame) then 41/41 pass in
+  agent-interface-spec and 69 across related loop specs; `npm run test:unit`
+  isolated worktree at `6ec174f7` -> 4743 pass / 0 fail / 34 skipped (RC=0).
+  AGIS beginning/end passes recorded in `4535a633`.
 
 - **Timezone docs reconciliation — owner ruling recorded and landed.** Wyatt's
   2026-12-29 ruling recorded verbatim as an "Owner decision (2026-12-29)"
