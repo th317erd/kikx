@@ -137,8 +137,8 @@ Analysis complete, durable evidence exists, hand it to an implementation bot.
   `d8ad0ebd`, C1 shipped in `565c72d4`, S5 shipped in `a4684622`, T2 shipped in
   `4b417fce`, T3 shipped in `4535a633`, T4 shipped in `78817105`, C4 shipped in
   `b7327d1c`, C5 shipped in `e62f260c`, C2 verified fixed by `a0f5acbc`, C3
-  shipped in `ca885f84`, S4 cleaned (ignored artifact deleted; see SHIPPED); the
-  index still lists the remaining rows.
+  shipped in `ca885f84`, S4 cleaned (ignored artifact deleted), R6 shipped in
+  `a22fc59a` (see SHIPPED); the index still lists the remaining rows.
 - **UI perf: locate the `_renderStats.frameItem` cap between 400 and 1200
   frames.** The cap's existence is measured (100/400/1200 frames →
   100/400/**480**), the mechanism is **unlocated**, and this invalidates R3/R4.
@@ -414,6 +414,19 @@ Proof-linked and done. Nothing here needs picking up.
   readers (only findings/report provenance); `ls server.pid` -> removed;
   `git status --short` unchanged (file was ignored). AGIS beginning/end passes
   recorded in this board commit.
+
+- **R6 — worker self-promotion to coordinator refused.** `AgentUpdateTool`
+  passed `isCoordinator: true` through `assertAgentMutation`'s self
+  short-circuit, letting a worker mint coordinator authority in one call. Added
+  a 403 gate before patch construction: a non-coordinator cannot set
+  `isCoordinator: true` on itself; existing coordinator self-updates, non-role
+  self edits, and coordinator promotion of descendants remain allowed.
+  *Evidence:* commit `a22fc59a`; failing-first self-promotion test failed
+  (missing rejection) then 8/8 pass in agent-coordinator-flag-spec and 38 pass
+  across role/mutation/todo-authority specs; `npm run test:unit` isolated
+  worktree at `58cfe15f` -> 4750 pass / 0 fail / 34 skipped (RC=0, 13.9s).
+  Wider role-model redesign (R1-R5, R7-R11) remains separate. AGIS
+  beginning/end passes recorded in `a22fc59a`.
 
 - **Timezone docs reconciliation — owner ruling recorded and landed.** Wyatt's
   2026-12-29 ruling recorded verbatim as an "Owner decision (2026-12-29)"
