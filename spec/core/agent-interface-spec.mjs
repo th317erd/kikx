@@ -118,6 +118,13 @@ class EndTurnDeferralSummaryAgent extends AgentInterface {
   }
 }
 
+class PhantomAgentMessageThenEndTurnAgent extends AgentInterface {
+  async *ask(_prompt, options = {}) {
+    yield { type: 'AgentMessage', phantom: true, content: { text: 'working' } };
+    return options.tools['end-turn']({ summary: 'Finished after phantom message.' });
+  }
+}
+
 class ContinueTurnAgent extends AgentInterface {
   async ask(_prompt, options = {}) {
     return options.tools['continue-turn']({
@@ -1405,6 +1412,16 @@ test('AgentInterface self-configuration tools fail loud for invalid input', asyn
   );
 });
 
+
+test('a phantom AgentMessage does not suppress a later end-turn final frame', async () => {
+  let outputs = await collect(new PhantomAgentMessageThenEndTurnAgent().run(baseLoopParams()));
+
+  assert.deepEqual(outputs.map((output) => output.type),
+    [ 'AgentMessage', 'EndTurnToolFrame', 'Done' ]);
+  assert.equal(outputs[0].phantom, true, 'the phantom frame itself still reaches the consumer');
+  assert.match(outputs[1].content.summary, /Finished after phantom message\./);
+  assert.equal(outputs[2].content.status, 'finalized');
+});
 
 test('AgentInterface base loop supports script-level finalization', async () => {
   assert.deepEqual(await collect(new ScriptFinalizingAgent().run(baseLoopParams())), [

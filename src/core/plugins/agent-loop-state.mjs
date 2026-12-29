@@ -21,7 +21,6 @@ export function createLoopState() {
     finalFrame: null,
     endTurnNotice: null,
     continuation: null,
-    yieldedAgentMessage: false,
     forwards: [],
     usage: null,
   };

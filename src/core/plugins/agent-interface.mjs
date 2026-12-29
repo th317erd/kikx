@@ -221,7 +221,7 @@ export class AgentInterface extends PluginInterface {
       // emitted this turn (and the placeholder must not dangle).
       if (state.suppressFinalFrame) {
         yield { type: 'SuppressFinalFrame' };
-      } else if (state.finalFrame && !state.yieldedAgentMessage) {
+      } else if (state.finalFrame) {
         state.finalFrame = await stampCoordinatorRoutedFrame(context, state.finalFrame);
         yield state.finalFrame;
       }
@@ -229,9 +229,9 @@ export class AgentInterface extends PluginInterface {
       // Dispatch the coordinator notice after the visible frame (when any) is
       // yielded and committed. Hoisted out of the finalFrame branch so a
       // permitted reason-only end-turn (which sets endTurnNotice with no report
-      // text), a suppressed deferral draft, or a phantom AgentMessage that
-      // suppressed the final frame still notifies the coordinator. Best-effort:
-      // a failed notice must never fail the turn.
+      // text), a suppressed deferral draft, or a previously yielded phantom
+      // AgentMessage still notifies the coordinator. Best-effort: a failed notice
+      // must never fail the turn.
       await dispatchEndTurnNotice(state, context);
 
       yield {
@@ -348,9 +348,6 @@ export class AgentInterface extends PluginInterface {
       }
 
       yieldedOutput = true;
-      if (output?.type === 'AgentMessage')
-        state.yieldedAgentMessage = true;
-
       yield output;
     }
 
