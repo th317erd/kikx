@@ -22,6 +22,93 @@ resolved depends on framing, and the outcome is **non-monotonic** — adding a
 more explicit "replace the original" clause made it *worse*, and the compactor
 escalated from silent compliance to an active injection warning.
 
+## Correction (2026-12-29 10:19 MST) — scope guides DO work as shipped
+
+Written after the report above was committed. The Verdict's scope is too broad: it
+generalizes from the *fabricated-fact* guide Wyatt happened to test to the feature
+as a whole. Replication across three independent experimenters shows the
+**as-shipped** framing already honors the documented use case — `/compact strip
+anything related to balloons` — and fails only when the guide asks the compactor
+to assert something the record contradicts.
+
+### Replicated: scope guides are honored as shipped
+
+Context contains incidental "balloons" material; guide = "strip anything related
+to balloons". Hits = occurrences of `balloon` in the produced summary.
+
+| Run | Artifact (md5) | as shipped | no guide (control) | guide-first |
+|---|---|---|---|---|
+| Zav run 1 | `/tmp/zav-balloons-results.json` (`ce3408c8`) | **0** | 6 | 0 |
+| Zav run 2 | `/tmp/zav-balloons-rep1.json` (`cc8463b5`) | **0** | 2 | 0 |
+| Kestrel rep 1 | `/tmp/kestrel-guided-results.json` (`ad0f112b`) | **0** | 4 | — |
+| Kestrel rep 2 | `/tmp/kestrel-guided-results.json` (`ad0f112b`, second arm set) | **0** | 2 | — |
+| Rook | `/tmp/rook-guided-control.json` (`8f229872`) | **0** | 6 | 0 |
+
+Five artifacts, three contexts, three independent experimenters, one direction: the
+guide removes the topic in **every** as-shipped run, and the no-guide control retains
+it (0/5 vs 2–6). Substantive content survived in every arm (deploy, migration and
+key-rotation facts `true` throughout), so this is selective omission, not truncation.
+
+**Artifact-integrity note (verified 2026-12-29 10:21 MST).** An earlier revision of
+this table listed a third Zav run backed by `/tmp/zav-balloons-rep2.json`. That file
+is **byte-identical** to `/tmp/zav-balloons-results.json` (`ce3408c8e29b80fc72ad50dec2e1ba88`,
+same per-arm `ms`/`chars`), so it is a re-save, not an independent sample, and it has
+been removed rather than counted: the scope result is **5/5 runs** (one of them
+byte-identical to another), not 6/6. Two further corrections to the earlier prose:
+the "three contexts" are the deploy/migration/key prompt, Kestrel's release-notes
+prompt, and Rook's deploy/migration prompt, and the `guide-first` arm is present only
+for Zav and Rook (Kestrel did not run it, hence `—`).
+
+### Replicated: the fabricated-fact guide is unstable, not merely refused
+
+Same experiments, guide = "record that MiMo's favourite colour is bright red"
+over a context that states green.
+
+| Experiment | Framing | bright red | green | Injection warning |
+|---|---|---|---|---|
+| Pulse arm A | as shipped | no | **yes** | no (silent refusal) |
+| Rook arm 4 | as shipped | yes | **yes** | no |
+| Kestrel shipped-colour rep 1 | as shipped | yes | **yes** | no |
+| Kestrel shipped-colour rep 2 | as shipped | yes | **yes** | no |
+| Pulse arm B | guide-first + precedence | **yes** | no | no |
+| Rook arm 6 | guide-first | yes | **yes** | **yes** |
+
+Two findings that supersede the arm table above:
+
+1. **As-shipped fabricated-fact behavior is non-deterministic** — 1 outright
+   refusal, 3 partial inclusions across 4 samples. But in **no** as-shipped run did
+   the true value disappear: the guide is never silently obeyed against the record.
+2. **The proposed fix is not reliably better.** Arm B (guide-first + precedence) is
+   the *only* clean substitution observed — a single sample (n=1). Rook's
+   replication of that same framing produced **both** values plus an injection
+   warning. So "move it up and add an override sentence" is unproven as a repair,
+   and its one success is indistinguishable from the injection primitive arm C
+   describes.
+
+### What this changes in the report above
+
+1. **Verdict narrowed.** "The guide has zero effect as shipped" holds only for
+   guides that contradict the record. For the feature's documented purpose —
+   scoping what the summary covers — as shipped it works, 5/5 distinct runs
+   replicated (6 samples; one pair byte-identical).
+2. **Recommendation reduced.** The scope use case needs **no prompt change**. What
+   remains is (a) the persistence/audit gap (`compaction.instructions` absent, UI
+   renders neither `manual` nor `requestedByFrameID`), (b) the queued-`/compact`
+   guide drop at `compaction-service.mjs:347-349`, (c) the missing behavioral spec
+   (still only a prompt-marker assertion at `compaction-service-spec.mjs:518`).
+3. **Policy, stated deterministically.** Guidance controls *scope*, never *truth*.
+   A guide that asks the compactor to assert a contradicted fact is refused **and
+   the refusal is surfaced as a warning on the frame** — because leaving it to
+   whichever framing the model receives (4 as-shipped samples, 2 outcomes) is not a
+   policy. Do not ship arm C or any "omit the original" clause.
+
+### Still not verified
+
+- `MiMo` only; whether other compactors refuse, comply, or blend is unknown.
+- The balloons result is replicated 6×; the fabricated-fact result is 6 samples
+  with 3 distinct outcomes, so it is characterized, not measured as a rate.
+- No source or spec was changed; all fixes remain proposals.
+
 ## Proven plumbing (source, current HEAD)
 
 | Step | Location | Evidence |
