@@ -13,7 +13,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { readBoundedJsonBody } from './bounded-json-body.mjs';
+import { readBoundedJsonBody, writeBoundedJsonBodyFailure } from './bounded-json-body.mjs';
 import { PLUGIN_ADMIN_ACTIONS, requireOperator } from './plugin-admin-policy.mjs';
 
 // Managed ground (S3/9.1.1): configured paths ∪ durable runtime list ∪ npm
@@ -87,7 +87,10 @@ export async function handlePluginUninstall({ request, response, context }) {
       }));
       return true;
     }
-    const body = await readBoundedJsonBody(request);
+    const parsedBody = await readBoundedJsonBody(request);
+    if (!parsedBody.ok)
+      return writeBoundedJsonBodyFailure(response, parsedBody);
+    const body = parsedBody.value;
     const name = typeof body?.name === 'string' ? body.name.trim() : '';
     if (!name) {
       response.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -181,7 +184,10 @@ export async function handlePluginUninstall({ request, response, context }) {
 export async function handlePluginSetEnabled({ request, response, context }) {
     const gate = await requireOperator(context, request, PLUGIN_ADMIN_ACTIONS.SET_ENABLED);
     let config = context.has?.('config') ? context.require('config') : null;
-    const body = await readBoundedJsonBody(request);
+    const parsedBody = await readBoundedJsonBody(request);
+    if (!parsedBody.ok)
+      return writeBoundedJsonBodyFailure(response, parsedBody);
+    const body = parsedBody.value;
     const name = typeof body?.name === 'string' ? body.name.trim() : '';
     const enabled = typeof body?.enabled === 'boolean' ? body.enabled : null;
     if (!name || enabled === null) {
