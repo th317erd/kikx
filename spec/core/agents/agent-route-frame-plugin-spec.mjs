@@ -77,6 +77,21 @@ class StreamingAgentProvider extends AgentInterface {
   }
 }
 
+class BaseLoopSilentAgentProvider extends AgentInterface {
+  static pluginID = 'base-loop-silent-agent';
+
+  async ask(_prompt, params = {}) {
+    params.services.calls.push({
+      method: 'base-loop-silent',
+      agentID: params.agent.id,
+    });
+    return {
+      type: 'AgentMessage',
+      content: { text: 'All done without calling end-turn.' },
+    };
+  }
+}
+
 class SuspensionProbeAgentProvider extends AgentInterface {
   static pluginID = 'suspension-probe-agent';
 
@@ -2546,6 +2561,7 @@ test('a human message auto-resumes only the coordinator and carries the suspensi
 function createRuntime(options = {}) {
   let pluginRegistry = new PluginRegistry({ logger: quietLogger() });
   pluginRegistry.registerAgentProvider('streaming-agent', StreamingAgentProvider);
+  pluginRegistry.registerAgentProvider('base-loop-silent-agent', BaseLoopSilentAgentProvider);
   pluginRegistry.registerAgentProvider('suspension-probe-agent', SuspensionProbeAgentProvider);
   pluginRegistry.registerAgentProvider('retrying-agent', RetryingAgentProvider);
   pluginRegistry.registerAgentProvider('steering-agent', SteeringAgentProvider);
@@ -2747,6 +2763,29 @@ test('P5(b): scripted agent going silent schedules the re-wake continuation', as
   let frames = await runtime.listFrames('ses_1');
   let continuationFrame = frames.find((frame) => frame.authorID === 'internal:agent-continuation');
   assert.ok(continuationFrame, 'a scripted silent turn must be re-woken (plan §12.2(6))');
+});
+
+test('P5(b): base-loop scripted agent going silent through a real provider AgentMessage is re-woken', async () => {
+  let runtime = createRuntime({
+    agents: new Map([
+      [ 'agent_1', {
+        id: 'agent_1',
+        name: 'Worker',
+        pluginID: 'base-loop-silent-agent',
+        config: {},
+        secrets: {},
+        enabled: true,
+        behaviorScript: 'SCRIPT coordinator_v6 ... END',
+      } ],
+    ]),
+  });
+  await runtime.createSession({ title: 'Scratch', participantAgentIDs: [ 'agent_1' ], coordinatorAgentID: 'agent_1' });
+  await runtime.appendUserMessage('ses_1', { text: 'do the work' });
+  await runtime.flush();
+  await runtime.frameStore.flush();
+  let frames = await runtime.listFrames('ses_1');
+  let continuationFrame = frames.find((frame) => frame.authorID === 'internal:agent-continuation');
+  assert.ok(continuationFrame, 'a scripted base-loop AgentMessage must be re-woken when no end-turn control ran');
 });
 
 test('P5(b): unscripted agent keeps the legacy silent end', async () => {

@@ -670,6 +670,10 @@ export class SessionMessageTool extends SessionTool {
       targetAgentID,
       sourceSessionID: params._sourceSessionID,
       sourceFrameID: params._frameID,
+      // wake:true also creates explicit wake frames below; do not let the
+      // visible AgentMessage independently start the same target a second
+      // time through mention routing.
+      agentWakeHandled: params.wake === true,
     });
 
     if (params.wake !== true)

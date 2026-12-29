@@ -74,6 +74,27 @@ class TodoTool extends PluginInterface {
 
     return targetID;
   }
+
+  // The end-turn gate reads context.todoState (a turn-start snapshot). Keep it
+  // current whenever this tool mutates or reads the agent's own list so an agent
+  // that plans/completes todos during the turn can exit task-complete honestly
+  // instead of being told total=0/open=N from the stale snapshot.
+  rememberTodoState(agentID, state) {
+    if (this.context?.agent?.id && this.context.agent.id === agentID) {
+      // ToolExecutionService executes against a shallow copy of the loop
+      // context, so replacing the property there would not reach the end-turn
+      // gate. Update the shared todoState object in place instead.
+      let current = this.context.todoState;
+      if (current && typeof current === 'object' && !Array.isArray(current)) {
+        for (let key of Object.keys(current))
+          delete current[key];
+        Object.assign(current, state);
+      } else {
+        this.context.todoState = { ...state };
+      }
+    }
+    return state;
+  }
 }
 
 const TARGET_AGENT_SCHEMA = {
@@ -98,7 +119,8 @@ export class TodoGetTool extends TodoTool {
   static help = 'Use todo-get to inspect your todo list for the current session (including nested child todos), and current focus. Lists are scoped per session, not shared across sessions. A coordinator may pass agent (id or exact name) to inspect a descendant agent\'s list in this session.';
 
   async _execute(params = {}) {
-    return await this.todoStore().getTodoState(await this.agentID(params), this.sessionID());
+    let agentID = await this.agentID(params);
+    return this.rememberTodoState(agentID, await this.todoStore().getTodoState(agentID, this.sessionID()));
   }
 }
 
@@ -150,7 +172,8 @@ export class TodoAddTool extends TodoTool {
   static help = 'Use todo-add to create a top-level todo or a child todo with parentID (nesting supported at any depth). Structured fields: owner, cwd, definitionOfDone, requiredProof. Set focus true when this is the next thing you should work on.';
 
   async _execute(params = {}) {
-    return await this.todoStore().addItem(await this.agentID(params), this.sessionID(), params);
+    let agentID = await this.agentID(params);
+    return this.rememberTodoState(agentID, await this.todoStore().addItem(agentID, this.sessionID(), params));
   }
 }
 
@@ -238,7 +261,7 @@ export class TodoUpdateTool extends TodoTool {
         proof: params.proof ?? params.evidence,
       });
     }
-    return await this.todoStore().updateItem(agentID, sessionID, params);
+    return this.rememberTodoState(agentID, await this.todoStore().updateItem(agentID, sessionID, params));
   }
 }
 
@@ -299,7 +322,8 @@ export class TodoDeleteTool extends TodoTool {
   static help = 'Use todo-delete to remove an item that is obsolete or no longer relevant.';
 
   async _execute(params = {}) {
-    return await this.todoStore().deleteItem(await this.agentID(params), this.sessionID(), params);
+    let agentID = await this.agentID(params);
+    return this.rememberTodoState(agentID, await this.todoStore().deleteItem(agentID, this.sessionID(), params));
   }
 }
 
@@ -318,7 +342,8 @@ export class TodoClearTool extends TodoTool {
   static help = 'Use todo-clear only when the whole list is obsolete or the user asks you to clear it.';
 
   async _execute(params = {}) {
-    return await this.todoStore().clearTodoState(await this.agentID(params), this.sessionID());
+    let agentID = await this.agentID(params);
+    return this.rememberTodoState(agentID, await this.todoStore().clearTodoState(agentID, this.sessionID()));
   }
 }
 
@@ -346,7 +371,8 @@ export class TodoFocusSetTool extends TodoTool {
   static help = 'Use todo-focus-set to deliberately choose the current todo item you are working on.';
 
   async _execute(params = {}) {
-    return await this.todoStore().setFocus(await this.agentID(params), this.sessionID(), params);
+    let agentID = await this.agentID(params);
+    return this.rememberTodoState(agentID, await this.todoStore().setFocus(agentID, this.sessionID(), params));
   }
 }
 
@@ -365,7 +391,8 @@ export class TodoFocusClearTool extends TodoTool {
   static help = 'Use todo-focus-clear when no todo item should be treated as your current focus.';
 
   async _execute(params = {}) {
-    return await this.todoStore().clearFocus(await this.agentID(params), this.sessionID());
+    let agentID = await this.agentID(params);
+    return this.rememberTodoState(agentID, await this.todoStore().clearFocus(agentID, this.sessionID()));
   }
 }
 
@@ -446,7 +473,7 @@ async function completeWithScriptGates(tool, agentID, sessionID, params = {}) {
     let completedID = normalizeOptionalString(params.id || params.itemID || params.item_id);
     if (completedID !== '')
       await notifyTodoCompletion(tool, agentID, saved, completedID);
-    return saved;
+    return tool.rememberTodoState?.(agentID, saved) || saved;
   }
 
   let id = normalizeOptionalString(params.id || params.itemID || params.item_id);
@@ -495,7 +522,7 @@ async function completeWithScriptGates(tool, agentID, sessionID, params = {}) {
     completedItemID: target.id,
   });
   await notifyTodoCompletion(tool, agentID, saved, target.id);
-  return saved;
+  return tool.rememberTodoState?.(agentID, saved) || saved;
 }
 
 async function notifyTodoCompletion(tool, targetAgentID, savedState, itemID) {

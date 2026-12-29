@@ -83,6 +83,7 @@ export async function notifyCoordinatorOfTodoComplete({
     text,
     sourceSessionID: sessionID,
     sourceFrameID: context.frame?.id || null,
+    coordinatorNoticeKind: 'todo-complete',
   });
 
   return {

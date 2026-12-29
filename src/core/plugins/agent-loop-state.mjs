@@ -13,6 +13,7 @@ export function createLoopState() {
     break: false,
     nullResponse: false,
     finalized: false,
+    finalizedByTool: false,
     forwarded: false,
     forwardDispatched: false,
     deferralGuarded: false,
@@ -54,9 +55,15 @@ export function buildLoopDoneContent(state, content = {}) {
   // P5(b): carry whether a control tool finalized the turn (end-turn sets
   // state.finalized) so the route's turn-completion hook can tell an
   // explicit exit from a model that simply went silent (plan §12.2(6)).
-  // Emitted ONLY when true — absent means false — so non-finalized Done
-  // content stays byte-identical for existing assertions.
-  let base = state.finalized === true ? { ...content, finalized: true } : { ...content };
+  // A normal provider AgentMessage ALSO sets state.finalized so the loop stops,
+  // but it is not an explicit control exit: finalizedByTool tracks only
+  // control/script finalization, otherwise silent scripted turns can never be
+  // re-woken. Keep a continuation (avoidable-deferral guard) counted as
+  // finalized for the existing Done-content contract.
+  let finalized = state.finalizedByTool === true
+    || (state.finalizedByTool === undefined && state.finalized === true)
+    || (state.finalized === true && state.continuation != null);
+  let base = finalized ? { ...content, finalized: true } : { ...content };
   return state.usage
     ? { ...base, usage: state.usage }
     : base;
@@ -99,6 +106,7 @@ function applyLoopControlTerminal(terminal, output, state) {
   switch (terminal) {
     case 'finalize':
       state.finalized = true;
+      state.finalizedByTool = true;
       state.continuation = null;
       let content = normalizeToolResponseContent(output.content);
       state.finalFrame = {
@@ -108,6 +116,7 @@ function applyLoopControlTerminal(terminal, output, state) {
       return true;
     case 'respond':
       state.finalized = true;
+      state.finalizedByTool = true;
       state.continuation = normalizeContinuationRequest(output.continuation || output.content);
       state.finalFrame = {
         type: 'AgentMessage',
@@ -153,6 +162,7 @@ export function handleLoopControl(output, state, options = {}) {
 
   if (output.action === 'finalize') {
     state.finalized = true;
+    state.finalizedByTool = true;
     state.continuation = null;
     let content = normalizeToolResponseContent(output.content);
     state.finalFrame = {
@@ -164,6 +174,7 @@ export function handleLoopControl(output, state, options = {}) {
 
   if (output.action === 'respond-and-continue') {
     state.finalized = true;
+    state.finalizedByTool = true;
     state.continuation = normalizeContinuationRequest(output.continuation || output.content);
     state.finalFrame = {
       type: 'AgentMessage',

@@ -13,6 +13,8 @@ export async function postAgentSessionMessage({
   targetAgentID = null,
   sourceSessionID = null,
   sourceFrameID = null,
+  coordinatorNoticeKind = null,
+  agentWakeHandled = false,
 }) {
   let entry = await runtime.ensureSessionEntry(sessionID);
   let stamp = typeof runtime.nextClockStamp === 'function'
@@ -49,6 +51,8 @@ export async function postAgentSessionMessage({
       status: 'complete',
       sourceSessionID: normalizeOptionalString(sourceSessionID || context.sourceSession?.id || context.frame?.sessionID),
       sourceFrameID: normalizeOptionalString(sourceFrameID || context.frame?.id),
+      ...(normalizeOptionalString(coordinatorNoticeKind) ? { coordinatorNoticeKind: normalizeOptionalString(coordinatorNoticeKind) } : {}),
+      ...(agentWakeHandled === true ? { agentWakeHandled: true } : {}),
     },
   };
 

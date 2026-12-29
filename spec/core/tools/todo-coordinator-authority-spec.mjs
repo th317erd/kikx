@@ -156,3 +156,29 @@ test('the same agent has a separate todo list in each session', async () => {
 function agentsGet(id, contextFor) {
   return contextFor({ id }).agent;
 }
+
+
+test('same-agent todo tools refresh context.todoState for the end-turn gate', async () => {
+  let { contextFor } = setup();
+  let context = contextFor({
+    id: 'worker1',
+    name: 'Worker One',
+    isCoordinator: false,
+    enabled: true,
+    behaviorScript: 'SCRIPT x END',
+  });
+  context.todoState = { items: [], focus: null };
+
+  let added = await new TodoAddTool({ ...context }).execute({ title: 'Do the work', focus: true });
+  assert.equal(context.todoState.items.length, 1);
+  assert.equal(context.todoState.items[0].status, 'pending');
+  let itemID = added.items[0].id;
+
+  let updated = await new TodoFocusSetTool({ ...context }).execute({ id: itemID });
+  assert.equal(context.todoState.focus.targetID, itemID);
+  assert.equal(updated.focus.targetID, itemID);
+
+  let completed = await new TodoCompleteTool({ ...context }).execute({ id: itemID, proof: 'verified' });
+  assert.equal(context.todoState.items[0].status, 'complete');
+  assert.equal(completed.items[0].status, 'complete');
+});

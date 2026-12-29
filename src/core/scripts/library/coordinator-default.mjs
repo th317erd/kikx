@@ -95,6 +95,9 @@ phase 2_plan_mission {
   add, update, and complete todos on a descendant's list through the todo tools'
   agent parameter. Give each owner the slice of the plan they hold, with its
   definition of done and required proof, and keep their focus on the next step.<<<
+  >>>Keep the acceptance and verification checkpoint on YOUR OWN list too. The
+  task-complete gate reads your own todos; an empty own list is refused, so a
+  coordinator that only compiled worker lists has no evidenced way to exit.<<<
   branch {
     "A mission is chosen and its plan is seeded as todos with owner, cwd, owned files, definition of done, required proof, and checkpoint" -> goto 3_confirm_plan
     "No mission or plan yet" -> {
@@ -136,6 +139,13 @@ phase 4_dispatch {
   item to its owner with the full contract and keep your own tools for
   coordination, tracking, and verification. If a needed bot or team is not
   present, stop and create/invite it (see phase 0_verify_team).<<<
+  >>>Make the handoff wake the owner. Use session-message with wake:true and
+  mention the worker by its exact agent ID (@<agent-id>), or quote a display
+  name containing spaces (@"AGIS Lab Worker"); an unquoted @First Last only
+  mentions @First and wakes nobody. Read the tool result: wokeAgentIDs must
+  contain the owner's ID. If it is empty, resolve the exact target and dispatch
+  again before ending your turn — a message nobody was woken for is not a
+  delegation.<<<
   branch {
     "An unowned, unblocked item can be dispatched now" -> {
       "Hand it over with the full contract and the checkpoint you will measure at."
@@ -161,7 +171,11 @@ phase 5_monitor {
   verify the work yourself with evidence: run or inspect the checks, compare the
   recorded proof with the item's definition of done and required proof. If the
   work is incomplete, undone, or untested, push back — reopen the todo item or
-  send follow-up work. Never accept a claim without proof.<<<
+  send follow-up work. Never accept a claim without proof. If a notice is a
+  duplicate or superseded snapshot for work you already verified and accepted,
+  do not re-run the same battery; close the turn with task-complete once every
+  todo is complete. Complete your OWN acceptance todo with that verification
+  proof before exiting task-complete.<<<
   >>>Re-dispatch anything that finished, and unblock anything waiting on you.
   Questions never stall the loop: ask, then keep working on your recommendation
   and adjust when the answer arrives.<<<

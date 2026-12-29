@@ -110,6 +110,7 @@ export async function notifyCoordinatorOfProgressUpdate({
     text: noticeText,
     sourceSessionID: sessionID,
     sourceFrameID: context.frame?.id || null,
+    coordinatorNoticeKind: 'progress',
   });
   return {
     posted: true,

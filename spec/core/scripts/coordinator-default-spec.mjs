@@ -419,3 +419,14 @@ test('the end-turn refusal names the permitted exits the coordinator must use', 
   // is what misled a live agent. Keep it from coming back.
   assert.doesNotMatch(message, /you are at your active phase/);
 });
+
+
+test('coordinator-default requires a verified wake when dispatching work', () => {
+  let { script } = getBehaviorScript('coordinator-default');
+  assert.ok(script.includes('wokeAgentIDs'));
+  assert.ok(script.includes('wake:true'));
+  assert.ok(script.includes('@<agent-id>'));
+  assert.ok(script.includes('superseded snapshot'));
+  assert.ok(script.includes('empty own list is refused'));
+  assert.ok(script.includes('OWN acceptance todo'));
+});

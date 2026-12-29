@@ -75,6 +75,12 @@ function shouldRouteAgentMessage(context, frame) {
   if (frame.authorType !== 'agent' || typeof frame.authorID !== 'string' || frame.authorID.trim() === '')
     return false;
 
+  // session-message wake:true posts this visible card AND explicit wake
+  // frames for its targets. Routing the card as well starts every target
+  // twice (once per frame). The wake frames are the sole trigger.
+  if (frame.content?.agentWakeHandled === true)
+    return false;
+
   if (frame.content?.status === 'streaming')
     return false;
 

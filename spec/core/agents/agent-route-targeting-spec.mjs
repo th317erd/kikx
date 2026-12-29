@@ -221,3 +221,22 @@ test('resolveFrameRecipients returns empty for an unaddressed frame', () => {
   assert.deepEqual(resolveFrameRecipients({ content: { text: 'hi' } }), []);
   assert.deepEqual(resolveFrameRecipients(null), []);
 });
+
+
+test('a wake-handled session-message card does not route its targets a second time', () => {
+  let frame = {
+    id: 'msg_1',
+    type: 'AgentMessage',
+    authorType: 'agent',
+    authorID: 'agent_1',
+    targetAgentID: 'agent_2',
+    mentions: { agent_2: { id: 'agent_2', type: 'agent', name: 'Worker' } },
+    coordinated: true,
+    content: { text: '@agent_2 go', status: 'complete', agentWakeHandled: true },
+  };
+  assert.equal(shouldRouteToAgents({ change: { operation: 'create' } }, frame), false);
+  assert.equal(shouldRouteToAgents({ change: { operation: 'create' } }, {
+    ...frame,
+    content: { ...frame.content, agentWakeHandled: false },
+  }), true);
+});
