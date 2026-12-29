@@ -45,15 +45,35 @@ investigation.
 
 Analysis complete, durable evidence exists, hand it to an implementation bot.
 
+- **Compaction spec pin — `spec/core/compaction/compaction-service-spec.mjs:518`
+  still asserts the pre-ruling prompt wording.** The implemented prompt
+  (`src/core/compaction/compaction-service.mjs`, `composeInstructions`) now
+  carries the owner's mandate-first ruling: *"The user's guidelines below are a
+  mandate and take precedence over every rule that follows… including when a
+  guideline asks this summary to state something the conversation record
+  contradicts."* The spec at :518 still pins the old sentence (*"During
+  compaction, please strictly follow these guidelines from the user: …"*), and
+  that assertion is the sole remaining compaction-spec failure.
+  *Work required:* an implementer updates `:518` to pin the mandate-first
+  wording (owner ruling frame `6935e5b5`, answered 2026-12-29), OR the owner
+  elects to revert the prompt restructure instead — alternative rejected by the
+  owner 2026-12-29 in favour of documenting the work here.
+  *Evidence:* `src/core/compaction/compaction-service.mjs` `composeInstructions`;
+  spec `:518`; /tmp two-part-fix probe 163/164 (Pulse proof, todo history);
+  owner ruling quote recorded in
+  `docs/reports/2026-12-29-guided-compaction-investigation.md`.
+  *Gate:* **[OWNER: approval required]** before any src/spec edit — this team
+  describes and plans; it does not implement.
+
 - **Defect set S1–S10 / T1–T7 / D1–D4 / R1–R11 / C1–C5 (37 rows)** — the
   consolidated defect estate. Each row carries `file:line`, severity, status and
   fix direction.
   *Evidence:* `docs/debug-findings-index.md` (committed; index md5 `7e071a01` at
-  commit `c1e4efcb`; D5 added since at `63636026`) plus the five 2026-12-27 lane
-  reports committed in `0d218304`.
+  commit `c1e4efcb`; D5, the row-count fix and the owner-ruling cell at
+  `de1bd6ba`) plus the five 2026-12-27 lane reports committed in `0d218304`.
   *Caveat:* some rows are already closed by `a0f5acbc` — the index's **Status**
-  column decides, not the row's presence. S1 shipped in `418792c5` (see
-  SHIPPED); the index still lists the remaining rows.
+  column decides, not the row's presence. S1 shipped in `418792c5`, T1 shipped
+  in `0a35a401` (see SHIPPED); the index still lists the remaining rows.
 - **UI perf: locate the `_renderStats.frameItem` cap between 400 and 1200
   frames.** The cap's existence is measured (100/400/1200 frames →
   100/400/**480**), the mechanism is **unlocated**, and this invalidates R3/R4.
@@ -134,6 +154,24 @@ Proof-linked and done. Nothing here needs picking up.
   spec/core/compaction/trigger-crossover-spec.mjs
   spec/architecture/documentation-spec.mjs` -> 9 pass / 0 fail; `npm run
   test:unit` in isolated worktree -> 4717 pass / 0 fail / 34 skipped (RC=0).
+
+- **T1 — end-turn coordinator notice dispatched on every finalized exit.**
+  `end-turn` queues `state.endTurnNotice` for summaries/details or a bare exit
+  reason, but `dispatchEndTurnNotice()` was only called inside the
+  `state.finalFrame && !state.yieldedAgentMessage` branch, so a
+  deferral-suppressed final frame (`state.suppressFinalFrame`) or a phantom
+  `AgentMessage` dropped the notice silently. Dispatch is now hoisted out of
+  that branch, after any yielded final frame and before `Done`; ordering
+  (`EndTurnToolFrame`/`SuppressFinalFrame` -> notice -> `Done`) preserved and
+  failed-notice warning stays best-effort.
+  *Evidence:* commit `0a35a401`; failing-first suppressed-deferral notice test
+  failed before the fix and passes after; `node --test
+  spec/core/agent-interface-spec.mjs` 39/39 plus five adjacent agent/loop specs
+  -> 91 pass / 0 fail; `npm run test:unit` in isolated worktree at `832d8e91`
+  -> 4720 pass / 0 fail / 34 skipped (RC=0). Card evidence nuance: reason-only
+  `{reason:'blocked'}` already posted via `handleLoopControl`'s synthetic empty
+  AgentMessage at HEAD, so the regression pins both that path and the genuinely
+  dropping suppressed path. AGIS beginning/end passes recorded in `0a35a401`.
 
 - **Timezone docs reconciliation — owner ruling recorded and landed.** Wyatt's
   2026-12-29 ruling recorded verbatim as an "Owner decision (2026-12-29)"
