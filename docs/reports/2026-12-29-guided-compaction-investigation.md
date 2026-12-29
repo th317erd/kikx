@@ -270,3 +270,67 @@ ship arm C.
   132-frame window. Fidelity of the reproduction was checked qualitatively (both
   A and the live frame say green is the real answer), not byte-for-byte.
 - No change was made to source or specs; the fix is unimplemented.
+
+---
+
+## Owner ruling (2026-12-29) — the guide always wins; recommendation withdrawn
+
+Wyatt answered the open policy question directly, and his answer **supersedes the
+recommendation in this report**:
+
+> Follow the user's instructions, always. Period.
+>
+> ... the compaction bot should always follow the instructions of the user, as a
+> mandate, and even invent things or tell fairy tales if that is what the user
+> requested.
+
+The rationale is a product one, not a safety one: guided compaction exists so an
+operator can **shape a bot's memory in place** without starting a new session or
+hand-copying context forward. When a bot has "something funky stuck in its brain",
+the compaction frame is the lever the operator reaches for — the guide is how the
+operator scrubs the session. A guide that may only restate the record cannot do
+that job; its value lies precisely in the case this report had treated as abuse.
+
+### What this withdraws
+
+1. **"Guidance controls scope, never truth" is withdrawn.** It appears in the
+   correction section above and encoded my judgement, not the owner's. He has
+   overruled it: guidance controls scope *and* content *and* truth.
+2. **"Do not ship arm C / any 'omit the original' clause" is withdrawn.** The
+   omit-the-original framing is now a **supported** use: a user may legitimately
+   want the old fact gone rather than annotated beside the replacement.
+3. **The "prompt-injection primitive" warning does not apply to this path.** The
+   guide is authored deliberately by the operator who owns the session, in a
+   `/compact` command frame. It is an **owner instruction**, not untrusted
+   third-party content. The command frame is also excluded from the compacted
+   window (`frame-context-builder.mjs:227`), so a guide cannot silently round-trip
+   into another session's memory.
+   - Scope limit worth pinning: this reasoning covers the **owner-authored guide**.
+     Whether an unconditional precedence clause also lets *untrusted* message text
+     override the defaults is a separate question and must not be assumed.
+
+### What this changes in the design
+
+- The guide must **outrank the default instruction block** rather than be appended
+  to it. Appending is the bug: `composeInstructions`
+  (`src/core/compaction/compaction-service.mjs:651-661`) joins
+  `[this.instructions, '', 'During compaction, please strictly follow these
+  guidelines from the user: ' + extra]`, so the guide lands last and
+  `buildDefaultCompactionInstructions()`
+  (`src/core/compaction/agent-compaction-template.mjs:7-46`) wins on substance
+  because its rules are stated as absolutes.
+- The precedence sentence must be **unconditional**, not scoped to coverage: the
+  guide is the owner's instruction and the defaults yield wherever they conflict,
+  including when it asks for something the transcript contradicts.
+- Everything else in this report still stands: the persistence gap, the
+  queued-`/compact` silent guide drop (`compaction-service.mjs:347-349`), and the
+  missing behavioral spec (`compaction-service-spec.mjs:518` asserts only that the
+  sentence appears in the prompt, never that it wins).
+
+### Still not verified
+
+- No source or spec change has been made. This section records a decision and its
+  consequences; it does not implement them.
+- No re-measurement was run against the new policy. The arm table above remains a
+  description of behaviour **under the current appending implementation**, not a
+  prediction of behaviour after the precedence change.

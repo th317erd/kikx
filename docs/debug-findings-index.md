@@ -155,3 +155,4 @@ Everything else is hygiene, latent, or a design change that needs the owner's ru
   crossover 23,498 (1-token history) → 23,832 (120-token history); gap ≥ 1,458.
 - **No source, spec, or test file was modified** while producing these reports or this index.
   Every write was confined to `./docs/`.
+- **`kikx-resource-performance-audit-20261227.md` is deliberately excluded from the row tables.** Its findings are environment/instance observations (PostgreSQL settings, index scan counters, cgroup RSS), not in-tree code defects, so they cannot carry a `file:line` + reproduce-at-HEAD status the way `S*`/`T*`/`D*`/`R*`/`C*` rows must. Six of its code-shaped findings were fixed by `a0f5acbc`; the rest are operational and are tracked in `MEMORY-2026-12-28.md`. Do not re-derive them here.
