@@ -194,6 +194,7 @@ architecture. Their own authority banners govern how they may be used.
 - [Erratum and re-validation — server-core audit corrected S1 crossover numbers, S9 control, S3 sharpened, 2026-12-27](./reports/2026-12-27-server-core-audit-errata.md)
 - [Agent-loop state audit — dispatch of a permitted scripted end-turn notice, script-finalize frame type, 2026-12-27](./reports/2026-12-27-agent-loop-state-audit.md)
 - [Debug findings index — consolidated, de-duplicated index of every 2026-12-27 audit finding, 2026-12-27](./debug-findings-index.md)
+- [Implementation-readiness kanban — what is ready for an implementation bot](./kanban.md)
 - [Kikx resource and performance audit — DB collation scan, eager frame hydration, per-server RSS, 2026-12-27](./kikx-resource-performance-audit-20261227.md)
 - [Docs / spec consistency audit — driver fallback, tool inventory, documentation gate, 2026-12-27](./reports/2026-12-27-spec-docs-config.md)
 - [Role / Agentic-script separation — per-role scripts, per-session role, coordinator flag defects, 2026-12-27](./reports/2026-12-27-role-script-separation.md)

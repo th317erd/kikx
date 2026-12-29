@@ -1,0 +1,214 @@
+---
+title: Implementation-readiness kanban
+status: active
+doc_type: index
+audience: [all-bots, developers, operators, qa]
+applies_to: development-v3
+last_verified: 2026-12-29
+canonical: false
+keywords: [kanban, readiness, defects, handoff, implementation, owner-decision]
+---
+
+# Implementation-readiness kanban
+
+> **Current documentation — Kikx v3 (unreleased).** Status: active kanban —
+> implementation-readiness board for session `a5473790`. This file answers one
+> question at any moment: **which work from this team is fully prepared and can
+> be picked up and implemented by another bot right now?**
+
+A row is not a report. A row is a claim that the analysis is finished, the
+evidence is durable, and an implementer can start without re-doing the
+investigation.
+
+## How to read and move rows
+
+- **Rows move on stamped proof only**, never on a claim in a chat message.
+  The coordinator (Zav) owns column changes; workers report proof, they do not
+  move rows.
+- **Implementer rule:** before starting a READY row, open its evidence link and
+  re-check every `file:line` citation at your current `HEAD`. Line numbers rot.
+  This is the same contract as `docs/debug-findings-index.md`:8.
+- **`[OWNER: approval required]`** markers mean the work touches `src/` or
+  `spec/`, or requires a product decision, and needs Wyatt's explicit word
+  before anyone edits code.
+- **Evidence kinds:** a committed `docs/…` path (with the commit it landed in), a
+  durable `/feedback/…` id, or a recorded todo proof in this session's
+  transcript. Volatile `/tmp` artifacts are named only as provenance, never as
+  the evidence.
+- **Provenance of this board:** the coordinator compiled these rows from
+  first-party measurements of every worker's todo list. Transcription into board
+  form is faithful; the evidence column, not this prose, is authoritative.
+
+---
+
+## 1. READY FOR IMPLEMENTATION
+
+Analysis complete, durable evidence exists, hand it to an implementation bot.
+
+- **Defect set S1–S10 / T1–T7 / D1–D4 / R1–R11 / C1–C5 (37 rows)** — the
+  consolidated defect estate. Each row carries `file:line`, severity, status and
+  fix direction.
+  *Evidence:* `docs/debug-findings-index.md` (committed; index md5 `7e071a01` at
+  commit `c1e4efcb`; D5 added since at `63636026`) plus the five 2026-12-27 lane
+  reports committed in `0d218304`.
+  *Caveat:* some rows are already closed by `a0f5acbc` — the index's **Status**
+  column decides, not the row's presence.
+- **UI perf: locate the `_renderStats.frameItem` cap between 400 and 1200
+  frames.** The cap's existence is measured (100/400/1200 frames →
+  100/400/**480**), the mechanism is **unlocated**, and this invalidates R3/R4.
+  *Evidence:* `docs/reports/2026-12-27-ui-perf-measurements.md` (committed).
+  *Caveat:* those numbers came from a hermetic fixture and **no live server
+  served that tree** (S3), so re-measure before trusting an absolute bound.
+- **Guided compaction residuals — three open defects:**
+  (a) the guide text is never persisted on `CompactionFrame` (only `manual` +
+  `requestedByFrameID`), so there is no audit trail of what guide produced which
+  summary;
+  (b) `/compact` issued during a running compaction pass silently drops the
+  guide while still replying "Compaction started.";
+  (c) there is no behavioural spec pin for guide precedence — the existing spec
+  asserts sentence presence only, which stayed green while the behaviour was
+  wrong.
+  *Evidence:* `docs/reports/2026-12-29-guided-compaction-investigation.md`
+  (committed, `c1e4efcb`; report md5 `3b8db64d`).
+  **WARNING ROW:** the investigation's "replace and omit" arm is a
+  **prompt-injection primitive** — do not ship any prompt clause that lets an
+  external guide override the conversation record.
+- **Coordination-wake card residues — three unfixed items:**
+  (a) a coordination wake is persisted as a `UserMessage`, which is *why* the
+  shell must keep re-asserting "not chat" with a modifier and a two-class
+  specificity override (architectural smell, not a styling bug);
+  (b) the card is double-labelled — eyebrow "System handoff" plus a headline
+  drawn from `AUTHOR_LABEL`;
+  (c) `src/client/index.html` hard-codes a constant cache-buster
+  (`?v=20261028-1`) instead of a content hash, so a stale cached stylesheet
+  survives a reload even on a fixed tree.
+  *Evidence:* screenshot-triage proof, todo `d75baeb6` (session transcript).
+  *Not a defect:* the card's right-alignment itself is **already fixed** by
+  commit `01e4d821`; these three are the residues.
+
+## 2. BLOCKED — OWNER DECISION (Wyatt)
+
+Nothing in this column moves until Wyatt answers.
+
+- **`spec/core/compaction/compaction-service-spec.mjs:518` pins the OLD prompt
+  wording.** The implemented prompt now uses the Owner ruling's mandate-first
+  format; the spec still asserts `During compaction, please strictly follow these
+  guidelines from the user: …`. One assertion is the sole remaining
+  compaction-spec failure. Either update the pin to the mandate-first text, or
+  revert the prompt restructure — those are the two options.
+  *Evidence:* open owner question `81e87f75` (supersedes the boot question
+  `d111504f`, now moot because boot was restored).
+  **[OWNER: approval required]**
+- **Clip-4 spend decision.**
+  *Evidence:* escalated question, still open in Wyatt's Inbox. **[OWNER]**
+- **`kikx2` checkout decision.** `:3001` serves an older second checkout
+  (`kikx2`, `b8d3bdda`) that never received the Dec-25 coordination-frame styling
+  fix, so a session viewed there still shows the wake card right-aligned. Fix
+  either by viewing sessions on the `kikx` tree (`:3002` already serves the fixed
+  stylesheet) or by fast-forwarding `kikx2` past `01e4d821`.
+  *Evidence:* screenshot-triage proof, todo `d75baeb6`.
+  **[OWNER]**
+- **Two-dev-server consolidation (ops) plus resource-audit residuals:** both dev
+  servers still listening; `pg_stat_statements` absent; `recoverStaleRuntimeFrames()`
+  takes no `sessionLimit`; and the unused-indexes question is an owner choice.
+  *Evidence:* the §7 exclusion bullet in `docs/debug-findings-index.md` (at
+  `c1e4efcb`), `MEMORY-2026-12-28.md`, and Kestrel's verdict proof (todo
+  `560ce636`). **[OWNER]**
+
+## 3. IN PROGRESS
+
+Owned, active, no proof landed yet.
+
+- **Timezone docs reconciliation — owner ruling recorded 2026-12-29, docs
+  reconciliation in flight.** Wyatt's ruling replaces both prior answers: a
+  **system-level** timezone selector on the Kikx System/Settings page (defaults
+  to the host system's offset) *and* a **user-level** timezone selector on the
+  User Settings page (defaults to the system timezone). Three docs currently
+  disagree (`docs/plans/timezone-handoff.md` says "no option chosen";
+  `docs/plans/timezone-for-bots.md` calls a 2026-12-26 decision owner-agreed;
+  `docs/timezone-for-bots-handoff.md` is labelled "ready for implementation"),
+  and **none of the three is implemented at HEAD**. Work in flight: record the
+  ruling in all three and mark the conflicting framings superseded.
+  *Evidence:* finding **D5** in `docs/debug-findings-index.md` (index md5
+  `63636026`), and Pulse's triage proof (todos `f0f38051`, `de9343ec`,
+  `735f529a`).
+  *Gate:* implementation of timezone behaviour still requires the owner's
+  explicit go-ahead after the docs are reconciled.
+- **Phase B doc harmonisation — draft awaiting coordinator approval.** Re-word
+  the README timezone trio to "owner-ruled 2026-12-29 (two-tier selector
+  design)" and update the D5 status cell to "confirmed; owner ruling recorded
+  2026-12-29".
+  *Evidence:* draft only, held for coordinator approval; not applied.
+
+## 4. SHIPPED — VERIFIED
+
+Proof-linked and done. Nothing here needs picking up.
+
+- **Participants button restored.** The top-bar participants control was built
+  but never created in the live DOM: the shell transplant keeps the whole
+  top-bar search group from the first paint, so a sessionless first paint froze
+  the node out for the page's lifetime. Fixed in commit `4fe8d303` (18 files,
+  +1575/−42) using the roster-slot shape.
+  *Evidence:* probe **root→session PRE 0→0 / POST 0→1** with the
+  session→session control passing both ways; 37/37 targeted specs including the
+  **unmodified** caret contract (`render-mutate-batch8-spec.mjs:45`); served
+  module md5 `c497d1b8` == disk on `:3002`; todos `97cc839c`, `bc2fac31`,
+  `89928560`.
+  *Caveat:* at 11:42 local, `HEAD eeb49fea` was ahead of `origin f3891ac0` —
+  the external writer's push state, not this team's.
+- **`:3002` outage — root-caused and recovered.** The server was not "dead": it
+  was in an infinite `systemd` restart loop, dying on an uncommitted
+  `SyntaxError` at `compaction-service.mjs:663` 3–4 s after that edit's
+  `10:25:28` mtime. Death bounded `10:25:31`→`10:25:32`; no OOM
+  (`journalctl -k` negative-controlled, 0 hits); no reboot (booted Dec 27
+  `11:27`). Boot restored `11:23:49`.
+  *Evidence:* todo `f94e2da7` proof (durable); `/tmp/tempo-outage/3002-postmortem-2026-12-29.md`
+  is volatile provenance only.
+  *Caveat:* `:3001` survived by in-memory luck — no watcher, old pid — and would
+  hit the same break on its next restart.
+- **Coordination-card right-alignment styling fix.** Commit `01e4d821` (Dec 25)
+  added `justify-self: start` for the coordination modifier.
+  *Evidence:* negative control across two checkouts — `kikx2` serves
+  `coordination-frame.css` md5 `19853663` (pre-fix, no `justify-self: start`),
+  `kikx` serves `9a116779` (has it); todo `d75baeb6`.
+- **Guided compaction scope guides work as shipped.** A scope guide ("strip
+  anything related to balloons") does what it asks: **0 hits as-shipped vs 2–6
+  in controls**, across 5 distinct runs. Guides that ask for a
+  record-contradicting fact are the unstable case, not scope guides.
+  *Evidence:* the dated correction in
+  `docs/reports/2026-12-29-guided-compaction-investigation.md`, committed
+  `c1e4efcb`.
+- **Docs lane green.** Commits `0d218304` (9 paths), `8d0e8fcc` and `c1e4efcb`
+  (2 paths) pushed; documentation gate 6/6 post-push; `HEAD == ls-remote`
+  stamped.
+  *Evidence:* todos `06cf256d`, `83465100`.
+- **OCR tooling defects recorded** (so they can be fixed rather than
+  rediscovered): the `ocr` tool always backgrounds because its 2500 ms inline
+  budget is far below its measured ~11.7 s runtime, and the completion arrives
+  as a hidden frame — which is why two workers reported it as hung; and
+  `bot-ocr` is not on `PATH` (RC=127) although the canonical binary at
+  `~/.bot-common/tools/bot-ocr` is healthy (10.4 s on the same image).
+  *Evidence:* todo `378382bd` (session transcript) is the durable anchor: it
+  records both feedback report ids written through the `feedback-report` tool
+  (`834a984d637e28b4cdd3e4f5` — the inline-budget/hidden-completion defect, and
+  `d86d6e3b80b53b574ad4a0f5` — `bot-ocr` absent from `PATH`) together with the
+  stamped measurements they cite.
+  *Known gap:* a first-party filesystem probe of `/feedback` on this host
+  returned no such directory, so treat the ids as AeorDB records to query
+  rather than local files; the todo proof is what must survive.
+  *Note:* prefer the `bot-ocr` CLI once its `PATH` entry exists.
+
+## 5. CLOSED
+
+Retained for provenance only. No action.
+
+- `:3002` investigation todos — `f94e2da7` complete; `c0dc92fc` superseded by it.
+- Screenshot OCR leg — `d75baeb6` complete; Rook's `2aa795ee` superseded and
+  stood down; coordinator `e7ba4ea5` complete.
+- §7 exclusion note in the findings index — shipped in `c1e4efcb` (todo
+  `5c0c5d3b`).
+- Marie's role audit — coordinator flag verified `false`, worker script
+  confirmed.
+- Guided-compaction docs correction — landed (`5f80d035`, `83465100`).
+- Pulse's coordinator role — measured coordinator of no other session and
+  demoted to worker; harness defect filed as feedback `2eb4749b`.

@@ -75,8 +75,9 @@ Source: [`reports/2026-12-27-spec-docs-config.md`](./reports/2026-12-27-spec-doc
 | D2 | "The core registers 63 tools" is stale — 69 are registered (68 + `transcribe`) | `docs/reference/tools.md:65,118` vs `src/core/tools/register-built-in-tools.mjs:89-158` | medium | confirmed | Derive the number (`BUILT_IN_TOOLS.length + 1`) instead of hardcoding it, or generate the list. |
 | D3 | Built-in inventory omits 5 registered tools; the loop-control list omits `script-set` / `script-get` | `docs/reference/tools.md:63-118` vs `src/core/tools/register-built-in-tools.mjs:117,139,156-158` | medium | confirmed | Add the missing names, or generate the inventory from the registration table. |
 | D4 | The documentation gate is red until new reports are indexed in `docs/README.md` and banner-stamped | `spec/architecture/documentation-spec.mjs:46,55,79,88` | medium (blocks green `npm test`) | confirmed (spec re-run — see Provenance) | Add one index line per new report to `docs/README.md`; ensure every new doc's first 24 lines contain an authority word (`current`/`active`/`completed`/`superseded`/`historical`/`canonical`). |
+| D5 | Three timezone docs give three different answers: the new handoff says "no option chosen", while two earlier docs call the 2026-12-26 decision owner-agreed and one is labelled "ready for implementation" — and none of the three is implemented | `docs/plans/timezone-handoff.md:2,115-117` vs `docs/plans/timezone-for-bots.md:24-40,99` and `docs/timezone-for-bots-handoff.md:34-47`; absence at HEAD: `src/core/scheduling/recurring-rule.mjs:27` (`DEFAULT_TIMEZONE='UTC'`), zero `timezone` keys in `src/core/config/`, zero `core/user/timezone` in `src/`/`spec/` | high (an implementer can follow any of three plans) | confirmed | Add a "Relationship to prior docs / decides vs proposes" section naming which doc is canonical and marking the others `superseded`; or have the owner pick one. Do not implement until the choice is explicit. |
 
-**Row count: 4** — all confirmed; D4 is the only one that blocks a green suite.
+**Row count: 5** — all confirmed; D4 is the only one that blocks a green suite.
 
 ---
 
