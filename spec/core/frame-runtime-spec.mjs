@@ -503,6 +503,47 @@ test('FrameRuntime recovery pages past 500 sessions and releases idle runtimes',
   assert.equal(pending.content.status, 'error');
 });
 
+test('FrameRuntime recovery continues past one failing session', async () => {
+  let aeordb = createClient();
+  aeordb.files.set('/kikx/sessions/ses_bad/session.json', { id: 'ses_bad', title: 'Bad', updatedAt: 1 });
+  aeordb.files.set('/kikx/sessions/ses_good/session.json', { id: 'ses_good', title: 'Good', updatedAt: 2 });
+  aeordb.files.set('/kikx/sessions/ses_good/interactions/int_1/frames/0000000000000001-UserMessage-msg_go.json', {
+    id: 'msg_go',
+    type: 'UserMessage',
+    sessionID: 'ses_good',
+    interactionID: 'int_1',
+    order: 1,
+    hidden: false,
+    content: { text: 'go' },
+  });
+  aeordb.files.set('/kikx/sessions/ses_good/interactions/int_1/frames/0000000000000002-AgentMessage-agent_pending.json', {
+    id: 'agent_pending',
+    type: 'AgentMessage',
+    sessionID: 'ses_good',
+    interactionID: 'int_1',
+    parentID: 'msg_go',
+    authorType: 'agent',
+    authorID: 'agent_1',
+    order: 2,
+    hidden: true,
+    content: { text: '', status: 'streaming' },
+  });
+  let runtime = createRuntime({ aeordb, ids: [ 'hydrate_commit', 'trigger_commit' ], now: 2000 });
+  let originalEnsure = runtime.ensureSessionEntry.bind(runtime);
+  runtime.ensureSessionEntry = async (sessionID, options) => {
+    if (sessionID === 'ses_bad')
+      throw new Error('corrupt session manifest');
+    return await originalEnsure(sessionID, options);
+  };
+  runtime.logger = { warn() {} };
+
+  let result = await runtime.recoverStaleRuntimeFrames({ sessionLimit: 10 });
+
+  assert.equal(result.failedSessions, 1);
+  assert.equal(result.recoveredAgentResponses, 1);
+  assert.equal(runtime.sessions.size, 0);
+});
+
 test('FrameRuntime waits for active agent runs during shutdown drain', async () => {
   let runtime = createRuntime({ ids: [ 'ses_1' ] });
   await runtime.createSession({ title: 'Drain' });

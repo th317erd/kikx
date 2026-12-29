@@ -19,7 +19,7 @@ export async function processPendingToolCalls({
   if (!frameRuntime?.listSessions || !frameRuntime?.ensureSessionEntry || !toolExecutor?.executeTool)
     return { processed: 0, failed: 0, reconciled: 0, skipped: true };
 
-  let totals = { processed: 0, failed: 0, reconciled: 0, wakes: 0, sessions: 0, skipped: false };
+  let totals = { processed: 0, failed: 0, reconciled: 0, wakes: 0, sessions: 0, failedSessions: 0, skipped: false };
   let limit = Number.isFinite(Number(sessionLimit)) && Number(sessionLimit) > 0
     ? Math.trunc(Number(sessionLimit))
     : Infinity;
@@ -47,70 +47,76 @@ export async function processPendingToolCalls({
       if (scanned > limit)
         break;
 
-      let entry = await frameRuntime.ensureSessionEntry(session.id);
-      let frames = entry.frameEngine.toArray();
-      let resultIDs = collectToolResultIDs(frames);
-      let resultFrames = new Map();
-      for (let frame of frames) {
-        let toolCallID = normalizeString(frame.content?.toolCallID);
-        if (toolCallID && isToolResultFrame(frame))
-          resultFrames.set(toolCallID, frame);
-      }
-
-      let callFrames = frames.filter(isToolCallFrame);
-      let outcomes = [];
-
-      for (let frame of callFrames) {
-        let toolCallID = normalizeString(frame.content?.toolCallID);
-        let resultFrame = toolCallID ? resultFrames.get(toolCallID) : null;
-
-        // A result landed but the call frame did not get its finish stamp (crash
-        // between result commit and call update). Reconcile before deciding.
-        if (resultFrame && frame.finishedProcessingAt == null) {
-          await reconcileFinishedCall(frameRuntime, entry, frame, resultFrame);
-          totals.reconciled++;
-          continue;
+      let entry;
+      try {
+        entry = await frameRuntime.ensureSessionEntry(session.id);
+        let frames = entry.frameEngine.toArray();
+        let resultIDs = collectToolResultIDs(frames);
+        let resultFrames = new Map();
+        for (let frame of frames) {
+          let toolCallID = normalizeString(frame.content?.toolCallID);
+          if (toolCallID && isToolResultFrame(frame))
+            resultFrames.set(toolCallID, frame);
         }
 
-        if (resultFrame || resultIDs.has(toolCallID))
-          continue;
+        let callFrames = frames.filter(isToolCallFrame);
+        let outcomes = [];
 
-        // Only frames that never started are resumed. A started-but-unfinished
-        // call was interrupted mid-flight and is handled as a failure by runtime
-        // recovery, never replayed.
-        if (frame.startedProcessingAt != null || frame.finishedProcessingAt != null)
-          continue;
+        for (let frame of callFrames) {
+          let toolCallID = normalizeString(frame.content?.toolCallID);
+          let resultFrame = toolCallID ? resultFrames.get(toolCallID) : null;
 
-        let outcome = await resumeToolCall({
-          frame,
-          session: entry.session,
-          frameRuntime,
-          toolExecutor,
-          pluginRegistry,
-          agentManager,
-          services,
-          logger,
-        });
-        if (outcome) {
-          outcomes.push(outcome);
-          if (outcome.status === 'success')
-            totals.processed++;
-          else
-            totals.failed++;
+          // A result landed but the call frame did not get its finish stamp (crash
+          // between result commit and call update). Reconcile before deciding.
+          if (resultFrame && frame.finishedProcessingAt == null) {
+            await reconcileFinishedCall(frameRuntime, entry, frame, resultFrame);
+            totals.reconciled++;
+            continue;
+          }
+
+          if (resultFrame || resultIDs.has(toolCallID))
+            continue;
+
+          // Only frames that never started are resumed. A started-but-unfinished
+          // call was interrupted mid-flight and is handled as a failure by runtime
+          // recovery, never replayed.
+          if (frame.startedProcessingAt != null || frame.finishedProcessingAt != null)
+            continue;
+
+          let outcome = await resumeToolCall({
+            frame,
+            session: entry.session,
+            frameRuntime,
+            toolExecutor,
+            pluginRegistry,
+            agentManager,
+            services,
+            logger,
+          });
+          if (outcome) {
+            outcomes.push(outcome);
+            if (outcome.status === 'success')
+              totals.processed++;
+            else
+              totals.failed++;
+          }
         }
+
+        if (outcomes.length > 0) {
+          let woke = await scheduleResumeWake(frameRuntime, entry, outcomes);
+          if (woke)
+            totals.wakes++;
+        }
+
+        if (outcomes.length > 0 || totals.reconciled > 0)
+          totals.sessions++;
+      } catch (error) {
+        totals.failedSessions++;
+        logger?.warn?.('Kikx pending tool recovery failed for session', session.id, error);
+      } finally {
+        if (typeof frameRuntime.evictSession === 'function' && entry && (entry.activeRuns || 0) === 0)
+          frameRuntime.evictSession(session.id);
       }
-
-      if (outcomes.length > 0) {
-        let woke = await scheduleResumeWake(frameRuntime, entry, outcomes);
-        if (woke)
-          totals.wakes++;
-      }
-
-      if (outcomes.length > 0 || totals.reconciled > 0)
-        totals.sessions++;
-
-      if (typeof frameRuntime.evictSession === 'function' && (entry?.activeRuns || 0) === 0)
-        frameRuntime.evictSession(session.id);
     }
 
     offset += page.length;

@@ -67,6 +67,7 @@ const frameMethods = {
     let recoveredAgentResponses = 0;
     let recoveredToolCalls = 0;
     let recoveredTurns = 0;
+    let failedSessions = 0;
 
     for await (let session of this.frameStore.iterateSessions({ pageSize: 200, includeDeleted: false })) {
       if (sessionsScanned >= sessionLimit)
@@ -75,128 +76,134 @@ const frameMethods = {
         continue;
 
       sessionsScanned++;
-      let entry = await this.ensureSessionEntry(session.id, {
-        ...(options.frameLimit != null ? { frameLimit: normalizeFrameLimit(options.frameLimit) } : {}),
-      });
-      let frames = entry.frameEngine.toArray();
-      let toolResultIDs = collectToolResultIDs(frames);
-      let updates = [];
+      let entry;
+      try {
+        entry = await this.ensureSessionEntry(session.id, {
+          ...(options.frameLimit != null ? { frameLimit: normalizeFrameLimit(options.frameLimit) } : {}),
+        });
+        let frames = entry.frameEngine.toArray();
+        let toolResultIDs = collectToolResultIDs(frames);
+        let updates = [];
 
-      let retryTriggerIDs = new Set();
-      let retryTriggerIDsByAgentID = new Map();
-      let failedToolFramesByAgentID = new Map();
-      for (let frame of frames) {
-        if (isStaleAgentResponseFrame(frame)) {
-          updates.push(createRecoveredAgentResponseFrame(frame, {
-            clock: this.clock,
-            message: options.agentMessage,
-          }));
-          if (frame.parentID) {
-            retryTriggerIDs.add(frame.parentID);
+        let retryTriggerIDs = new Set();
+        let retryTriggerIDsByAgentID = new Map();
+        let failedToolFramesByAgentID = new Map();
+        for (let frame of frames) {
+          if (isStaleAgentResponseFrame(frame)) {
+            updates.push(createRecoveredAgentResponseFrame(frame, {
+              clock: this.clock,
+              message: options.agentMessage,
+            }));
+            if (frame.parentID) {
+              retryTriggerIDs.add(frame.parentID);
+              let agentID = typeof frame.authorID === 'string' ? frame.authorID.trim() : '';
+              if (agentID) {
+                let triggers = retryTriggerIDsByAgentID.get(agentID) || new Set();
+                triggers.add(frame.parentID);
+                retryTriggerIDsByAgentID.set(agentID, triggers);
+              }
+            }
+            recoveredAgentResponses++;
+            continue;
+          }
+
+          if (isStaleToolCallFrame(frame, toolResultIDs)) {
+            updates.push(createRecoveredToolCallFrame(frame, {
+              clock: this.clock,
+              message: options.toolMessage,
+            }));
             let agentID = typeof frame.authorID === 'string' ? frame.authorID.trim() : '';
             if (agentID) {
-              let triggers = retryTriggerIDsByAgentID.get(agentID) || new Set();
-              triggers.add(frame.parentID);
-              retryTriggerIDsByAgentID.set(agentID, triggers);
+              let failed = failedToolFramesByAgentID.get(agentID) || [];
+              failed.push(frame);
+              failedToolFramesByAgentID.set(agentID, failed);
             }
+            recoveredToolCalls++;
           }
-          recoveredAgentResponses++;
-          continue;
         }
 
-        if (isStaleToolCallFrame(frame, toolResultIDs)) {
-          updates.push(createRecoveredToolCallFrame(frame, {
-            clock: this.clock,
-            message: options.toolMessage,
-          }));
-          let agentID = typeof frame.authorID === 'string' ? frame.authorID.trim() : '';
-          if (agentID) {
-            let failed = failedToolFramesByAgentID.get(agentID) || [];
-            failed.push(frame);
-            failedToolFramesByAgentID.set(agentID, failed);
-          }
-          recoveredToolCalls++;
-        }
-      }
-
-      if (updates.length > 0) {
-        entry.frameEngine.merge(updates, {
-          authorType: 'system',
-          authorID: 'runtime-recovery',
-          silent: true,
-        });
-        await this.frameStore.flush();
-      }
-
-      // Re-drive interrupted turns. A stale streaming response's `parentID` is the
-      // frame that triggered the turn; mark that trigger as a durable scheduled
-      // item (scheduledAt = now) so the scheduled-frame queue reloads and dispatches
-      // it on boot — the turn resumes instead of dying. This merge is silent, so it
-      // does not route immediately; the queue owns the (re)dispatch.
-      // A failed command needs its command text in the recovery prompt. Tool
-      // frames do not project a model turn, so re-driving the original trigger
-      // alone would wake the agent without the failed command it must recover.
-      // Agents with failed commands get a dedicated targeted wake; only agents
-      // whose stream died without a failed command use the original trigger.
-      for (let [ agentID, triggerIDs ] of retryTriggerIDsByAgentID) {
-        if (failedToolFramesByAgentID.has(agentID))
-          continue;
-
-        for (let triggerID of triggerIDs) {
-          let trigger = entry.frameEngine.get(triggerID);
-          if (!trigger || trigger.deleted === true || trigger.hidden === true)
-            continue;
-
-          let merged = entry.frameEngine.merge([ {
-            ...trigger,
-            scheduledAt: this.clock(),
-            scheduledStatus: 'pending',
-          } ], {
+        if (updates.length > 0) {
+          entry.frameEngine.merge(updates, {
             authorType: 'system',
             authorID: 'runtime-recovery',
             silent: true,
           });
-
-          this.scheduledFrames?.trackFrame?.(merged?.[0] || entry.frameEngine.get(triggerID));
-          recoveredTurns++;
+          await this.frameStore.flush();
         }
+
+        // Re-drive interrupted turns. A stale streaming response's `parentID` is the
+        // frame that triggered the turn; mark that trigger as a durable scheduled
+        // item (scheduledAt = now) so the scheduled-frame queue reloads and dispatches
+        // it on boot — the turn resumes instead of dying. This merge is silent, so it
+        // does not route immediately; the queue owns the (re)dispatch.
+        // A failed command needs its command text in the recovery prompt. Tool
+        // frames do not project a model turn, so re-driving the original trigger
+        // alone would wake the agent without the failed command it must recover.
+        // Agents with failed commands get a dedicated targeted wake; only agents
+        // whose stream died without a failed command use the original trigger.
+        for (let [ agentID, triggerIDs ] of retryTriggerIDsByAgentID) {
+          if (failedToolFramesByAgentID.has(agentID))
+            continue;
+
+          for (let triggerID of triggerIDs) {
+            let trigger = entry.frameEngine.get(triggerID);
+            if (!trigger || trigger.deleted === true || trigger.hidden === true)
+              continue;
+
+            let merged = entry.frameEngine.merge([ {
+              ...trigger,
+              scheduledAt: this.clock(),
+              scheduledStatus: 'pending',
+            } ], {
+              authorType: 'system',
+              authorID: 'runtime-recovery',
+              silent: true,
+            });
+
+            this.scheduledFrames?.trackFrame?.(merged?.[0] || entry.frameEngine.get(triggerID));
+            recoveredTurns++;
+          }
+        }
+
+        if (retryTriggerIDs.size > 0)
+          await this.frameStore.flush();
+
+        let wakeFrames = [];
+        for (let [ agentID, failedFrames ] of failedToolFramesByAgentID) {
+          let frameID = this.idGenerator?.();
+          if (!frameID)
+            continue;
+
+          wakeFrames.push(createRecoveredToolCallWakeFrame({
+            id: frameID,
+            frame: failedFrames[0],
+            frames: failedFrames,
+            clock: this.clock,
+            message: options.recoveryMessage,
+          }));
+        }
+
+        if (wakeFrames.length > 0) {
+          let merged = entry.frameEngine.merge(wakeFrames, {
+            authorType: 'system',
+            authorID: 'internal:runtime-recovery',
+            silent: true,
+          });
+          this.scheduledFrames?.trackFrames?.(merged.length > 0 ? merged : wakeFrames);
+          await this.frameStore.flush();
+          recoveredTurns += wakeFrames.length;
+        }
+      } catch (error) {
+        failedSessions++;
+        this.logger?.warn?.('FrameRuntime recovery failed for session', session.id, error);
+      } finally {
+        // Recovery scans durable sessions one at a time; idle runtimes are not
+        // kept in the cache afterwards. Startup on an ever-growing workspace costs
+        // O(one session window) memory instead of retaining every recovered
+        // session in `this.sessions`.
+        if (options.keepSessions !== true && entry && (entry.activeRuns || 0) === 0)
+          this.evictSession(session.id);
       }
-
-      if (retryTriggerIDs.size > 0)
-        await this.frameStore.flush();
-
-      let wakeFrames = [];
-      for (let [ agentID, failedFrames ] of failedToolFramesByAgentID) {
-        let frameID = this.idGenerator?.();
-        if (!frameID)
-          continue;
-
-        wakeFrames.push(createRecoveredToolCallWakeFrame({
-          id: frameID,
-          frame: failedFrames[0],
-          frames: failedFrames,
-          clock: this.clock,
-          message: options.recoveryMessage,
-        }));
-      }
-
-      if (wakeFrames.length > 0) {
-        let merged = entry.frameEngine.merge(wakeFrames, {
-          authorType: 'system',
-          authorID: 'internal:runtime-recovery',
-          silent: true,
-        });
-        this.scheduledFrames?.trackFrames?.(merged.length > 0 ? merged : wakeFrames);
-        await this.frameStore.flush();
-        recoveredTurns += wakeFrames.length;
-      }
-
-      // Recovery scans durable sessions one at a time; idle runtimes are not
-      // kept in the cache afterwards. Startup on an ever-growing workspace then
-      // costs O(one session window) memory instead of retaining every recovered
-      // session in `this.sessions` (which would grow with session count).
-      if (options.keepSessions !== true && (entry.activeRuns || 0) === 0)
-        this.evictSession(session.id);
     }
 
     return {
@@ -205,6 +212,7 @@ const frameMethods = {
       recoveredToolCalls,
       recoveredTurns,
       recovered: recoveredAgentResponses + recoveredToolCalls,
+      failedSessions,
     };
   },
 };

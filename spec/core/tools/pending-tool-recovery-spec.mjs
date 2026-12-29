@@ -177,3 +177,46 @@ test('pending tool recovery pages all sessions and releases idle runtimes', asyn
   assert.equal(evicted.at(-1), target.id);
   assert.equal(scheduled.length, 1);
 });
+
+
+test('pending tool recovery continues past one failing session', async () => {
+  let sessions = [ { id: 'ses_bad' }, { id: 'ses_good' } ];
+  let targetEngine = new FrameEngine({ clock: () => 1000 });
+  targetEngine.merge([ {
+    id: 'call_good',
+    type: 'EchoToolFrame',
+    sessionID: 'ses_good',
+    authorType: 'agent',
+    authorID: 'agent_1',
+    createdAt: 500,
+    updatedAt: 500,
+    startedProcessingAt: null,
+    finishedProcessingAt: null,
+    content: { toolName: 'echo', phase: 'call', toolCallID: 'tool_good', status: 'running', input: { text: 'ok' } },
+  } ]);
+  let evicted = [];
+  let frameRuntime = {
+    listSessions: async ({ limit, offset }) => sessions.slice(offset, offset + limit),
+    ensureSessionEntry: async (sessionID) => {
+      if (sessionID === 'ses_bad')
+        throw new Error('corrupt session');
+      return { session: sessions[1], frameEngine: targetEngine, activeRuns: 0 };
+    },
+    evictSession: (id) => evicted.push(id),
+    frameStore: { flush: async () => {} },
+    clock: () => 1000,
+    idGenerator: () => 'wake_good',
+    scheduledFrames: { trackFrames: () => {} },
+  };
+  let result = await processPendingToolCalls({
+    frameRuntime,
+    toolExecutor: new ToolExecutionService(),
+    pluginRegistry: { getTool: () => EchoTool },
+    agentManager: { getAgent: async () => ({ id: 'agent_1' }) },
+    services: { frameRuntime },
+    logger: { warn() {}, error() {} },
+  });
+  assert.equal(result.failedSessions, 1);
+  assert.equal(result.processed, 1);
+  assert.deepEqual(evicted, [ 'ses_good' ]);
+});
