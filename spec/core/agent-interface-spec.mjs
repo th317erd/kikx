@@ -103,6 +103,21 @@ class EndTurnSummaryAgent extends AgentInterface {
   }
 }
 
+class EndTurnReasonOnlyAgent extends AgentInterface {
+  async ask(_prompt, options = {}) {
+    return options.tools['end-turn']({ reason: 'blocked' });
+  }
+}
+
+class EndTurnDeferralSummaryAgent extends AgentInterface {
+  async ask(_prompt, options = {}) {
+    return options.tools['end-turn']({
+      summary: 'Should I continue reading src/core/plugins/agent-interface.mjs as planned?',
+      reason: 'blocked',
+    });
+  }
+}
+
 class ContinueTurnAgent extends AgentInterface {
   async ask(_prompt, options = {}) {
     return options.tools['continue-turn']({
@@ -962,6 +977,114 @@ test('a failed coordinator notice does not prevent the final end-turn report', a
   })));
 
   assert.deepEqual(outputs.map((output) => output.type), [ 'EndTurnToolFrame', 'Done' ]);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /Unable to notify the coordinator/);
+  assert.match(warnings[0], /store unavailable/);
+});
+
+function noticeLoopHarness({ failFlush = false } = {}) {
+  let child = {
+    id: 'ses_child',
+    parentSessionID: 'ses_parent',
+    participantAgentIDs: [ 'agent_1' ],
+    coordinatorAgentID: 'agent_1',
+  };
+  let parent = {
+    id: 'ses_parent',
+    participantAgentIDs: [ 'agent_2' ],
+    coordinatorAgentID: 'agent_2',
+  };
+  let postedFrames = [];
+  let sequence = [];
+  let sessions = new Map([ [ child.id, child ], [ parent.id, parent ] ]);
+  let agentManager = { async getAgent(id) { return { id, isCoordinator: true, enabled: true, createdAt: 1 }; } };
+  let runtime = {
+    services: { agentManager },
+    async ensureSessionEntry(id) {
+      return {
+        session: sessions.get(id) || null,
+        frameEngine: id === parent.id
+          ? {
+            merge(frames) {
+              postedFrames.push(...frames);
+              sequence.push('notice');
+              return frames;
+            },
+          }
+          : { merge: (frames) => frames },
+      };
+    },
+    getSession(id) {
+      return sessions.get(id) || null;
+    },
+    frameStore: {
+      async flush() {
+        if (failFlush) throw new Error('store unavailable');
+      },
+    },
+    syncSessionManifestFromEngine() {},
+    nextClockStamp() {
+      return { at: 123, clock: null };
+    },
+    idGenerator() {
+      return 'notice-frame';
+    },
+  };
+  return { child, runtime, postedFrames, sequence };
+}
+
+test('a reason-only scripted end-turn dispatches the coordinator notice', async () => {
+  let { child, runtime, postedFrames, sequence } = noticeLoopHarness();
+  let outputs = [];
+  for await (let output of new EndTurnReasonOnlyAgent().run(baseLoopParams({
+    agent: { id: 'agent_1', name: 'Worker', behaviorScript: 'SCRIPT s\nEND' },
+    session: child,
+    services: { frameRuntime: runtime },
+  }))) {
+    outputs.push(output);
+    sequence.push(output.type);
+  }
+
+  assert.deepEqual(outputs.map((output) => output.type), [ 'AgentMessage', 'Done' ]);
+  assert.deepEqual(sequence, [ 'AgentMessage', 'notice', 'Done' ]);
+  assert.equal(postedFrames.length, 1);
+  assert.equal(postedFrames[0].sessionID, 'ses_parent');
+  assert.match(postedFrames[0].content.text, /Exit reason: blocked/);
+});
+
+test('a deferral-suppressed end-turn report still dispatches the coordinator notice', async () => {
+  let { child, runtime, postedFrames, sequence } = noticeLoopHarness();
+  let outputs = [];
+  for await (let output of new EndTurnDeferralSummaryAgent().run(baseLoopParams({
+    agent: { id: 'agent_1', name: 'Worker', behaviorScript: 'SCRIPT s\nEND' },
+    session: child,
+    services: { frameRuntime: runtime },
+  }))) {
+    outputs.push(output);
+    sequence.push(output.type);
+  }
+
+  assert.deepEqual(outputs.map((output) => output.type), [ 'SuppressFinalFrame', 'Done' ]);
+  assert.equal(outputs[1].content.status, 'respond-and-continue');
+  assert.deepEqual(sequence, [ 'SuppressFinalFrame', 'notice', 'Done' ]);
+  assert.equal(postedFrames.length, 1);
+  assert.match(postedFrames[0].content.text, /Should I continue reading/);
+  assert.match(postedFrames[0].content.text, /Exit reason: blocked/);
+});
+
+test('a failed coordinator notice on a suppressed end-turn logs and still ends the turn', async () => {
+  let { child, runtime } = noticeLoopHarness({ failFlush: true });
+  let warnings = [];
+  let outputs = await collect(new EndTurnDeferralSummaryAgent().run(baseLoopParams({
+    agent: { id: 'agent_1', name: 'Worker', behaviorScript: 'SCRIPT s\nEND' },
+    session: child,
+    services: {
+      frameRuntime: runtime,
+      logger: { warn(message) { warnings.push(message); } },
+    },
+  })));
+
+  assert.deepEqual(outputs.map((output) => output.type), [ 'SuppressFinalFrame', 'Done' ]);
   assert.equal(warnings.length, 1);
   assert.match(warnings[0], /Unable to notify the coordinator/);
   assert.match(warnings[0], /store unavailable/);

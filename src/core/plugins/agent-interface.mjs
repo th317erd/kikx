@@ -222,11 +222,15 @@ export class AgentInterface extends PluginInterface {
       } else if (state.finalFrame && !state.yieldedAgentMessage) {
         state.finalFrame = await stampCoordinatorRoutedFrame(context, state.finalFrame);
         yield state.finalFrame;
-        // The consumer commits the yielded AgentMessage before asking for the
-        // next output, so the coordinator's notice does not race the visible
-        // end-turn report. Best-effort: a failed notice must never fail the turn.
-        await dispatchEndTurnNotice(state, context);
       }
+
+      // Dispatch the coordinator notice after the visible frame (when any) is
+      // yielded and committed. Hoisted out of the finalFrame branch so a
+      // permitted reason-only end-turn (which sets endTurnNotice with no report
+      // text), a suppressed deferral draft, or a phantom AgentMessage that
+      // suppressed the final frame still notifies the coordinator. Best-effort:
+      // a failed notice must never fail the turn.
+      await dispatchEndTurnNotice(state, context);
 
       yield {
         type: 'Done',
