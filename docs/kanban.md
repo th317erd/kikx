@@ -73,8 +73,9 @@ Analysis complete, durable evidence exists, hand it to an implementation bot.
   `de1bd6ba`) plus the five 2026-12-27 lane reports committed in `0d218304`.
   *Caveat:* some rows are already closed by `a0f5acbc` — the index's **Status**
   column decides, not the row's presence. S1 shipped in `418792c5`, T1 shipped
-  in `0a35a401`, S9 shipped in `16578e01`, D1 shipped in `771ac4c8` (see
-  SHIPPED); the index still lists the remaining rows.
+  in `0a35a401`, S9 shipped in `16578e01`, D1 shipped in `771ac4c8`, D2/D3
+  shipped in `cbfc1188`, D4 verified fixed by `0d218304` (see SHIPPED); the index
+  still lists the remaining rows.
 - **UI perf: locate the `_renderStats.frameItem` cap between 400 and 1200
   frames.** The cap's existence is measured (100/400/1200 frames →
   100/400/**480**), the mechanism is **unlocated**, and this invalidates R3/R4.
@@ -191,6 +192,26 @@ Proof-linked and done. Nothing here needs picking up.
   specs 22 pass / 0 fail; `npm run test:unit` isolated worktree at `1919c2a4`
   -> 4725 pass / 0 fail / 34 skipped (RC=0). AGIS beginning/end passes recorded
   in `771ac4c8`.
+
+- **D2+D3 — tools reference inventory synced to 69 registered tools.**
+  `docs/reference/tools.md` said 63 and omitted six registered tools
+  (`transcribe`, `script-from-plan`, `question-escalate`, `schedule_recurring`,
+  `schedule_list`, `schedule_cancel`); loop-control list omitted `script-get`,
+  `next-step`, `script-set`. Corrected count/inventory/loop list and added a
+  source-pinned docs test that builds the real `registerBuiltInTools` map and
+  compares both directions with the doc set + checks all
+  `AGENT_TOOL_DEFINITIONS` names.
+  *Evidence:* commit `cbfc1188`; failing-first docs test failed on stale 63
+  count/missing names then passed (8/8); `npm run test:unit` isolated worktree
+  at `56919684` -> 4726 pass / 0 fail / 34 skipped (RC=0). AGIS beginning/end
+  passes recorded in `cbfc1188`. Card evidence nuance: transcribe is also a
+  missing registered tool (63+6=69), not just the report's five.
+
+- **D4 — documentation gate verified green.** The gate that D4 reported red
+  (unindexed reports + missing authority banners) is fixed by `0d218304`:
+  `node --test spec/architecture/documentation-spec.mjs` -> 8 pass / 0 fail
+  (includes canonical-index, relative-link, and authority-banner checks). No
+  further work required beyond the status verification.
 
 - **Timezone docs reconciliation — owner ruling recorded and landed.** Wyatt's
   2026-12-29 ruling recorded verbatim as an "Owner decision (2026-12-29)"
