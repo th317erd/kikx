@@ -137,7 +137,8 @@ Analysis complete, durable evidence exists, hand it to an implementation bot.
   `d8ad0ebd`, C1 shipped in `565c72d4`, S5 shipped in `a4684622`, T2 shipped in
   `4b417fce`, T3 shipped in `4535a633`, T4 shipped in `78817105`, C4 shipped in
   `b7327d1c`, C5 shipped in `e62f260c`, C2 verified fixed by `a0f5acbc`, C3
-  shipped in `ca885f84` (see SHIPPED); the index still lists the remaining rows.
+  shipped in `ca885f84`, S4 cleaned (ignored artifact deleted; see SHIPPED); the
+  index still lists the remaining rows.
 - **UI perf: locate the `_renderStats.frameItem` cap between 400 and 1200
   frames.** The cap's existence is measured (100/400/1200 frames →
   100/400/**480**), the mechanism is **unlocated**, and this invalidates R3/R4.
@@ -405,6 +406,14 @@ Proof-linked and done. Nothing here needs picking up.
   worktree at `6f5d385d` with explicit `AEOR_WEB_COMPONENTS_DIR` -> 4748 pass /
   0 fail / 34 skipped (RC=0, 14.4s). AGIS beginning/end passes recorded in
   `ca885f84`.
+
+- **S4 — stale ignored `./server.pid` deleted.** The gitignored file named dead
+  PID 274558 and had zero readers/writers in src/spec/scripts/docs. Deleted the
+  local artifact; no committable code change (ignored by `.gitignore:27`).
+  *Evidence:* `grep -rn server.pid src spec scripts README.md` -> zero code
+  readers (only findings/report provenance); `ls server.pid` -> removed;
+  `git status --short` unchanged (file was ignored). AGIS beginning/end passes
+  recorded in this board commit.
 
 - **Timezone docs reconciliation — owner ruling recorded and landed.** Wyatt's
   2026-12-29 ruling recorded verbatim as an "Owner decision (2026-12-29)"
