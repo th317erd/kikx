@@ -78,27 +78,35 @@ export async function scheduleToolBackgroundWake({
   logger = console,
 } = {}) {
   let frameRuntime = resolveFrameRuntime(context);
-  if (!frameRuntime?.ensureSessionEntry)
+  if (!frameRuntime?.ensureSessionEntry) {
+    warnWakeSkipped(logger, toolName, 'no-frame-runtime', 'no frame runtime is available');
     return null;
+  }
 
   let sessionID = context.crossSessionToolCall === true
     ? (context.sourceSession?.id || context.sourceFrame?.sessionID || context.session?.id)
     : (context.session?.id || context.frame?.sessionID || context.toolTargetSessionID);
   let agentID = context.agent?.id || input?._agentID || null;
-  if (!sessionID || !agentID)
+  if (!sessionID || !agentID) {
+    warnWakeSkipped(logger, toolName, 'no-agent-or-session',
+      `missing agent or session identity (sessionID=${sessionID || 'none'} agentID=${agentID || 'none'})`);
     return null;
+  }
 
   let triggerFrame = context.crossSessionToolCall === true ? context.sourceFrame : context.frame;
   let depth = nextChainDepth(triggerFrame);
   if (exceedsChainLimit(depth)) {
-    logger?.warn?.(`Background tool ${toolName} completed but the autonomous-chain limit was reached; wake skipped.`);
+    warnWakeSkipped(logger, toolName, 'chain-limit', 'the autonomous-chain limit was reached');
     return null;
   }
 
   try {
     let entry = await frameRuntime.ensureSessionEntry(sessionID);
-    if (!entry?.frameEngine)
+    if (!entry?.frameEngine) {
+      warnWakeSkipped(logger, toolName, 'no-session-entry',
+        `session entry has no frame engine (sessionID=${sessionID})`);
       return null;
+    }
 
     let frameID = frameRuntime.idGenerator?.() || randomUUID();
     let now = Number(frameRuntime.clock?.() || Date.now());
@@ -157,6 +165,11 @@ export async function scheduleToolBackgroundWake({
     logger?.warn?.(`Failed to schedule background tool wake for ${toolName}: ${wakeError?.message || wakeError}`);
     return null;
   }
+}
+
+function warnWakeSkipped(logger, toolName, reason, detail) {
+  let name = typeof toolName === 'string' && toolName.trim() !== '' ? toolName : 'unknown';
+  logger?.warn?.(`Background tool ${name} completed but the wake was skipped (${reason}): ${detail}.`);
 }
 
 function buildWakeText({ toolName, agentResult, error, outputID }) {

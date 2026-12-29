@@ -11,6 +11,7 @@ import test from 'node:test';
 
 import { ToolExecutionService } from '../../../src/core/tools/tool-execution-service.mjs';
 import { DatabaseSearchTool } from '../../../src/core/tools/database-tools.mjs';
+import { scheduleToolBackgroundWake } from '../../../src/core/tools/tool-background.mjs';
 
 function createFrameEngine() {
   let frames = new Map();
@@ -238,6 +239,147 @@ test('a tool that manages its own async path is not backgrounded by the generic 
   let result = await pending;
   assert.equal(result.toolOutputID, 'OUT_BG');
   assert.equal(harness.processCalls, 0);
+});
+
+test('a skipped background wake warns with a named reason when runtime or identity is missing', async () => {
+  let warnings = [];
+  let logger = { warn(message) { warnings.push(message); } };
+  let wakeCalls = 0;
+  let frameRuntime = {
+    async ensureSessionEntry() {
+      wakeCalls++;
+      return { session: { id: 'ses_1' }, frameEngine: { merge: (frames) => frames } };
+    },
+    idGenerator: () => 'wake_1',
+    clock: () => 1,
+  };
+
+  assert.equal(await scheduleToolBackgroundWake({
+    toolName: 'slow-tool',
+    context: {},
+    logger,
+  }), null);
+  assert.equal(await scheduleToolBackgroundWake({
+    toolName: 'slow-tool',
+    context: { frameRuntime, session: { id: 'ses_1' } },
+    logger,
+  }), null);
+  assert.equal(await scheduleToolBackgroundWake({
+    toolName: 'slow-tool',
+    context: { frameRuntime, agent: { id: 'agent_1' } },
+    logger,
+  }), null);
+  assert.equal(await scheduleToolBackgroundWake({
+    toolName: 'slow-tool',
+    context: { frameRuntime },
+    logger,
+  }), null);
+
+  assert.equal(wakeCalls, 0, 'no session entry is requested without identity');
+  assert.equal(warnings.length, 4);
+  assert.match(warnings[0], /slow-tool/);
+  assert.match(warnings[0], /no-frame-runtime/);
+  assert.match(warnings[1], /no-agent-or-session/);
+  assert.match(warnings[1], /sessionID=ses_1/);
+  assert.match(warnings[1], /agentID=none/);
+  assert.match(warnings[2], /no-agent-or-session/);
+  assert.match(warnings[2], /sessionID=none/);
+  assert.match(warnings[2], /agentID=agent_1/);
+  assert.match(warnings[3], /no-agent-or-session/);
+});
+
+test('a background wake skipped for a session entry without a frame engine warns', async () => {
+  let warnings = [];
+  let logger = { warn(message) { warnings.push(message); } };
+  let frameRuntime = {
+    async ensureSessionEntry() {
+      return { session: { id: 'ses_1' }, frameEngine: null };
+    },
+  };
+
+  let result = await scheduleToolBackgroundWake({
+    toolName: 'slow-tool',
+    context: {
+      frameRuntime,
+      agent: { id: 'agent_1' },
+      session: { id: 'ses_1' },
+      frame: { id: 'frm_1', sessionID: 'ses_1' },
+    },
+    logger,
+  });
+
+  assert.equal(result, null);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /slow-tool/);
+  assert.match(warnings[0], /no-session-entry/);
+  assert.match(warnings[0], /sessionID=ses_1/);
+});
+
+test('a chain-limit wake skip keeps its warning and reason', async () => {
+  let warnings = [];
+  let logger = { warn(message) { warnings.push(message); } };
+  let frameRuntime = {
+    async ensureSessionEntry() {
+      throw new Error('should not request a session entry past the chain limit');
+    },
+  };
+
+  let result = await scheduleToolBackgroundWake({
+    toolName: 'slow-tool',
+    context: {
+      frameRuntime,
+      agent: { id: 'agent_1' },
+      session: { id: 'ses_1' },
+      frame: { id: 'frm_1', sessionID: 'ses_1', continuationDepth: 64 },
+    },
+    logger,
+  });
+
+  assert.equal(result, null);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /slow-tool/);
+  assert.match(warnings[0], /chain-limit/);
+});
+
+test('a valid background wake schedules without warnings', async () => {
+  let warnings = [];
+  let merged = [];
+  let frameRuntime = {
+    async ensureSessionEntry() {
+      return {
+        session: { id: 'ses_1' },
+        frameEngine: {
+          merge(frames) {
+            merged.push(...frames);
+            return frames;
+          },
+        },
+      };
+    },
+    idGenerator: () => 'wake_1',
+    clock: () => 123,
+    frameStore: { async flush() {} },
+    scheduledFrames: { trackFrames() {} },
+    async processScheduledFrames() {},
+  };
+
+  let wake = await scheduleToolBackgroundWake({
+    toolName: 'slow-tool',
+    context: {
+      frameRuntime,
+      agent: { id: 'agent_1' },
+      session: { id: 'ses_1' },
+      frame: { id: 'frm_1', sessionID: 'ses_1' },
+    },
+    storedOutput: { metadata: { id: 'OUT_1' } },
+    agentResult: { result: 'done' },
+    logger: { warn(message) { warnings.push(message); } },
+  });
+
+  assert.ok(wake);
+  assert.equal(wake.id, 'wake_1');
+  assert.equal(merged.length, 1);
+  assert.equal(warnings.length, 0);
 });
 
 test('DatabaseSearchTool returns pagination fields by default and supports offset pages', async () => {
