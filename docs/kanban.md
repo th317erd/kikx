@@ -74,8 +74,8 @@ Analysis complete, durable evidence exists, hand it to an implementation bot.
   *Caveat:* some rows are already closed by `a0f5acbc` — the index's **Status**
   column decides, not the row's presence. S1 shipped in `418792c5`, T1 shipped
   in `0a35a401`, S9 shipped in `16578e01`, D1 shipped in `771ac4c8`, D2/D3
-  shipped in `cbfc1188`, D4 verified fixed by `0d218304` (see SHIPPED); the index
-  still lists the remaining rows.
+  shipped in `cbfc1188`, D4 verified fixed by `0d218304`, S2 shipped in
+  `d8ad0ebd` (see SHIPPED); the index still lists the remaining rows.
 - **UI perf: locate the `_renderStats.frameItem` cap between 400 and 1200
   frames.** The cap's existence is measured (100/400/1200 frames →
   100/400/**480**), the mechanism is **unlocated**, and this invalidates R3/R4.
@@ -212,6 +212,20 @@ Proof-linked and done. Nothing here needs picking up.
   `node --test spec/architecture/documentation-spec.mjs` -> 8 pass / 0 fail
   (includes canonical-index, relative-link, and authority-banner checks). No
   further work required beyond the status verification.
+
+- **S2 — bounded JSON body failures now carry a discriminated reason.**
+  `readBoundedJsonBody` returned `null` for empty, malformed, oversize and
+  stream-error, so all five plugin-admin callers answered malformed/6KB bodies
+  as "missing field". Now returns `{ok:true,value}` or
+  `{ok:false,reason}` (`empty`/`malformed`/`too-large`/`stream-error`) and
+  `writeBoundedJsonBodyFailure` maps them to 400/413 JSON messages at install,
+  uninstall, set-enabled, updates and unload.
+  *Evidence:* commit `d8ad0ebd`; new `spec/server/bounded-json-body-spec.mjs`
+  covers all four reasons, exact-limit boundary, stream error and all five
+  routes x malformed/oversized/empty; new + 7 existing plugin-admin specs 53
+  pass / 0 fail; `npm run test:unit` isolated worktree at `4cd60e6c` -> 4734
+  pass / 0 fail / 34 skipped (RC=0). Card nuance: actual call sites are five
+  (report said four). AGIS beginning/end passes recorded in `d8ad0ebd`.
 
 - **Timezone docs reconciliation — owner ruling recorded and landed.** Wyatt's
   2026-12-29 ruling recorded verbatim as an "Owner decision (2026-12-29)"
