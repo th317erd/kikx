@@ -136,8 +136,8 @@ Analysis complete, durable evidence exists, hand it to an implementation bot.
   shipped in `cbfc1188`, D4 verified fixed by `0d218304`, S2 shipped in
   `d8ad0ebd`, C1 shipped in `565c72d4`, S5 shipped in `a4684622`, T2 shipped in
   `4b417fce`, T3 shipped in `4535a633`, T4 shipped in `78817105`, C4 shipped in
-  `b7327d1c`, C5 shipped in `e62f260c`, C2 verified fixed by `a0f5acbc` (see
-  SHIPPED); the index still lists the remaining rows.
+  `b7327d1c`, C5 shipped in `e62f260c`, C2 verified fixed by `a0f5acbc`, C3
+  shipped in `ca885f84` (see SHIPPED); the index still lists the remaining rows.
 - **UI perf: locate the `_renderStats.frameItem` cap between 400 and 1200
   frames.** The cap's existence is measured (100/400/1200 frames →
   100/400/**480**), the mechanism is **unlocated**, and this invalidates R3/R4.
@@ -388,6 +388,23 @@ Proof-linked and done. Nothing here needs picking up.
   once). Residual note: boot still waits bounded up to 4 s for the descriptor
   read before falling back to the built-in app import; no unbounded first-paint
   stall remains.
+
+- **C3 — AEOR vendor root resolved checkout-relatively; env override documented.**
+  Removed the hardcoded `/home/wyatt/Projects/aeor-web-components` fallback in
+  create-server.mjs. New `src/server/aeor-components-root.mjs` tries
+  `<checkout>/vendor/aeor-web-components`, `node_modules`, and sibling checkout
+  layouts (first existing directory); options/config/env
+  `AEOR_WEB_COMPONENTS_DIR` still win. Extracted to keep create-server.mjs
+  under the 800-line cap (784). Added the key to `.env.example` and updated
+  README repo-map wording.
+  *Evidence:* commit `ca885f84`; failing-first
+  `spec/server/aeor-components-root-spec.mjs` covers vendor preference,
+  workspace sibling resolution, missing fallback, no `/home` pin, and
+  `.env.example` key; host resolver probe returns the existing
+  `/home/wyatt/Projects/aeor-web-components`; `npm run test:unit` isolated
+  worktree at `6f5d385d` with explicit `AEOR_WEB_COMPONENTS_DIR` -> 4748 pass /
+  0 fail / 34 skipped (RC=0, 14.4s). AGIS beginning/end passes recorded in
+  `ca885f84`.
 
 - **Timezone docs reconciliation — owner ruling recorded and landed.** Wyatt's
   2026-12-29 ruling recorded verbatim as an "Owner decision (2026-12-29)"
