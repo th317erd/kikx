@@ -71,13 +71,15 @@ With the default reserve of 8,000 and overhead of 6,612 (4 tools), the reserve
 remainder is 1,388, so the trigger trips while
 `floor((window - 1,388) * 0.3) <= 6,612 + history`. Fixed content alone would
 last trip at window 23,431, but compaction requires a non-empty window, so any
-real session has some history: the first non-tripping window is **23,498**
+real session has some history: the first non-tripping window is **23,435**
 with a 1-token history frame and rises to **23,832** at 120 tokens of history
 (9 tools, overhead 7,825: 26,329 to 26,662). Any window below that crossover is
 permanently above the trigger: compaction fires on every turn and can never
 reach 30% fill. At the 16,384-token window measured, context was 6,789 tokens
 against a 4,915-token trigger — 41.4% of the window, over the line before any
-history exists.
+history exists. (4,915 = `floor(16,384 * 0.3)`, the window-based figure;
+the formula above yields `floor(14,996 * 0.3)` = 4,498 for the same window —
+either way the measured 6,789 is above the trigger.)
 
 The tool budget cannot fix this: `high`-graded tools are kept whole by design
 (a bot without `end-turn` is a trap), so the schema floor is 1,760 tokens, and
