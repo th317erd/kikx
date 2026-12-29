@@ -266,10 +266,40 @@ kikx-participants-popup {
   min-width: 0;
   padding: 6px 4px;
   border-radius: 6px;
+  cursor: pointer;
+  color: #cdd6df;
+  font-size: calc(12px * 1.25);
 }
 
 .kikx-participants__row:hover {
   background: #182027;
+}
+
+.kikx-participants__row.is-none {
+  color: #7c8894;
+}
+.kikx-participants__row.is-none .kikx-participants__avatar,
+.kikx-participants__row.is-none .kikx-participants__state {
+  opacity: 0.55;
+}
+.kikx-participants__checkbox {
+  flex: 0 0 auto;
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--kikx-accent);
+  cursor: pointer;
+}
+.kikx-participants__state {
+  flex: 0 0 auto;
+  margin-left: auto;
+  color: #9fb0bd;
+  font-size: calc(10px * 1.25);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+.kikx-participants__row.is-partial .kikx-participants__state {
+  color: #ffd9a3;
 }
 
 .kikx-participants__avatar {
@@ -301,6 +331,7 @@ kikx-participants-popup {
 
 .kikx-participants__body {
   display: grid;
+  flex: 1 1 auto;
   gap: 1px;
   min-width: 0;
 }

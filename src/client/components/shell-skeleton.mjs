@@ -113,6 +113,58 @@ function textOf(node) {
   return out;
 }
 
+// The search GROUP is kept for its caret-critical input + filter popup only.
+// Its other children (participants roster, overflow, clear button and their
+// host containers) come from the fresh side so session-scoped controls appear,
+// disappear and update their roster with the current paint. Freezing the whole
+// group at the first root paint is what made the Participants button vanish
+// after entering a session.
+function sameParticipantsSession(previous, next) {
+  return Boolean(previous?._sessionID && previous._sessionID === next?._sessionID);
+}
+
+function refreshSearchGroup(prevSearch, nextSearch, { discardedRoots, isInside }) {
+  const prevInput = firstDescendantWhere(prevSearch, (node) => hasClass(node, 'kikx-session-search__input'));
+  const nextInput = firstDescendantWhere(nextSearch, (node) => hasClass(node, 'kikx-session-search__input'));
+  const prevPopup = firstDescendantWhere(prevSearch, (node) => node.localName === 'kikx-frame-filter-popup');
+  const nextPopup = firstDescendantWhere(nextSearch, (node) => node.localName === 'kikx-frame-filter-popup');
+  const prevParticipants = firstDescendantWhere(prevSearch, (node) => node.localName === 'kikx-participants-popup');
+  const nextParticipants = firstDescendantWhere(nextSearch, (node) => node.localName === 'kikx-participants-popup');
+  const keepPopup = Boolean(prevPopup && nextPopup);
+  const keepParticipants = Boolean(prevParticipants && nextParticipants && sameParticipantsSession(prevParticipants, nextParticipants));
+
+  for (const child of elementChildren(prevSearch)) {
+    if (child === prevPopup && keepPopup)
+      continue;
+    if (child === prevParticipants && keepParticipants)
+      continue;
+    discardedRoots.push(child);
+  }
+
+  prevSearch.replaceChildren(...elementChildren(nextSearch));
+
+  if (prevInput && nextInput && isInside(nextInput, prevSearch)) {
+    discardedRoots.push(nextInput);
+    nextInput.replaceWith(prevInput);
+  }
+  if (keepPopup && isInside(nextPopup, prevSearch)) {
+    discardedRoots.push(nextPopup);
+    nextPopup.replaceWith(prevPopup);
+  }
+  if (keepParticipants && isInside(nextParticipants, prevSearch)) {
+    discardedRoots.push(nextParticipants);
+    nextParticipants.replaceWith(prevParticipants);
+    // Same session: keep the popup element (and its open panel/row identity),
+    // but refresh it in place from the fresh side's context so roster changes
+    // and app-state updates still land. configure() -> _patchRender().
+    prevParticipants.configure?.({
+      app: nextParticipants._app || null,
+      appState: nextParticipants._appState || null,
+      sessionID: nextParticipants._sessionID || null,
+    });
+  }
+}
+
 // Graft `previous` (live) into `tree` (fresh) and move fresh children in.
 // Returns false — having touched nothing — unless both chains are complete.
 // `onDiscard(node)` fires for every replaced old leaf ROOT and for fresh
@@ -203,13 +255,14 @@ export function transplantShellSkeleton({ app, tree, previous, next, onDiscard =
     const nextSearch = firstDescendantWhere(nextTopbar, (node) => hasClass(node, 'kikx-topbar__search-group'));
     const prevPopup = firstDescendantWhere(prevTopbar, (node) => node.localName === 'kikx-frame-filter-popup');
     const nextPopup = firstDescendantWhere(nextTopbar, (node) => node.localName === 'kikx-frame-filter-popup');
+    const popupNested = Boolean(prevSearch && prevPopup && isInside(prevPopup, prevSearch));
     for (const child of elementChildren(prevTopbar)) {
       if (child !== prevSearch && child !== prevPopup)
         discardedRoots.push(child);          // old bar leaves, replaced below
     }
     if (!(prevSearch && nextSearch) && prevSearch)
       discardedRoots.push(prevSearch);       // dropped with the fresh side (settings mode)
-    if (!(prevPopup && nextPopup) && prevPopup)
+    if (!(prevPopup && nextPopup) && prevPopup && !popupNested)
       discardedRoots.push(prevPopup);
     prevTopbar.replaceChildren(...elementChildren(nextTopbar));
     // The popup nests INSIDE the search group: left alone it travels WITH the
@@ -218,14 +271,14 @@ export function transplantShellSkeleton({ app, tree, previous, next, onDiscard =
     // discards (batch-8 red: popup vanished, 2026-12-10). Only an INDEPENDENT
     // popup (not inside the search group) needs its own swap, done first while
     // its fresh counterpart is still reachable in the kept bar.
-    const popupNested = prevSearch && isInside(prevPopup, prevSearch);
     if (prevPopup && nextPopup && !popupNested && isInside(nextPopup, prevTopbar)) {
       discardedRoots.push(nextPopup);
       nextPopup.replaceWith(prevPopup);
     }
     if (prevSearch && nextSearch) {
+      refreshSearchGroup(prevSearch, nextSearch, { discardedRoots, isInside });
       discardedRoots.push(nextSearch);       // spent fresh scaffolding (its
-      // fresh popup subtree rides along and is cleaned with it)
+      // fresh descendants were either moved in or replaced by kept nodes)
       nextSearch.replaceWith(prevSearch);
     }
     nextTopbar.replaceWith(prevTopbar);

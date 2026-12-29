@@ -611,6 +611,13 @@ export class KikxChatScrollView {
     return { insertedNew };
   }
 
+  applyParticipantFilters(appState = this.getAppState?.()) {
+    if (!this.frameList)
+      return;
+    for (let item of this.frameList.querySelectorAll?.('kikx-frame-item') || [])
+      item.applyParticipantFilters?.(appState);
+  }
+
   // Append a just-written frame to the mounted tail immediately. The state
   // upsert and SSE echo can race; waiting for the next page/sync can leave the
   // sent message invisible for a moment. appendItem is key-idempotent.

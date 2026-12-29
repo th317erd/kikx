@@ -14,6 +14,10 @@ import { renderMarkdownToElement } from '../lib/markdown-renderer.mjs';
 import { highlightSearchMatches } from '../lib/search-highlight.mjs';
 import { frameMatchesQuery } from '../../shared/frame-window-filters.mjs';
 import {
+  participantFilterAllowsFrame,
+  participantFiltersForSession,
+} from '../../shared/participant-frame-filters.mjs';
+import {
   frameDisplayLabel,
   frameTimestamp,
 } from './frame-labels.mjs';
@@ -428,6 +432,24 @@ export class KikxFrameItem extends HTMLElement {
     // shared success status, which the generic tinted/status branch above would
     // otherwise clear again.
     applyFrameDelivery(this, frame);
+    this._applyParticipantVisibility(frame, this._appState);
+  }
+
+  // The Participants filter hides/shows mounted frames in place. Setting the
+  // host's hidden property uses the framework's authoritative [hidden] rule
+  // and keeps expansion/focus/content state alive instead of rebuilding rows.
+  applyParticipantFilters(appState = this._appState) {
+    if (!this._frame)
+      return;
+    if (appState)
+      this._appState = appState;
+    this._applyParticipantVisibility(this._frame, this._appState);
+  }
+
+  _applyParticipantVisibility(frame, appState) {
+    let sessionID = frame?.sessionID || appState?.selectedSessionID || '';
+    let filters = participantFiltersForSession(appState, sessionID);
+    this.hidden = !participantFilterAllowsFrame(frame, filters);
   }
 
   // TD5 (2026-12-27 UI perf): building Quote/Copy/Expand buttons + their SVG
