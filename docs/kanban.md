@@ -135,8 +135,8 @@ Analysis complete, durable evidence exists, hand it to an implementation bot.
   in `0a35a401`, S9 shipped in `16578e01`, D1 shipped in `771ac4c8`, D2/D3
   shipped in `cbfc1188`, D4 verified fixed by `0d218304`, S2 shipped in
   `d8ad0ebd`, C1 shipped in `565c72d4`, S5 shipped in `a4684622`, T2 shipped in
-  `4b417fce`, T3 shipped in `4535a633`, T4 shipped in `78817105` (see SHIPPED);
-  the index still lists the remaining rows.
+  `4b417fce`, T3 shipped in `4535a633`, T4 shipped in `78817105`, C4 shipped in
+  `b7327d1c` (see SHIPPED); the index still lists the remaining rows.
 - **UI perf: locate the `_renderStats.frameItem` cap between 400 and 1200
   frames.** The cap's existence is measured (100/400/1200 frames →
   100/400/**480**), the mechanism is **unlocated**, and this invalidates R3/R4.
@@ -347,6 +347,19 @@ Proof-linked and done. Nothing here needs picking up.
   -> zero matches; targeted agent/loop specs 46 pass / 0 fail; `npm run
   test:unit` isolated worktree at `8024f9b4` -> 4743 pass / 0 fail / 34 skipped
   (RC=0). AGIS beginning/end passes recorded in `78817105`.
+
+- **C4 — update-action spec deadline timers cleared in after hook.** The spec's
+  read-intent tests armed the default 30s viewing-deadline timer on per-test
+  app stubs, so the file passed 5 tests but never settled (cancelled at timeout;
+  aggregate client run froze without a summary). Added a file-scope `after`
+  hook tracking created apps and clearing `_readDeadlineTimers`; assertions and
+  production timer behavior unchanged.
+  *Evidence:* commit `b7327d1c`; before: `timeout 15 node --test
+  spec/client/update-action-spec.mjs` -> RC=124, file cancelled; after: tests
+  5 / pass 5 / fail 0 / RC=0 with full summary in 254 ms; `npm run test:unit`
+  isolated worktree at `f88f7bb5` -> 4743 pass / 0 fail / 34 skipped, RC=0 in
+  15.0s (down from ~63s because the client spec no longer burns its 30s file
+  timeout). AGIS beginning/end passes recorded in `b7327d1c`.
 
 - **Timezone docs reconciliation — owner ruling recorded and landed.** Wyatt's
   2026-12-29 ruling recorded verbatim as an "Owner decision (2026-12-29)"
