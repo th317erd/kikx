@@ -15,6 +15,10 @@ export const DEFAULT_MAX_SSE_BUFFERED_BYTES = 1024 * 1024;
 // session/frame/type is retained, then flushed on a bounded cadence or when the
 // queue reaches its capacity, whichever happens first.
 export const DEFAULT_SSE_COALESCE_DELAY_MS = 500;
+// Phantom frames are transient live updates (thinking/delta); coalescing them
+// over a full second cuts wire bursts roughly in half while preserving the
+// latest state per frame. Regular commits/events keep the faster cadence.
+export const DEFAULT_SSE_PHANTOM_COALESCE_DELAY_MS = 1000;
 export const DEFAULT_SSE_COALESCE_LIMIT = 200;
 export const DEFAULT_SSE_HEARTBEAT_MS = 25_000;
 
