@@ -75,7 +75,8 @@ Analysis complete, durable evidence exists, hand it to an implementation bot.
   column decides, not the row's presence. S1 shipped in `418792c5`, T1 shipped
   in `0a35a401`, S9 shipped in `16578e01`, D1 shipped in `771ac4c8`, D2/D3
   shipped in `cbfc1188`, D4 verified fixed by `0d218304`, S2 shipped in
-  `d8ad0ebd` (see SHIPPED); the index still lists the remaining rows.
+  `d8ad0ebd`, C1 shipped in `565c72d4` (see SHIPPED); the index still lists the
+  remaining rows.
 - **UI perf: locate the `_renderStats.frameItem` cap between 400 and 1200
   frames.** The cap's existence is measured (100/400/1200 frames →
   100/400/**480**), the mechanism is **unlocated**, and this invalidates R3/R4.
@@ -226,6 +227,19 @@ Proof-linked and done. Nothing here needs picking up.
   pass / 0 fail; `npm run test:unit` isolated worktree at `4cd60e6c` -> 4734
   pass / 0 fail / 34 skipped (RC=0). Card nuance: actual call sites are five
   (report said four). AGIS beginning/end passes recorded in `d8ad0ebd`.
+
+- **C1 — system-settings visibility/render hooks torn down on app disconnect.**
+  `maybeLoadSystemSettingsPlugins` installed a document `visibilitychange`
+  listener and store render subscription with only a self-healing install guard,
+  no teardown. Added exported idempotent `disposeSystemSettingsPluginsHooks(app)`
+  (removes visibility listener, unsubscribes state.off, clears handlers/guards)
+  and called it from `KikxApp.disconnectedCallback`.
+  *Evidence:* commit `565c72d4`; failing-first tests failed before (missing
+  dispose export; real app remove left listener) then 34/34 pass across
+  system-settings-plugins-spec + client-lifecycle-spec; new tests cover
+  repeated install, teardown, reconnect reinstall, and real app disconnect;
+  `npm run test:unit` isolated worktree at `b952e270` -> 4736 pass / 0 fail /
+  34 skipped (RC=0). AGIS beginning/end passes recorded in `565c72d4`.
 
 - **Timezone docs reconciliation — owner ruling recorded and landed.** Wyatt's
   2026-12-29 ruling recorded verbatim as an "Owner decision (2026-12-29)"
