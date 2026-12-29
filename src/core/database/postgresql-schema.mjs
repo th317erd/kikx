@@ -36,6 +36,15 @@ export async function ensurePostgresSchema(pool) {
     + 'WHERE path LIKE \'/kikx/sessions/%/frames/%.json\'',
   );
 
+  // Session manifest listings are tiny (31 docs) but previously scanned every
+  // session path (1.58M frame rows) through documents_path_c_idx. Startup
+  // recovery, pending-tool recovery, and process recovery each list sessions,
+  // so this tiny partial index removes ~0.9s per listing.
+  await pool.query(
+    'CREATE INDEX CONCURRENTLY IF NOT EXISTS documents_session_manifest_idx '
+    + 'ON documents (path COLLATE "C") WHERE path ~ \'^/kikx/sessions/[^/]+/session\\.json$\'',
+  );
+
   // Scheduled-frame queue hydration searches all documents for scheduledAt > 0
   // across the whole workspace. Without an expression index this was a seq scan
   // casting every body to jsonb (~38s CPU on 1.58M docs, delaying readiness at

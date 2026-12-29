@@ -193,6 +193,24 @@ test('structured query pathSuffix excludes huge raw sibling files before jsonb f
     'path suffix filter is present so raw stdout siblings never reach jsonb evaluation');
 });
 
+test('postgres session manifest listing pins the session-manifest partial index', async () => {
+  let db = new PostgreSQLConnection({});
+  let pool = fakePostgresPool([ { path: '/kikx/sessions/s1/session.json' } ]);
+  db.pool = pool;
+
+  await db._listPushdown('/kikx/sessions', {
+    recursive: true,
+    glob: '**/session.json',
+    limit: 50,
+    offset: 0,
+    includeTotal: false,
+  });
+
+  let { sql } = pool.queries[0];
+  assert.match(sql, /path ~ '\^\/kikx\/sessions\/\[\^\/\]\+\/session\\\.json\$'/);
+  assert.match(sql, /substr\(path, 16\) ~/);
+});
+
 test('postgres stream iteration uses keyset paging instead of OFFSET', async () => {
   let db = new PostgreSQLConnection({});
   let pool = {

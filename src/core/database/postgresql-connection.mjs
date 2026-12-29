@@ -368,6 +368,11 @@ export class PostgreSQLConnection extends DatabaseConnectionBase {
     } else if (globSource != null) {
       params.push(`^(?:${globSource})$`);
       clauses.push(`substr(path, ${relStart}) ~ $${params.length}`);
+      if (base === '/kikx/sessions' && glob === '**/session.json') {
+        // Match documents_session_manifest_idx's partial predicate literally;
+        // the generic glob regex above still runs on the tiny result set.
+        clauses.push("path ~ '^/kikx/sessions/[^/]+/session\\.json$'");
+      }
     }
     if (!recursive)
       clauses.push(`substr(path, ${relStart}) NOT LIKE '%/%'`);
