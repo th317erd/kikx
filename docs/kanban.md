@@ -138,8 +138,8 @@ Analysis complete, durable evidence exists, hand it to an implementation bot.
   `4b417fce`, T3 shipped in `4535a633`, T4 shipped in `78817105`, C4 shipped in
   `b7327d1c`, C5 shipped in `e62f260c`, C2 verified fixed by `a0f5acbc`, C3
   shipped in `ca885f84`, S4 cleaned (ignored artifact deleted), R6 shipped in
-  `a22fc59a`, UI-perf frameItem cap mechanism located (see SHIPPED); the index
-  still lists the remaining rows.
+  `a22fc59a`, UI-perf frameItem cap mechanism located, S6 shipped in `ecc8cd2b`
+  (see SHIPPED); the index still lists the remaining rows.
 - **Guided compaction residuals — three open defects:**
   (a) the guide text is never persisted on `CompactionFrame` (only `manual` +
   `requestedByFrameID`), so there is no audit trail of what guide produced which
@@ -437,6 +437,17 @@ Proof-linked and done. Nothing here needs picking up.
   at `/home/wyatt/Projects/aeor-web-components/components/aeor-scrollview.js`;
   node arithmetic reproducer printed 480/400/100 for 1200/400/100 frames.
   No code change required; R3/R4 are not invalidated by a phantom cap.
+
+- **S6 — plugin-registry refactored under the 800-line hard cap.**
+  Extracted plugin ownership ledger and `releasePlugin` mechanics to
+  `src/core/plugins/plugin-registry-ownership.mjs` (95 lines), keeping thin
+  wrappers and the `registerClass` override in place; `plugin-registry.mjs`
+  dropped from 800 to 737 lines with public API and behavior unchanged.
+  *Evidence:* commit `ecc8cd2b`; targeted plugin/registry specs 56 pass (main
+  tree source-file-size failure was foreign dirty compaction-service.mjs at
+  807); `npm run test:unit` isolated worktree at `6115efda` -> 4750 pass /
+  0 fail / 34 skipped (RC=0, 14.5s) including source-file-size-spec. AGIS
+  beginning/end passes recorded in `ecc8cd2b`.
 
 - **Timezone docs reconciliation — owner ruling recorded and landed.** Wyatt's
   2026-12-29 ruling recorded verbatim as an "Owner decision (2026-12-29)"
