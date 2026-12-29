@@ -2013,3 +2013,50 @@ test('FrameRuntime removes participants and writes an audit frame (no coordinato
   assert.deepEqual(entry.session.participantAgentIDs, [ 'agent_3' ]);
   assert.equal(Object.hasOwn(entry.session, 'coordinatorAgentID'), false);
 });
+
+
+test('FrameRuntime re-drives a hidden scheduled trigger when its agent stream was interrupted', async () => {
+  let aeordb = createClient();
+  aeordb.files.set('/kikx/sessions/ses_1/session.json', { id: 'ses_1', title: 'Kikx', updatedAt: 1000 });
+  aeordb.files.set('/kikx/sessions/ses_1/interactions/int_1/frames/0000000000000001-UserMessage-msg_wake.json', {
+    id: 'msg_wake',
+    type: 'UserMessage',
+    sessionID: 'ses_1',
+    interactionID: 'int_1',
+    order: 1,
+    hidden: true,
+    deleted: false,
+    targetAgentID: 'agent_1',
+    scheduledAt: 1000,
+    scheduledStatus: 'fired',
+    authorType: 'system',
+    authorID: 'internal:pending-tool-recovery',
+    content: { text: 'Kikx resumed pending tool call(s) after a restart.', status: 'scheduled' },
+  });
+  aeordb.files.set('/kikx/sessions/ses_1/interactions/int_1/frames/0000000000000002-AgentMessage-agent_pending.json', {
+    id: 'agent_pending',
+    type: 'AgentMessage',
+    sessionID: 'ses_1',
+    interactionID: 'int_1',
+    order: 2,
+    parentID: 'msg_wake',
+    authorType: 'agent',
+    authorID: 'agent_1',
+    hidden: true,
+    deleted: false,
+    content: { text: '', status: 'streaming' },
+  });
+  let runtime = createRuntime({ aeordb, ids: [ 'hydrate_commit', 'trigger_commit' ], now: 2000 });
+
+  let result = await runtime.recoverStaleRuntimeFrames({ sessionLimit: 10 });
+  let frames = await runtime.listFrames('ses_1');
+  let trigger = frames.find((frame) => frame.id === 'msg_wake');
+
+  assert.equal(result.recoveredAgentResponses, 1);
+  assert.equal(result.recoveredTurns, 1);
+  assert.equal(trigger.scheduledStatus, 'pending');
+  assert.equal(trigger.scheduledAt, 2000);
+  assert.equal(trigger.hidden, true);
+  assert.equal(trigger.targetAgentID, 'agent_1');
+  assert.ok(runtime.scheduledFrames.entries.has('msg_wake'), 'the hidden scheduled wake is queued for dispatch');
+});

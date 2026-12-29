@@ -39,6 +39,11 @@ const START_COMMAND = [ process.execPath, [ 'scripts/start-kikx-dev.mjs' ] ];
 // every second; five seconds keeps reload latency imperceptible while removing
 // continuous filesystem churn.
 export const WATCH_POLL_INTERVAL_MS = 5000;
+// Graceful shutdown can wait for an active agent turn plus in-flight tool and
+// child-process drains before the server exits. Killing the process group after
+// 3s cut those drains short and produced 'Interrupted by system' tool failures.
+// Keep this comfortably above the server's 30s agent/tool/process bounds.
+export const GRACEFUL_STOP_TIMEOUT_MS = 90_000;
 
 let currentChild = null;
 let shuttingDown = false;
@@ -208,7 +213,7 @@ async function stopChild(child, options = {}) {
   child._devWatchStopping = true;
   signalChildGroup(child, 'SIGTERM');
 
-  if (!options.force && await waitForExit(child, 3000))
+  if (!options.force && await waitForExit(child, GRACEFUL_STOP_TIMEOUT_MS))
     return;
 
   signalChildGroup(child, 'SIGKILL');

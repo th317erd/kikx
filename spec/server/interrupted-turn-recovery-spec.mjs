@@ -54,10 +54,10 @@ const SESSION_ID = 'ses_interrupted';
 const RECOVERY_NEUTRAL_CAUSE = 'Interrupted by system';
 const ORIGINAL_TEXT = 'Partial answer that the server never finished writing';
 
-// The trigger the agent was working from. Deliberately NOT hidden: recovery
-// re-arms it (scheduledStatus:'pending') so the scheduled-frame queue can
-// re-dispatch the turn on boot. A hidden trigger is skipped by
-// frame-runtime-frames.mjs:146, which would make the resume half a silent no-op.
+// The trigger the agent was working from. It is non-hidden here; recovery
+// re-arms both visible and hidden message triggers (scheduled wakes,
+// continuations, recovery wakes) with scheduledStatus:'pending' so the
+// scheduled-frame queue can re-dispatch the turn on boot.
 function ownerTrigger(id) {
   return {
     id,

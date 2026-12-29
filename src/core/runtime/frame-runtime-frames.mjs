@@ -147,7 +147,15 @@ const frameMethods = {
 
           for (let triggerID of triggerIDs) {
             let trigger = entry.frameEngine.get(triggerID);
-            if (!trigger || trigger.deleted === true || trigger.hidden === true)
+            if (!trigger || trigger.deleted === true)
+              continue;
+            // Hidden User/Agent messages are normal scheduled triggers (session
+            // wakes, continuations, pending-tool recovery, process completion).
+            // A stream interrupted under one of them must be re-driven just like
+            // a visible owner message; skipping hidden triggers is what left
+            // active bots dead after a restart. Non-message hidden bookkeeping
+            // frames remain excluded.
+            if (trigger.hidden === true && trigger.type !== 'UserMessage' && trigger.type !== 'AgentMessage')
               continue;
 
             let merged = entry.frameEngine.merge([ {
