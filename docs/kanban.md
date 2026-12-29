@@ -69,7 +69,7 @@ Analysis complete, durable evidence exists, hand it to an implementation bot.
   round-trips byte-identical (negative control); AeorDB `479e5edf` (this
   defect), tracker `e5e6501a` (60 s force-clobber), `eae082c1` (silent loss);
   the current fail-without-replay behaviour is already pinned by
-  `spec/core/tools/pending-tool-recovery-spec.mjs:72-115`, so an implementer must
+  `spec/core/tools/pending-tool-recovery-spec.mjs:72-115`, so an implementer
   move that spec with the behaviour.
   *Gate:* **[OWNER: approval required]** before any src/spec edit — this team
   describes and plans; it does not implement.
@@ -135,8 +135,8 @@ Analysis complete, durable evidence exists, hand it to an implementation bot.
   in `0a35a401`, S9 shipped in `16578e01`, D1 shipped in `771ac4c8`, D2/D3
   shipped in `cbfc1188`, D4 verified fixed by `0d218304`, S2 shipped in
   `d8ad0ebd`, C1 shipped in `565c72d4`, S5 shipped in `a4684622`, T2 shipped in
-  `4b417fce`, T3 shipped in `4535a633` (see SHIPPED); the index still lists the
-  remaining rows.
+  `4b417fce`, T3 shipped in `4535a633`, T4 shipped in `78817105` (see SHIPPED);
+  the index still lists the remaining rows.
 - **UI perf: locate the `_renderStats.frameItem` cap between 400 and 1200
   frames.** The cap's existence is measured (100/400/1200 frames →
   100/400/**480**), the mechanism is **unlocated**, and this invalidates R3/R4.
@@ -338,6 +338,15 @@ Proof-linked and done. Nothing here needs picking up.
   agent-interface-spec and 69 across related loop specs; `npm run test:unit`
   isolated worktree at `6ec174f7` -> 4743 pass / 0 fail / 34 skipped (RC=0).
   AGIS beginning/end passes recorded in `4535a633`.
+
+- **T4 — dead `isInternalStreamingOutput` export/import removed.** The helper
+  had no call site since `0976ffe8`; live classification lives in
+  `provider-retry.mjs` `isSubstantiveProviderOutput`. Removed declaration and
+  unused import.
+  *Evidence:* commit `78817105`; `grep -rn isInternalStreamingOutput src spec`
+  -> zero matches; targeted agent/loop specs 46 pass / 0 fail; `npm run
+  test:unit` isolated worktree at `8024f9b4` -> 4743 pass / 0 fail / 34 skipped
+  (RC=0). AGIS beginning/end passes recorded in `78817105`.
 
 - **Timezone docs reconciliation — owner ruling recorded and landed.** Wyatt's
   2026-12-29 ruling recorded verbatim as an "Owner decision (2026-12-29)"
