@@ -103,6 +103,60 @@ test('agent-update tool passes isCoordinator through to updateAgent', async () =
   assert.equal(patch.isCoordinator, true);
 });
 
+test('a worker cannot self-promote itself to coordinator through agent-update', async () => {
+  let patches = [];
+  let agentManager = {
+    async resolveAgent() { return { id: 'worker_1', name: 'Worker', isCoordinator: false }; },
+    async updateAgent(id, input) {
+      patches.push([ id, input ]);
+      return { id, name: input.name || 'Worker', isCoordinator: input.isCoordinator === true };
+    },
+  };
+  let tool = new AgentUpdateTool({
+    agentManager,
+    services: { agentManager },
+    agent: { id: 'worker_1', name: 'Worker' },
+  });
+
+  await assert.rejects(
+    () => tool.execute({ agent: 'worker_1', isCoordinator: true }),
+    (error) => error?.status === 403 && /may not grant itself coordinator authority/.test(error.message),
+  );
+  assert.deepEqual(patches, [], 'the refusal happens before any update is written');
+});
+
+test('self role gate still allows non-role self edits and coordinator self-updates', async () => {
+  let patches = [];
+  let agentManager = {
+    async resolveAgent(reference) {
+      if (reference === 'coord_1')
+        return { id: 'coord_1', name: 'Coord', isCoordinator: true };
+      return { id: 'worker_1', name: 'Worker', isCoordinator: false };
+    },
+    async updateAgent(id, input) {
+      patches.push([ id, input ]);
+      return { id, name: input.name || 'Name', isCoordinator: input.isCoordinator === true };
+    },
+  };
+
+  let workerTool = new AgentUpdateTool({
+    agentManager,
+    services: { agentManager },
+    agent: { id: 'worker_1', name: 'Worker' },
+  });
+  await workerTool.execute({ agent: 'worker_1', name: 'Worker Renamed' });
+  assert.deepEqual(patches.at(-1), [ 'worker_1', { name: 'Worker Renamed' } ]);
+
+  let coordinatorTool = new AgentUpdateTool({
+    agentManager,
+    services: { agentManager },
+    agent: { id: 'coord_1', name: 'Coord' },
+  });
+  await coordinatorTool.execute({ agent: 'coord_1', isCoordinator: true });
+  assert.deepEqual(patches.at(-1), [ 'coord_1', { isCoordinator: true } ],
+    'an existing coordinator keeping its own flag is not an elevation');
+});
+
 test('validateAgentBody accepts boolean isCoordinator and refuses non-boolean', () => {
   assert.doesNotThrow(() => validateAgentBody({ isCoordinator: true }));
   assert.doesNotThrow(() => validateAgentBody({ isCoordinator: false }));

@@ -296,6 +296,19 @@ export class AgentUpdateTool extends AgentTool {
 
     await this.assertAgentMutation(existing.id);
 
+    // R6: a self-mutation must not mint coordinator authority. An existing
+    // coordinator keeping its own flag is fine, but a non-coordinator cannot
+    // promote itself; a coordinator must assign that role.
+    let actorID = typeof this.context.agent?.id === 'string' ? this.context.agent.id.trim() : '';
+    if (params.isCoordinator === true
+      && actorID !== ''
+      && actorID === existing.id
+      && existing.isCoordinator !== true) {
+      let error = new Error(`${actorID} may not grant itself coordinator authority; a coordinator must assign that role.`);
+      error.status = 403;
+      throw error;
+    }
+
     let patch = {};
     if (params.name !== undefined)
       patch.name = normalizeRequiredString(params.name, 'name');
