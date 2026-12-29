@@ -52,7 +52,8 @@ Analysis complete, durable evidence exists, hand it to an implementation bot.
   commit `c1e4efcb`; D5 added since at `63636026`) plus the five 2026-12-27 lane
   reports committed in `0d218304`.
   *Caveat:* some rows are already closed by `a0f5acbc` — the index's **Status**
-  column decides, not the row's presence.
+  column decides, not the row's presence. S1 shipped in `418792c5` (see
+  SHIPPED); the index still lists the remaining rows.
 - **UI perf: locate the `_renderStats.frameItem` cap between 400 and 1200
   frames.** The cap's existence is measured (100/400/1200 frames →
   100/400/**480**), the mechanism is **unlocated**, and this invalidates R3/R4.
@@ -119,30 +120,38 @@ Nothing in this column moves until Wyatt answers.
 
 Owned, active, no proof landed yet.
 
-- **Timezone docs reconciliation — owner ruling recorded 2026-12-29, docs
-  reconciliation in flight.** Wyatt's ruling replaces both prior answers: a
-  **system-level** timezone selector on the Kikx System/Settings page (defaults
-  to the host system's offset) *and* a **user-level** timezone selector on the
-  User Settings page (defaults to the system timezone). Three docs currently
-  disagree (`docs/plans/timezone-handoff.md` says "no option chosen";
-  `docs/plans/timezone-for-bots.md` calls a 2026-12-26 decision owner-agreed;
-  `docs/timezone-for-bots-handoff.md` is labelled "ready for implementation"),
-  and **none of the three is implemented at HEAD**. Work in flight: record the
-  ruling in all three and mark the conflicting framings superseded.
-  *Evidence:* finding **D5** in `docs/debug-findings-index.md` (index md5
-  `63636026`), and Pulse's triage proof (todos `f0f38051`, `de9343ec`,
-  `735f529a`).
-  *Gate:* implementation of timezone behaviour still requires the owner's
-  explicit go-ahead after the docs are reconciled.
-- **Phase B doc harmonisation — draft awaiting coordinator approval.** Re-word
-  the README timezone trio to "owner-ruled 2026-12-29 (two-tier selector
-  design)" and update the D5 status cell to "confirmed; owner ruling recorded
-  2026-12-29".
-  *Evidence:* draft only, held for coordinator approval; not applied.
-
 ## 4. SHIPPED — VERIFIED
 
 Proof-linked and done. Nothing here needs picking up.
+
+- **S1 — compaction crossover doc corrected to reserve-remainder formula.**
+  `docs/reference/configuration.md` no longer claims 22,040; it states
+  `hardLimit = window - max(0, reserve - overhead)`, the 1,388 residue for
+  4 tools, and the measured crossover range 23,498 (1-token history) to 23,832
+  (120 tokens), 9 tools 26,329-26,662. New regression spec drives the real
+  `FrameContextBuilder` to pin both boundaries and checks the doc text.
+  *Evidence:* commit `418792c5`; `node --test
+  spec/core/compaction/trigger-crossover-spec.mjs
+  spec/architecture/documentation-spec.mjs` -> 9 pass / 0 fail; `npm run
+  test:unit` in isolated worktree -> 4717 pass / 0 fail / 34 skipped (RC=0).
+
+- **Timezone docs reconciliation — owner ruling recorded and landed.** Wyatt's
+  2026-12-29 ruling recorded verbatim as an "Owner decision (2026-12-29)"
+  section in all three timezone docs: a **system-level** Timezone selector on
+  the Kikx System/Settings page (defaults to the host system's offset) *and* a
+  **user-level** Timezone selector on the User Settings page (defaults to the
+  system timezone). The conflicting prior framings are marked `SUPERSEDED`
+  (three-options text, the 2026-12-26 property-of-speaker decision, the
+  "ready-for-implementation" deliverables); six contradictory status lines
+  reconciled; README timezone trio re-worded to "owner-ruled 2026-12-29
+  (two-tier selector design)"; finding **D5** status cell → "confirmed; owner
+  ruling 2026-12-29 (two-tier selector) — docs reconciled, implementation
+  pending".
+  *Evidence:* commit `88c3f444` (5 docs paths, 65 insertions, 7 deletions,
+  pushed, HEAD == ls-remote 12:13:39); `docs/debug-findings-index.md` D5 row;
+  Pulse proofs todos `d43a4d98` + `d8233849`.
+  *Gate:* implementation of timezone behaviour still requires the owner's
+  explicit go-ahead — docs are reconciled; code is not started.
 
 - **Participants button restored.** The top-bar participants control was built
   but never created in the live DOM: the shell transplant keeps the whole
