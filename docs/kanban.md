@@ -69,8 +69,8 @@ Analysis complete, durable evidence exists, hand it to an implementation bot.
   round-trips byte-identical (negative control); AeorDB `479e5edf` (this
   defect), tracker `e5e6501a` (60 s force-clobber), `eae082c1` (silent loss);
   the current fail-without-replay behaviour is already pinned by
-  `spec/core/tools/pending-tool-recovery-spec.mjs:72-115`, so an implementer
-  move that spec with the behaviour.
+  `spec/core/tools/pending-tool-recovery-spec.mjs:72-115`, so an
+  implementer must move that spec with the behaviour.
   *Gate:* **[OWNER: approval required]** before any src/spec edit — this team
   describes and plans; it does not implement.
 
