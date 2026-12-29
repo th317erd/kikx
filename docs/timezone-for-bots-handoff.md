@@ -17,6 +17,22 @@ design reasoning lives in `docs/plans/timezone-for-bots.md`; this file is the
 buildable version: what to build, how to know it works, and what is deliberately
 left open.
 
+## Owner decision (2026-12-29)
+
+**Status: current — supersedes §2 (The decision) below where they conflict; the rest of this handoff remains the buildable brief.**
+
+Wyatt, 2026-12-29, verbatim:
+
+> 1. We are going to add a "Timezone" selector to the Kikx "System Page" (the settings page). This will be a "system-level" timezone selector. Defaults to the offset of the host system.
+> 2. We are ALSO going to add a "Timezone" selector to the User's Settings Page. This is for the specific USER'S timezone. Defaults to the system timezone.
+
+Effect on this handoff:
+
+- **§2 "The decision" (:34-47) is SUPERSEDED in the parts that conflict.** The single-zone, property-of-the-speaker model is replaced by the two-tier selector design above.
+- Implementation is confirmed as intended — this file keeps its `status: ready-for-implementation` framing.
+- **To be reconciled at implementation:** the `/core/user/timezone` key in §3 is likely the **user** selector; a new configuration key is needed for the **system** selector; defaults chain **system -> host offset** and **user -> system timezone**.
+- Unchanged and still binding: process clocks stay UTC; the scheduling gate in §5 requires an explicit zone; nothing guesses silently when the zone is unknown.
+
 ## 1. The failure this fixes
 
 A bot was asked to set an alarm for a given wall-clock time. It assumed **UTC**.
@@ -32,6 +48,8 @@ Kikx currently has no notion of a user's timezone anywhere. Process clocks are
 UTC and should stay UTC.
 
 ## 2. The decision
+
+**SUPERSEDED IN PART (2026-12-29):** a two-tier selector design replaces the single-zone model below — see "Owner decision (2026-12-29)" above. The conflict is the number of zones, not the UTC clock rule.
 
 **A timezone is a property of the speaker, not of the runner.**
 

@@ -8,7 +8,23 @@ last_verified: 2026-12-28
 ---
 
 # Timezone for bots
-> **Status: historical** — a 2026-12-28 design proposal kept for discussion; not current implementation guidance. (Authority banner added 2026-12-29 for documentation-gate compliance.)
+> **Status: historical** — a 2026-12-28 design proposal kept for its reasoning; superseded in framing by the owner decision of 2026-12-29 (recorded at the top). (Authority banner added 2026-12-29 for documentation-gate compliance.)
+
+## Owner decision (2026-12-29)
+
+**Status: current — this decision supersedes the 2026-12-26 decision below where they conflict.**
+
+Wyatt, 2026-12-29, verbatim:
+
+> 1. We are going to add a "Timezone" selector to the Kikx "System Page" (the settings page). This will be a "system-level" timezone selector. Defaults to the offset of the host system.
+> 2. We are ALSO going to add a "Timezone" selector to the User's Settings Page. This is for the specific USER'S timezone. Defaults to the system timezone.
+
+Effect on this document:
+
+- **"Decision (owner-agreed 2026-12-26)" below (:24-40) and its "Status" (:99) are SUPERSEDED** in their framing: "a timezone is a property of the speaker, not of the runner" was not the final answer. It is replaced by a two-tier model — a system-level selector (default: the host system offset) plus a per-user selector (default: the system timezone).
+- Survives, because it is not in conflict: process clocks stay UTC; store zone **names** and compute offsets at use; `/core/user/timezone` remains the likely shape of the **user** selector; the scheduling-tool gate in §3.
+- Retired: the reading that exactly one zone is in play.
+- To be reconciled at implementation: the config key for the **system** selector, the key for the **user** selector, and the defaults chain system -> host offset.
 
 ## Why
 
@@ -22,6 +38,8 @@ which 9am was meant. The wrongness was invisible at write time and only became
 an incident at fire time.
 
 ## Decision (owner-agreed 2026-12-26)
+
+**SUPERSEDED (2026-12-29)** by the two-tier selector design in "Owner decision (2026-12-29)" above. Retained for its reasoning, not as the answer.
 
 **A timezone is a property of the speaker, not of the runner.**
 
@@ -97,6 +115,8 @@ a single-user install, not an authority.
   refusing.
 
 ## Status
+
+**Superseded status (2026-12-29):** still nothing implemented, but the target design is now the two-tier selector in "Owner decision (2026-12-29)" above.
 
 Agreed in principle 2026-12-26. Nothing implemented. Next step is the gate in
 §3 (scheduling tools) plus the store key in §1, which is the smallest change

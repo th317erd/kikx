@@ -1,7 +1,7 @@
 # Timezone handling in Kikx — handoff to implementation
-> **Status: historical** — a 2026-12-28 discussion handoff; no option was chosen and no code was changed. (Authority banner added 2026-12-29 for documentation-gate compliance.)
+> **Status: historical** — a 2026-12-28 discussion handoff; its options were superseded by the owner decision of 2026-12-29 (recorded at the top). No code was changed. (Authority banner added 2026-12-29 for documentation-gate compliance.)
 
-**Status:** discussion handed off by Wyatt (2026-12-28). **No option has been chosen and no code has been changed.**
+**Status:** discussion handed off by Wyatt (2026-12-28); **the decision was made by the owner on 2026-12-29 — see "Owner decision (2026-12-29)" above. No code has been changed.**
 **Author of the investigation:** Worker (generic worker agent), at Miri's coordination.
 **Code base audited:** `wyatt-desktop:~/Projects/kikx-workspace/kikx` at commit `a0f5acbc`.
 **Audit date:** 2026-12-28 (all `file:line` references below were re-read in that working tree that day).
@@ -11,6 +11,24 @@
 > Anything marked **[unverified]** must be checked before you build on it.
 
 ---
+
+## Owner decision (2026-12-29)
+
+**Status: current** — carries the owner decision of 2026-12-29, which supersedes the framing below where they conflict.
+
+Wyatt, 2026-12-29, verbatim:
+
+> 1. We are going to add a "Timezone" selector to the Kikx "System Page" (the settings page). This will be a "system-level" timezone selector. Defaults to the offset of the host system.
+> 2. We are ALSO going to add a "Timezone" selector to the User's Settings Page. This is for the specific USER'S timezone. Defaults to the system timezone.
+
+What this settles, and what it retires:
+
+- The **two-tier selector design** is the decision. **§3 "The three options, ranked as discussed" (:115-117) is SUPERSEDED** — those three options were decision inputs, not the answer; do not implement option (a), (b) or (c) as written.
+- Defaults chain: the **system** timezone defaults to the **offset of the host system**; the **per-user** timezone defaults to the **system timezone**.
+- Survives unchanged: the UTC process-clock model, `normalizeTimezone` as the zone validator, the DST handling in `utcFromLocal`, and the §5 test plan (including its negative control).
+- To be decided at implementation: the config keys and storage for the two selectors.
+
+> Recorded 2026-12-29 from an answered owner question. Do not implement timezone behaviour from the older framing in this file.
 
 ## 1. The problem in one paragraph
 
@@ -113,6 +131,8 @@ to `frameTimestamp`, so confirm that before estimating.
 ---
 
 ## 3. The three options, ranked as discussed
+
+**SUPERSEDED (2026-12-29):** the owner chose a two-tier selector design — see "Owner decision (2026-12-29)" above. The options below are retained as decision inputs only.
 
 Wyatt asked for these three to be laid out; he has **not** picked one. Ranking below is the investigator's
 recommendation, not a decision.
