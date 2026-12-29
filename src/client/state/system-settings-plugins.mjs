@@ -208,9 +208,11 @@ function ensurePluginsRepaintHook(app) {
   if (state.__pluginsRenderHooked === true)
     return;
   state.__pluginsRenderHooked = true;
-  state.on(SYSTEM_SETTINGS_PLUGINS_KEY, () => {
+  const handler = () => {
     app._requestRender?.('system-settings-plugins');
-  });
+  };
+  state.__pluginsRenderHandler = handler;
+  state.on(SYSTEM_SETTINGS_PLUGINS_KEY, handler);
 }
 
 function ensureInventoryVisibilityHook(app) {
@@ -219,7 +221,7 @@ function ensureInventoryVisibilityHook(app) {
     return;
   state.__pluginsInventoryVisibilityHooked = true;
   try {
-    document.addEventListener('visibilitychange', () => {
+    const handler = () => {
       if (document.visibilityState !== 'visible')
         return;
       const store = state[SYSTEM_SETTINGS_PLUGINS_KEY];
@@ -228,11 +230,40 @@ function ensureInventoryVisibilityHook(app) {
       void loadSystemSettingsPlugins(state, (url) => app._getJSON(url))
         .then(() => maybeLoadSystemSettingsPluginUpdates(app))
         .catch(() => {});
-    });
+    };
+    state.__pluginsInventoryVisibilityHandler = handler;
+    document.addEventListener('visibilitychange', handler);
   } catch {
     // Non-DOM environments (specs without a document) simply skip the hook;
     // explicit loads still work.
+    state.__pluginsInventoryVisibilityHooked = false;
+    state.__pluginsInventoryVisibilityHandler = null;
   }
+}
+
+// Teardown counterpart for the page-lifetime hooks installed by
+// maybeLoadSystemSettingsPlugins. Called from the app shell's disconnect path
+// so a removed/reconnected <kikx-app> does not leave document/state listeners
+// closing over a dead app. Idempotent; safe on partial fakes.
+export function disposeSystemSettingsPluginsHooks(app) {
+  const state = app && app._state;
+  if (!state || typeof state !== 'object')
+    return;
+  const visibilityHandler = state.__pluginsInventoryVisibilityHandler;
+  if (typeof visibilityHandler === 'function') {
+    try {
+      document.removeEventListener('visibilitychange', visibilityHandler);
+    } catch {
+      // Non-DOM environment: nothing was installed.
+    }
+  }
+  state.__pluginsInventoryVisibilityHandler = null;
+  state.__pluginsInventoryVisibilityHooked = false;
+  const renderHandler = state.__pluginsRenderHandler;
+  if (typeof renderHandler === 'function' && typeof state.off === 'function')
+    state.off(SYSTEM_SETTINGS_PLUGINS_KEY, renderHandler);
+  state.__pluginsRenderHandler = null;
+  state.__pluginsRenderHooked = false;
 }
 
 // --- Update system (S3 slice 6, plan 5-S3) ---------------------------------

@@ -239,6 +239,42 @@ test('reconnect cycles do not stack watchdog timers or visibility listeners', ()
   }
 });
 
+test('app disconnect tears down system-settings plugin hooks', async () => {
+  let listeners = new Map();
+  document.addEventListener = (type, listener) => {
+    let list = listeners.get(type) || [];
+    list.push(listener);
+    listeners.set(type, list);
+  };
+  document.removeEventListener = (type, listener) => {
+    let list = listeners.get(type) || [];
+    listeners.set(type, list.filter((entry) => entry !== listener));
+  };
+  document.listenerCount = (type) => (listeners.get(type) || []).length;
+  const { maybeLoadSystemSettingsPlugins } = await import('../../src/client/state/system-settings-plugins.mjs');
+
+  try {
+    let app = document.createElement('kikx-app');
+    app._buildAuthShell = () => document.createElement('div');
+    app._getJSON = async () => ({
+      data: { plugins: [], failures: [], restartRequired: [], signatureMode: 'required', disabledPlugins: [] },
+    });
+
+    document.body.appendChild(app);
+    assert.equal(document.listenerCount('visibilitychange'), 1, 'app-level visibility drain installed');
+    maybeLoadSystemSettingsPlugins(app);
+    assert.equal(document.listenerCount('visibilitychange'), 2, 'settings visibility hook added on top');
+
+    app.remove();
+    assert.equal(document.listenerCount('visibilitychange'), 0,
+      'disconnect teardown removes both the app-level drain and the settings hook');
+  } finally {
+    delete document.addEventListener;
+    delete document.removeEventListener;
+    delete document.listenerCount;
+  }
+});
+
 function connectionApp() {
   let state = createSessionStateSnapshot();
   return {

@@ -16,6 +16,7 @@ import { hasSessionDeepLink } from './kikx-app-helpers.mjs';
 import { toggleDebugMode } from '../lib/debug-mode.mjs';
 import { loadServerVersion } from '../state/server-version.mjs';
 import { loadAccountTheme } from '../lib/theme.mjs';
+import { disposeSystemSettingsPluginsHooks } from '../state/system-settings-plugins.mjs';
 import { startScrollTelemetry } from '../lib/scroll-telemetry.mjs';
 import { toggleRawMarkdown } from '../lib/raw-markdown.mjs';
 import { flushComposerDraft, flushLocalComposerDraft } from './composer-drafts.mjs';
@@ -712,6 +713,7 @@ export class KikxApp extends HTMLElement {
     this._uninstallGlobalErrorCapture();
     this._disconnectRuntimeEvents();
     this._disconnectFrameListObserver();
+    disposeSystemSettingsPluginsHooks(this);
     this._cleanupReactiveBindings();
   }
 }

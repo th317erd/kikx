@@ -1004,3 +1004,45 @@ test('actions wire the right endpoints, and refresh refetches client components'
   assert.equal(componentCalls[0], 'components', 'client components refetch FIRST');
   assert.ok(componentCalls.some((entry) => entry.startsWith('inv:')), 'then the inventory');
 });
+
+test('system-settings hooks are torn down and can reinstall after reconnect', async () => {
+  let { maybeLoadSystemSettingsPlugins, disposeSystemSettingsPluginsHooks } =
+    await import('../../src/client/state/system-settings-plugins.mjs');
+  let originalDocument = globalThis.document;
+  let listeners = new Set();
+  globalThis.document = {
+    visibilityState: 'visible',
+    addEventListener(type, handler) { if (type === 'visibilitychange') listeners.add(handler); },
+    removeEventListener(type, handler) { if (type === 'visibilitychange') listeners.delete(handler); },
+  };
+  try {
+    let subscriptions = new Set();
+    let state = {
+      navigationStack: [],
+      on: (key, handler) => { if (key === 'systemSettingsPlugins') subscriptions.add(handler); },
+      off: (key, handler) => { if (key === 'systemSettingsPlugins') subscriptions.delete(handler); },
+    };
+    let app = {
+      _state: state,
+      _requestRender() {},
+      _getJSON: async () => ({ data: { plugins: [], failures: [], restartRequired: [], signatureMode: 'required', disabledPlugins: [] } }),
+    };
+
+    maybeLoadSystemSettingsPlugins(app);
+    maybeLoadSystemSettingsPlugins(app);
+    assert.equal(listeners.size, 1, 'one visibility listener per state, never stacked');
+    assert.equal(subscriptions.size, 1, 'one store render subscription per state');
+
+    disposeSystemSettingsPluginsHooks(app);
+    assert.equal(listeners.size, 0, 'teardown removes the document visibility listener');
+    assert.equal(subscriptions.size, 0, 'teardown removes the store render subscription');
+
+    maybeLoadSystemSettingsPlugins(app);
+    assert.equal(listeners.size, 1, 'reconnect/reopen reinstalls exactly one visibility listener');
+    disposeSystemSettingsPluginsHooks(app);
+    assert.equal(listeners.size, 0);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  } finally {
+    globalThis.document = originalDocument;
+  }
+});
