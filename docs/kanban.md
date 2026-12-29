@@ -136,8 +136,8 @@ Analysis complete, durable evidence exists, hand it to an implementation bot.
   shipped in `cbfc1188`, D4 verified fixed by `0d218304`, S2 shipped in
   `d8ad0ebd`, C1 shipped in `565c72d4`, S5 shipped in `a4684622`, T2 shipped in
   `4b417fce`, T3 shipped in `4535a633`, T4 shipped in `78817105`, C4 shipped in
-  `b7327d1c`, C5 shipped in `e62f260c` (see SHIPPED); the index still lists the
-  remaining rows.
+  `b7327d1c`, C5 shipped in `e62f260c`, C2 verified fixed by `a0f5acbc` (see
+  SHIPPED); the index still lists the remaining rows.
 - **UI perf: locate the `_renderStats.frameItem` cap between 400 and 1200
   frames.** The cap's existence is measured (100/400/1200 frames →
   100/400/**480**), the mechanism is **unlocated**, and this invalidates R3/R4.
@@ -373,6 +373,21 @@ Proof-linked and done. Nothing here needs picking up.
   passed; `node --check` benchmark OK; `npm run test:unit` isolated worktree at
   `9f74138f` -> 4744 pass / 0 fail / 34 skipped (RC=0, 14.5s). AGIS
   beginning/end passes recorded in `e62f260c`.
+
+- **C2 — client boot/JSON requests are bounded and boot descriptors fetched
+  once (verified fixed by `a0f5acbc`).** `app.mjs` boot fetch now carries a
+  4000 ms `AbortSignal.timeout` and hands the payload to the shell through
+  `frame-component-registry.mjs` (`setBootClientComponents` /
+  `takeBootClientComponents`), so `loadClientComponents` does not issue a second
+  `/api/v1/client-components` request; `kikx-json-api.mjs` `requestJSON` applies
+  `DEFAULT_REQUEST_TIMEOUT_MS = 15000` via `AbortSignal.timeout` (and combines
+  existing signals).
+  *Evidence:* commit `a0f5acbc`; `node --test
+  spec/client/client-boot-performance-spec.mjs` -> 3 pass / 0 fail (default
+  abort timeout attached, stalled request aborts, boot descriptors consumed
+  once). Residual note: boot still waits bounded up to 4 s for the descriptor
+  read before falling back to the built-in app import; no unbounded first-paint
+  stall remains.
 
 - **Timezone docs reconciliation — owner ruling recorded and landed.** Wyatt's
   2026-12-29 ruling recorded verbatim as an "Owner decision (2026-12-29)"
