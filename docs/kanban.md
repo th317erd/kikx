@@ -136,7 +136,8 @@ Analysis complete, durable evidence exists, hand it to an implementation bot.
   shipped in `cbfc1188`, D4 verified fixed by `0d218304`, S2 shipped in
   `d8ad0ebd`, C1 shipped in `565c72d4`, S5 shipped in `a4684622`, T2 shipped in
   `4b417fce`, T3 shipped in `4535a633`, T4 shipped in `78817105`, C4 shipped in
-  `b7327d1c` (see SHIPPED); the index still lists the remaining rows.
+  `b7327d1c`, C5 shipped in `e62f260c` (see SHIPPED); the index still lists the
+  remaining rows.
 - **UI perf: locate the `_renderStats.frameItem` cap between 400 and 1200
   frames.** The cap's existence is measured (100/400/1200 frames →
   100/400/**480**), the mechanism is **unlocated**, and this invalidates R3/R4.
@@ -360,6 +361,18 @@ Proof-linked and done. Nothing here needs picking up.
   isolated worktree at `f88f7bb5` -> 4743 pass / 0 fail / 34 skipped, RC=0 in
   15.0s (down from ~63s because the client spec no longer burns its 30s file
   timeout). AGIS beginning/end passes recorded in `b7327d1c`.
+
+- **C5 — spike benchmark writes results outside the tracked checkout file.**
+  `spike-benchmark-puppeteer.mjs` overwrote tracked `spike-results.json` on
+  every run, dirtying porcelain. Now writes
+  `KIKX_SPIKE_RESULTS_PATH || path.join(os.tmpdir(), 'kikx-spike-results.json')`
+  and logs the path; static fixture root unchanged. Existing foreign dirty
+  `spike-results.json` preserved untouched.
+  *Evidence:* commit `e62f260c`; failing-first source-pin spec
+  `spec/scripts/spike-writer-path-spec.mjs` failed on tracked-path write then
+  passed; `node --check` benchmark OK; `npm run test:unit` isolated worktree at
+  `9f74138f` -> 4744 pass / 0 fail / 34 skipped (RC=0, 14.5s). AGIS
+  beginning/end passes recorded in `e62f260c`.
 
 - **Timezone docs reconciliation — owner ruling recorded and landed.** Wyatt's
   2026-12-29 ruling recorded verbatim as an "Owner decision (2026-12-29)"
