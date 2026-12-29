@@ -6,6 +6,8 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { resolveConfiguredDriverID } from '../../src/core/database/database-driver-selection.mjs';
+
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const DOCS_ROOT = path.join(ROOT, 'docs');
 const INDEX_PATH = path.join(DOCS_ROOT, 'README.md');
@@ -104,4 +106,22 @@ test('current auth documentation rejects the retired backend-proxy model', async
   const authentication = await fs.readFile(path.join(DOCS_ROOT, 'reference/authentication.md'), 'utf8');
   assert.doesNotMatch(authentication, /authentication is delegated to aeordb/iu);
   assert.match(authentication, /driver[- ]neutral/iu);
+});
+
+test('database driver documentation matches the source fallback default', async () => {
+  const fallback = await resolveConfiguredDriverID(null);
+  assert.equal(fallback, 'sqlite', 'source config-less driver fallback is sqlite');
+  const documents = [
+    'reference/database-drivers.md',
+    'reference/configuration.md',
+    'guides/development.md',
+    'operations/database.md',
+  ];
+  for (const document of documents) {
+    const markdown = await fs.readFile(path.join(DOCS_ROOT, document), 'utf8');
+    assert.doesNotMatch(markdown, /fallback[^.\n]*(?:is|remains|still)[^.\n]*aeordb/iu,
+      `${document} still claims the unset-driver fallback is aeordb`);
+    assert.match(markdown, /fallback[^.\n]*sqlite/iu,
+      `${document} must state the sqlite source fallback`);
+  }
 });

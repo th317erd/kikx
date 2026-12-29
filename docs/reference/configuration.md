@@ -44,7 +44,7 @@ The `.env` and JSON loaders used by development scripts are additive: they fill 
 | `/aeordb/url` | `AEORDB_URL` | legacy driver URL |
 | `/aeordb/token` | `AEORDB_TOKEN` | legacy driver token |
 
-Current environments explicitly select PostgreSQL. The source fallback for an unset driver remains AeorDB for compatibility.
+Current environments explicitly select PostgreSQL. The source fallback for an unset driver is SQLite.
 
 ## Agent context and compaction
 

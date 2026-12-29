@@ -10,7 +10,7 @@ Kikx is driver-based. PostgreSQL is the configured operational primary for curre
 
 Set `org.aeor.kikx.database.driver` to a registered driver ID and configure that driver's connection property. Current deployments should select `postgresql` and provide `org.aeor.kikx.database.url` through the deployment's secret/configuration mechanism.
 
-There is an important transitional discrepancy: the low-level source fallback is still `aeordb` when no driver is configured. Do not rely on that fallback. Make the driver explicit in every operated environment and verify the startup logs and `/health` result.
+The low-level source fallback is `sqlite` when no driver is configured. Do not rely on the fallback. Make the driver explicit in every operated environment and verify the startup logs and `/health` result.
 
 Changing the driver setting does **not** copy data. It selects a different backend on the next composition.
 

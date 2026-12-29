@@ -34,7 +34,7 @@ ORG_AEOR_KIKX_DATABASE_DRIVER=postgresql
 ORG_AEOR_KIKX_DATABASE_URL=<development database URL>
 ```
 
-Keep the URL in the local environment, not documentation or source. The source-level driver fallback is still AeorDB, so omitting the selection does not mean “use the current primary.”
+Keep the URL in the local environment, not documentation or source. The source-level driver fallback is SQLite, so omitting the selection does not mean “use the current primary.”
 
 ## Start the development stack
 

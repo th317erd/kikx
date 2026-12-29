@@ -7,7 +7,7 @@ Kikx persists durable state through one active database driver. Store and runtim
 There is an important distinction between operations and source defaults:
 
 - Current environments explicitly select `postgresql`.
-- If no driver is configured, the current source fallback is still `aeordb` for compatibility.
+- If no driver is configured, the current source fallback is `sqlite` (self-contained file).
 - Documentation outside backend-specific reference and operations pages should normally say **the database**, not name a driver.
 
 Exactly one driver is instantiated and connected per server process.
@@ -49,7 +49,7 @@ Driver selection resolves in this order:
 
 1. `/org/aeor/kikx/database/driver` → `ORG_AEOR_KIKX_DATABASE_DRIVER`;
 2. `/kikx/database/driver` → `KIKX_DATABASE_DRIVER`, a transition alias;
-3. source compatibility fallback → `aeordb`.
+3. source fallback → `sqlite`.
 
 A value can be a bare driver ID or a plugin property path whose final segment names a registered driver, for example `/org/aeor/kikx/plugins/database/postgresql@0.4.5`. An unknown driver fails startup with `database_driver_unknown`; Kikx does not silently choose another driver.
 
