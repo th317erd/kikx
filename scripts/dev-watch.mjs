@@ -32,7 +32,6 @@ const IGNORED_SEGMENTS = new Set([
   '.stagehand',
   'coverage',
   'node_modules',
-  'old-app',
 ]);
 const START_COMMAND = [ process.execPath, [ 'scripts/start-kikx-dev.mjs' ] ];
 // owner ruling (2026-12-27 perf audit): recursive tree stats do not need to run

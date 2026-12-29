@@ -2,7 +2,7 @@
 
 > **Current documentation — Kikx v3 (unreleased).** Last verified 2026-10-30 against the repository tree, plugin registries, and active server/browser bootstrap.
 
-This map routes maintainers and bots to the authoritative implementation for a concern. The active v3 runtime is `src/`; `old-app/` is historical reference, not live code.
+This map routes maintainers and bots to the authoritative implementation for a concern. The active v3 runtime is `src/`; the obsolete pre-rewrite application was removed from the working tree and remains only in git history.
 
 ## Entrypoints and composition
 

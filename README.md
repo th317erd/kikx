@@ -204,7 +204,6 @@ retired), so deployments should always select their intended driver explicitly.
 - `spec/` — unit, architecture, server, client, ownership, and browser coverage.
 - `docs/` — all current, roadmap, maintainer, operational, and historical
   documentation.
-- `old-app/` — archived legacy implementation; reference only.
 
 ## License
 

@@ -352,7 +352,7 @@ These share a word and nothing else. They must never be conflated.
 | Shape | small, keyed settings | unbounded, append-only |
 | Inheritance | **yes** — child overrides win, resolved through the parent chain | **no** — a child's engine starts empty; only a fork copies frames |
 | Consumed by | feature config, not the model prompt | the model prompt, via the builder |
-| Source of the word | `old-app/bot-docs/future-plans/agent-memory-context.yaml:21-25` | this document, §1–§9 |
+| Source of the word | historical `agent-memory-context.yaml:21-25` (formerly in `old-app/`, removed from the working tree; available in git history) | this document, §1–§9 |
 
 ### 12.1 Correction to an earlier reading
 
@@ -412,7 +412,7 @@ independent — the owner's claim holds.
 
 These are the design context the ruling sits in. Verified present at HEAD `e7b1739`.
 
-- **`old-app/bot-docs/future-plans/agent-deliberation.yaml`** — status `COMPLETE
+- **Historical `agent-deliberation.yaml`** (formerly in `old-app/`, removed from the working tree; available in git history) — status `COMPLETE
   (implemented 2026-03-11)` (`:2`). *"No orchestrator, no state machine — just a
   regular session"* (`:10`). `initialMessage` is the approved priming mechanism
   (`:104-106`). This is the origin of the current child-session shape: delegation is

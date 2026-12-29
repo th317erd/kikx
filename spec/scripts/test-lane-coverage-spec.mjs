@@ -28,10 +28,6 @@ const REPO_ROOT = path.resolve(import.meta.dirname, '../..');
 // test failure rather than a quiet hole.
 const UNGATED_TREES = [
   {
-    prefix: 'old-app/',
-    reason: 'archived pre-rewrite application, tracked for reference only',
-  },
-  {
     prefix: 'spec/ui/spike/',
     // The one file here carrying a spec suffix, spike-benchmark-puppeteer.mjs,
     // measures canvas-vs-HTML card paint cost and writes spike-results.json; it
