@@ -207,7 +207,7 @@ test('postgres session manifest listing pins the session-manifest partial index'
   });
 
   let { sql } = pool.queries[0];
-  assert.match(sql, /path ~ '\^\/kikx\/sessions\/\[\^\/\]\+\/session\\\.json\$'/);
+  assert.match(sql, /path LIKE '\/kikx\/sessions\/%\/session\.json'/);
   assert.match(sql, /substr\(path, 16\) ~/);
 });
 

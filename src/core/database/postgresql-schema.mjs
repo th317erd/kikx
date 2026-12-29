@@ -61,7 +61,7 @@ export async function ensurePostgresSchema(pool) {
   // so this tiny partial index removes ~0.9s per listing.
   await pool.query(
     'CREATE INDEX CONCURRENTLY IF NOT EXISTS documents_session_manifest_idx '
-    + 'ON documents (path COLLATE "C") WHERE path ~ \'^/kikx/sessions/[^/]+/session\\.json$\'',
+    + 'ON documents (path COLLATE "C") WHERE path LIKE \'/kikx/sessions/%/session.json\'',
   );
 
   // Scheduled-frame queue hydration searches all documents for scheduledAt > 0

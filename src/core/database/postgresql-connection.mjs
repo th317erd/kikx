@@ -371,7 +371,7 @@ export class PostgreSQLConnection extends DatabaseConnectionBase {
       if (base === '/kikx/sessions' && glob === '**/session.json') {
         // Match documents_session_manifest_idx's partial predicate literally;
         // the generic glob regex above still runs on the tiny result set.
-        clauses.push("path ~ '^/kikx/sessions/[^/]+/session\\.json$'");
+        clauses.push("path LIKE '/kikx/sessions/%/session.json'");
       }
     }
     if (!recursive)

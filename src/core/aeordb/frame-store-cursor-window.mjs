@@ -23,7 +23,7 @@ export async function readCursorFrameWindow(store, {
   if (startID || total <= 0)
     return null;
 
-  if (before === 0)
+  if (after == null && before === 0)
     return { paths: [], startOffset: 0 };
 
   let descending = after == null;
