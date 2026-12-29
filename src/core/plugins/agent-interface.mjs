@@ -26,7 +26,6 @@ import {
   createLoopState,
   finalizeFrameType,
   handleLoopControl,
-  isInternalStreamingOutput,
   mergeFinalizedProviderFrame,
 } from './agent-loop-state.mjs';
 import {

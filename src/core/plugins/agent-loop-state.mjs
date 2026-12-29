@@ -295,16 +295,3 @@ export function isAvoidableDeferralQuestion(text) {
 
   return AVOIDABLE_DEFERRAL_PATTERNS.some((pattern) => pattern.test(value));
 }
-
-export function isInternalStreamingOutput(output) {
-  if (!output)
-    return false;
-
-  if (output.phantom === true)
-    return true;
-
-  return output.type === 'AgentThinking'
-    || output.type === 'AgentMessageDelta'
-    || output.type === 'BeginTyping'
-    || output.type === 'EndTyping';
-}
