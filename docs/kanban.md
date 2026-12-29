@@ -138,13 +138,8 @@ Analysis complete, durable evidence exists, hand it to an implementation bot.
   `4b417fce`, T3 shipped in `4535a633`, T4 shipped in `78817105`, C4 shipped in
   `b7327d1c`, C5 shipped in `e62f260c`, C2 verified fixed by `a0f5acbc`, C3
   shipped in `ca885f84`, S4 cleaned (ignored artifact deleted), R6 shipped in
-  `a22fc59a` (see SHIPPED); the index still lists the remaining rows.
-- **UI perf: locate the `_renderStats.frameItem` cap between 400 and 1200
-  frames.** The cap's existence is measured (100/400/1200 frames →
-  100/400/**480**), the mechanism is **unlocated**, and this invalidates R3/R4.
-  *Evidence:* `docs/reports/2026-12-27-ui-perf-measurements.md` (committed).
-  *Caveat:* those numbers came from a hermetic fixture and **no live server
-  served that tree** (S3), so re-measure before trusting an absolute bound.
+  `a22fc59a`, UI-perf frameItem cap mechanism located (see SHIPPED); the index
+  still lists the remaining rows.
 - **Guided compaction residuals — three open defects:**
   (a) the guide text is never persisted on `CompactionFrame` (only `manual` +
   `requestedByFrameID`), so there is no audit trail of what guide produced which
@@ -427,6 +422,21 @@ Proof-linked and done. Nothing here needs picking up.
   worktree at `58cfe15f` -> 4750 pass / 0 fail / 34 skipped (RC=0, 13.9s).
   Wider role-model redesign (R1-R5, R7-R11) remains separate. AGIS
   beginning/end passes recorded in `a22fc59a`.
+
+- **UI-perf `_renderStats.frameItem` cap mechanism located (no literal cap).**
+  The measured 100/400/1200 frames → 100/400/480 count is vendor page
+  arithmetic: `PAGE_SIZE = 120`
+  (`src/client/components/kikx-page-context.mjs:12`) × the tail prefetch band
+  of `prefetchPages` default 3 (`aeor-scrollview.js:33-36`): `setSource` loads
+  the last page initial (`:355-360`), `_prefetchAround` (`:1153`) loads
+  `index ± 1..3` (`:1399-1406`) → 4 tail pages (fewer when totalPages < 4).
+  1200 frames = pages 6-9 = 480; 400 = pages 0-3 = 400; 100 = page 0 = 100.
+  `_enforceLoadedPageBudget` (U1 fix) keeps the same radius+1 tail band.
+  *Evidence:* dated "Mechanism located" addendum in
+  `docs/reports/2026-12-27-ui-perf-measurements.md`; vendor source lines read
+  at `/home/wyatt/Projects/aeor-web-components/components/aeor-scrollview.js`;
+  node arithmetic reproducer printed 480/400/100 for 1200/400/100 frames.
+  No code change required; R3/R4 are not invalidated by a phantom cap.
 
 - **Timezone docs reconciliation — owner ruling recorded and landed.** Wyatt's
   2026-12-29 ruling recorded verbatim as an "Owner decision (2026-12-29)"

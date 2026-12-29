@@ -24,6 +24,20 @@ citations are stale as written. What still stands unchanged: the U1/U3/U4/U5 mea
 clearance (which rests on mechanism, not timing), and §0's provenance — `:3001` still serves `d419671b`, and
 no live server serves this checkout.
 
+**Mechanism located — 2026-12-29 (board READY row `_renderStats.frameItem` cap).** The
+measured 100/400/1200-frames → 100/400/**480** count is **vendor page arithmetic, not a
+literal cap**. `src/client/components/kikx-page-context.mjs:12` sets `PAGE_SIZE = 120`;
+`aeor-scrollview.js:33-36` defaults `prefetchPages` to **3** (clamped 0..8); `setSource`
+loads the last page with `{ initial: true }` (`:355-360`), and when that page loads
+`_prefetchAround(index)` (`:1153`) loads `index ± distance` for `distance = 1..radius`
+(`:1399-1406`). At boot with follow on the tail the loaded band is pages
+`[last-3 .. last]` — 4 pages at the tail, fewer when `totalPages < 4` — and the rendered
+item count is the sum of those pages' items: 1200 frames = 10 pages → pages 6-9 → 480;
+400 frames = 4 pages → pages 0-3 → 400; 100 frames = 1 page → 100. There is no `480`
+literal in `src/client/`. The later U1 fix `_enforceLoadedPageBudget()` keeps the same
+`radius + 1` tail band. Reproducer (node, 2026-12-29) computing the band prints
+480 / 400 / 100 for 1200 / 400 / 100 frames.
+
 **Revision note — this report replaces and corrects an earlier revision of the same file.**
 The earlier revision claimed the frame list had **no eviction path** and reported a
 `960`-item DOM against a spec-pinned `800` cap. That claim is **falsified**: a page-eviction
