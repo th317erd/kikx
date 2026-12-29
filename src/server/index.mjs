@@ -5,6 +5,7 @@ import { createServer } from './create-server.mjs';
 import { installProcessErrorPolicy } from './process-error-policy.mjs';
 import { shutdownHTTPServer } from './shutdown.mjs';
 import { shutdownRuntimeServices } from './runtime-shutdown.mjs';
+import { runStartupMain, startupStage } from './startup.mjs';
 
 let shuttingDown = false;
 let server;
@@ -41,21 +42,35 @@ for (let signal of [ 'SIGINT', 'SIGTERM' ]) {
 }
 
 async function main() {
-  let config = await createConfigStore({});
-  let host = await config.get(KIKX_HOST_PATH) || '127.0.0.1';
-  let port = Number.parseInt(await config.get(KIKX_PORT_PATH) || '3000', 10);
-  server = await createServer({ config });
+  let config = await startupStage('createConfigStore', () => createConfigStore({}));
+  let host = await startupStage('read config', async () => await config.get(KIKX_HOST_PATH) || '127.0.0.1');
+  let port = await startupStage('read config', async () => Number.parseInt(await config.get(KIKX_PORT_PATH) || '3000', 10));
+  server = await startupStage('createServer', () => createServer({ config }));
 
   // Wait for the best-effort auth bootstrap so the first-run admin magic link is
   // logged before the port opens (it never rejects; failures are swallowed).
-  await server.kikxContext?.get?.('authBootstrapPromise');
+  await startupStage('auth bootstrap', () => server.kikxContext?.get?.('authBootstrapPromise'));
 
-  server.listen(port, host, () => {
-    console.log(`Kikx listening on http://${host}:${port}`);
-  });
+  await startupStage('listen', () => new Promise((resolve, reject) => {
+    let onError = (error) => {
+      server.off?.('error', onError);
+      reject(error);
+    };
+    server.once('error', onError);
+    server.listen(port, host, () => {
+      server.off?.('error', onError);
+      console.log(`Kikx listening on http://${host}:${port}`);
+      resolve();
+    });
+  }));
 }
 
-await main();
+await runStartupMain({
+  main,
+  logger: console,
+  shutdown,
+  exit: (code) => process.exit(code),
+});
 
 async function shutdown(signal, exitCode = 0) {
 
