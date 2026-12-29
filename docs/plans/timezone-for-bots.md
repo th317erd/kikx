@@ -8,6 +8,7 @@ last_verified: 2026-12-28
 ---
 
 # Timezone for bots
+> **Status: historical** — a 2026-12-28 design proposal kept for discussion; not current implementation guidance. (Authority banner added 2026-12-29 for documentation-gate compliance.)
 
 ## Why
 

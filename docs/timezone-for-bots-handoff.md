@@ -10,6 +10,7 @@ design_record: docs/plans/timezone-for-bots.md
 ---
 
 # Timezone for bots — implementation handoff
+> **Status: current** — the implementation handoff from 2026-12-28; implementation has not started. (Authority banner added 2026-12-29 for documentation-gate compliance.)
 
 This document is the brief for whoever implements timezone support in Kikx. The
 design reasoning lives in `docs/plans/timezone-for-bots.md`; this file is the

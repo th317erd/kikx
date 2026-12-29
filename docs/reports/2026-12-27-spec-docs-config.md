@@ -95,14 +95,126 @@ last reporter block printed before the kill).
 
 ### 1.4 What the canonical `npm test` did
 
-RECORD-AFTER-RUN (canonical `npm test` command output, exit code, and lane
-summaries are appended below by the same auditor before this file is
-delivered; see §1.4 table).
+Command: `npm test` → `timeout 600 node scripts/run-test-lanes.mjs`
+(`/tmp/mimo-npm-test.log`, 699,113 B, 13:56 PT, md5 `df7c7c9bd918af63c8143a91a844b0cf`),
+log finalized 13:56 PT (file mtime; lane durations sum ≈ 93 s) at HEAD
+`9bb03965`. Exit: `LANES_FAILED=1`, `LANES_EXIT=1` ⇒ npm exit 1 (inference:
+the runner's exit propagates through npm; npm's own code was not separately
+captured). By design this selects the default lanes only
+(`unit` + `ui:playwright`); stagehand, puppeteer and proof:live-boot are **NOT
+RUN** (the log prints "not selected — needs live services"). Recorded per-lane
+summary verbatim from the log:
+
+| lane | result | exit | time | registered | executed | pass | fail | skipped |
+|---|---|---|---|---|---|---|---|---|
+| unit (`spec/**/*-spec.mjs`) | FAIL | 1 | 65,926 ms | 4,670 | 4,634 | 4,634 | 3 | 33 |
+| ui:playwright (37 tests) | PASS | 0 | 26,822 ms | 37 | 37 | 37 | 0 | 0 |
+| ui:stagehand | NOT RUN | — | — | — | — | — | — | — |
+| ui:puppeteer | NOT RUN | — | — | — | — | — | — | — |
+| proof:live-boot | NOT RUN | — | — | — | — | — | — | — |
+
+(registered = `ℹ tests`, which includes skipped; the lane's `executed` = registered − skipped − fail = `ℹ pass`.)
+
+The unit run printed `ℹ tests 4670 / ℹ pass 4634 / ℹ fail 3`; its
+`✖ failing tests:` list names three: `spec/architecture/documentation-spec.mjs:46`
+(canonical index — unindexed `./kikx-resource-performance-audit-20261227.md`,
+`./reports/2026-12-27-role-script-separation.md`), `:79` (authority banner —
+`agent-loop-state-audit.md`, `role-script-separation.md`), and
+`spec/core/agents/provider-wait-heartbeat-spec.mjs:42` (`expected >=2 onWait
+ticks, got 1`). The summary's `ℹ fail 3` and the three-name `✖ failing tests:` list agree;
+unit is the only failing lane (ui:playwright 0), so this run has exactly 3
+failing tests.
+The two doc-gate items are genuine and were fixed by the docs commits
+(README index lines + banners); the heartbeat item is a load flake — solo re-run
+`timeout 120 node --test spec/core/agents/provider-wait-heartbeat-spec.mjs`
+→ `tests 5 / pass 5 / fail 0` (13:24:27 PT, proc-03b81a0191ce4f43; re-run
+prompted by the 13:17 `--all` run's failure of this same assertion).
+
+**Other run records, kept separate — never blended with the `npm test` numbers
+above.** (a) `node scripts/run-test-lanes.mjs --all`, 13:17:06–13:20:37 PT
+(process output `DD12B285C2FC478F`), all five lanes: `unit FAIL exit=1 66,212 ms
+executed=4635 skipped=33` (its own unit summary: tests 4670 / pass 4635 / fail
+**2** — the authority-banner doc item plus the heartbeat flake; the
+canonical index passed at 13:17 only because the 2026-12-27 reports did not
+exist yet — they were written 13:40–14:03),
+`ui:playwright PASS 37/37`, `ui:stagehand PASS 25/25`, `ui:puppeteer FAIL
+exit=1 executed=73/74` (fail: `mobile-bottom-follow-gesture-puppeteer.mjs:62`),
+`proof:live-boot PASS 1/1`; `LANES_FAILED=2`, `LANES_EXIT=1`, `FULL_SUITE_RC=1`;
+totals 4,670 + 37 + 25 + 74 + 1 = **4,807 registered**, 4,635 + 37 + 25 + 73 + 1 =
+**4,771 executed** (= `ℹ pass`), 33 skipped, 3 failing tests (2 unit + 1
+puppeteer). The puppeteer fail is also a load flake — solo
+re-run of the same file: `tests 1 / pass 1 / fail 0` (13:25:21 PT,
+proc-6cb796a86fc8bfbd). (b) Raw aggregate probe #1, 13:24:29–13:26:25 PT
+(proc-0ecc69f8b543a530): `timeout 300 node --test $(find spec …)` →
+`RAW_RC=0` printed, but that `$?` is the **`| tail -40` pipe's** status, not
+node's — masked, not a pass verdict; its `tail -40` shows only the last two
+failure blocks of the failing-tests list (`coordinator-stop-cascade` hover
+timeout, `session-view-filters` "Node is detached from document") — the
+summary and earlier entries fall outside the 40-line window, so this run's
+counts are unknowable from surviving output (see §1.5 Run 1). (c) A third
+record type exists — ten per-suite runs
+`/tmp/mimo-suite-{architecture,client,core,ownership,plugins,scripts,server,shared,support,ui}.log`
+(13:47–13:52 PT); directory-scoped, out of §1.4/§1.5 scope, blended into no
+number above.
+**Doc-gate context:** at fill time (2026-12-27T14:37:45-07:00, HEAD
+`6a086056`) the gate reads `tests 6 / pass 5 / fail 1` — sole offender
+`./reports/2026-12-27-ui-perf-measurements.md` (Kestrel's file, untracked at
+14:37:56, missing from `docs/README.md`); it was 6/6 green earlier this window
+(at 14:05:24 PT, proc-7ce3f65df851b786, and again at 14:29 per the
+coordinator's run) and this new failure post-dates this fill, so it is noted
+here, not owned by this report. `npm-test.log` remains the default-lanes run
+only — it is NOT a five-lane "canonical `npm test`".
 
 ### 1.5 Combined-glob confirmation of the aggregate "freeze"
 
-RECORD-AFTER-RUN (bounded re-run of Kestrel's exact aggregate scope with log
-growth sampling; see §1.5).
+The combined-glob probe **did complete**; two bounded runs were recorded, and
+neither was used for §1.4's numbers.
+
+- Run 1 — 2026-12-27T13:24:29-07:00 → 13:26:25 (proc-0ecc69f8b543a530),
+  command `timeout 300 node --test $(find spec -name '*-spec.mjs' -o -name
+  '*-playwright.mjs' -o -name '*-stagehand.mjs' -o -name '*-puppeteer.mjs' |
+  sort) 2>&1 | tail -40`, wall ≈116 s (well inside the 300 s bound).
+  `RAW_RC=0` as printed is **invalid**: `$?` after a pipeline reads `tail`'s
+  status, masking node's. The pipeline's completion and the final timestamp
+  prove the run itself finished, but `tail -40` cropped the summary and all but
+  the last two failure blocks (`coordinator-stop-cascade`,
+  `session-view-filters`) — this run's test and failure counts are unknowable
+  from the surviving output.
+- Run 2 (the RC-capture re-run) — 2026-12-27T14:03:31-07:00 → 14:05:27
+  (proc-5d2b914555b88981), same glob with stdout redirected to
+  `/tmp/mimo-raw-suite.log` (717,260 B, 7,506 lines, md5
+  `3e4d5caad7d9c524bb42b59166b446a7`). `RAW_NODE_RC=1` was echoed to the
+  terminal outside the redirected stream, so the exit status was captured from
+  the run itself while the log carries only node's own output. The full summary
+  survived: `ℹ tests 4807 / pass 4769 / fail 5 / cancelled 0 / skipped 33 /
+  todo 0 / duration_ms 115952.2`, with five named failures:
+  - `the same hover without a press stops nothing` (10,977.6 ms)
+  - `stopping the coordinator halts the whole team; stopping a specialist
+    halts only that mind` (11,034.8 ms)
+  - `18. setSource with preserveItems keeps surviving keyed nodes identical
+    (rule 4)` (32,308.7 ms)
+  - `Puppeteer: bottom pin survives sends with tall streaming replies; any user
+    scroll unpins` (13,739.9 ms)
+  - `a stored filter never lets an excluded frame reach the DOM, not even
+    transiently` (4,810.0 ms)
+
+**Verdict on the "1,522-then-hang": NOT reproduced.** Both runs completed in
+≈116 s of the 300 s bound, and run 2 printed a complete summary — no plateau,
+and neither run was truncated. **Log-growth sampling was not captured**: no
+log-size time-series was recorded, so completion rests on wall-clock plus the
+final summary lines; a byte-growth series remains open if required. Scope: the
+`find` glob ran *every* suite including the browser lanes (stagehand/puppeteer/
+playwright tests are present in the log; stagehand fell back to keyless Ollama),
+so this was not a docs-only scope. One measured environment caveat: run 2's
+puppeteer stacks resolve `puppeteer-core` from the sibling checkout
+`/home/wyatt/Projects/kikx-workspace/kikx2/node_modules/…` — cross-checkout
+module resolution was present in this run (observation only, not asserted as
+any failure's cause). Hypothesis, labelled as such and not proven. Kestrel's
+1,522-then-freeze is environment/lane-composition dependent — the browser lanes
+need live services and the runner isolates them for that reason — rather than a
+deterministic property of the aggregate glob.
+
+**Reconciliation of failure counts (labelled, never blended).** (i) The "3 failures triaged" in my earlier stop message = the **lane-runner `--all` record (§1.4 a)**: authority-banner doc item + heartbeat flake (unit) + `mobile-bottom-follow` (puppeteer), `LANES_FAILED=2`, `FULL_SUITE_RC=1`. (ii) Raw **run 2** reports a *different* 5 (named above) — the banner, heartbeat and mobile tests all passed there. (iii) Raw **run 1**'s count is unknowable (tail crop; the last two visible blocks are `coordinator-stop-cascade`, also among run 2's five, and `session-view-filters`, which is not). (iv) The two full-glob records agree exactly on totals — 4,807 registered / 33 skipped, and §1.4's two-lane npm run (4,670 + 37 = 4,707) equals 4,807 − 25 − 74 − 1 — while disagreeing on *which* tests fail (3 vs 5). Hypothesis, **labelled**: load-dependent flakes, consistent with both solo green re-runs (heartbeat 5/5, mobile 1/1). Exact attribution for run 1 stays open.
 
 ---
 
