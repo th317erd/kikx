@@ -73,7 +73,8 @@ Analysis complete, durable evidence exists, hand it to an implementation bot.
   `de1bd6ba`) plus the five 2026-12-27 lane reports committed in `0d218304`.
   *Caveat:* some rows are already closed by `a0f5acbc` — the index's **Status**
   column decides, not the row's presence. S1 shipped in `418792c5`, T1 shipped
-  in `0a35a401` (see SHIPPED); the index still lists the remaining rows.
+  in `0a35a401`, S9 shipped in `16578e01` (see SHIPPED); the index still lists
+  the remaining rows.
 - **UI perf: locate the `_renderStats.frameItem` cap between 400 and 1200
   frames.** The cap's existence is measured (100/400/1200 frames →
   100/400/**480**), the mechanism is **unlocated**, and this invalidates R3/R4.
@@ -172,6 +173,21 @@ Proof-linked and done. Nothing here needs picking up.
   `{reason:'blocked'}` already posted via `handleLoopControl`'s synthetic empty
   AgentMessage at HEAD, so the regression pins both that path and the genuinely
   dropping suppressed path. AGIS beginning/end passes recorded in `0a35a401`.
+
+- **S9 — skipped background-tool wakes now logged with a named reason.**
+  `scheduleToolBackgroundWake` had four null exits and only chain-limit warned;
+  missing frame runtime, missing agent/session identity, and a session entry
+  without a frameEngine dropped the wake silently after the result frame was
+  written. All four now route through `warnWakeSkipped` with tags
+  `no-frame-runtime`, `no-agent-or-session` (resolved sessionID/agentID),
+  `chain-limit`, `no-session-entry` (sessionID).
+  *Evidence:* commit `16578e01`; failing-first spec 6 pass / 3 fail before -
+  > 9 pass / 0 fail after; new tests cover missing runtime, session-only /
+  agent-only / neither identity, missing frameEngine, chain-limit reason, and a
+  valid-wake zero-warning control; `npm run test:unit` isolated worktree at
+  `c2067628` -> 4724 pass / 0 fail / 34 skipped (RC=0). Durable-queue fallback
+  for missing identity remains an owner behaviour decision (not implemented).
+  AGIS beginning/end passes recorded in `16578e01`.
 
 - **Timezone docs reconciliation — owner ruling recorded and landed.** Wyatt's
   2026-12-29 ruling recorded verbatim as an "Owner decision (2026-12-29)"
