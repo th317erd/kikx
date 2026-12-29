@@ -71,8 +71,11 @@ With the default reserve of 8,000 and overhead of 6,612 (4 tools), the reserve
 remainder is 1,388, so the trigger trips while
 `floor((window - 1,388) * 0.3) <= 6,612 + history`. Fixed content alone would
 last trip at window 23,431, but compaction requires a non-empty window, so any
-real session has some history: the first non-tripping window is **23,435**
-with a 1-token history frame and rises to **23,832** at 120 tokens of history
+real session has some history: the first non-tripping window is **23,498**
+with a 1-token history frame (the formula counts serialized history: a
+1-token frame serializes to 20, so context is 6,612 + 20 = 6,632, as measured
+in the 2026-12-27 server-core audit errata) and rises to **23,832** at 120
+tokens of history
 (9 tools, overhead 7,825: 26,329 to 26,662). Any window below that crossover is
 permanently above the trigger: compaction fires on every turn and can never
 reach 30% fill. At the 16,384-token window measured, context was 6,789 tokens
