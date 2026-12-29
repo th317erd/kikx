@@ -43,7 +43,7 @@ and [`reports/2026-12-27-server-core-audit-errata.md`](./reports/2026-12-27-serv
 | S9 | A backgrounded tool's completion wake is **dropped with zero log lines** when agent or session identity is missing — the agent is never told the tool finished | `src/core/tools/tool-background.mjs:88-89` | medium | fixed (`16578e01`; spec `spec/core/tools/tool-background-timeout-spec.mjs`) | Log the drop, and/or fail the call. The result frame is written first, so data survives; the agent is simply never woken. `tool-background-timeout-spec.mjs` (5 tests) does not cover wake suppression. |
 | S10 | **CLEARED** — the detached completion in the timeout branch is *not* an unhandled rejection | `src/core/tools/tool-execution-service.mjs:171-176` | — | **cleared** | Nothing to fix. Both handlers are supplied (`:172`, `:203`). |
 
-**Row count: 10** — 7 open findings (2 high), 2 cleared, 1 plan correction.
+**Row count: 10** — 1 open (S3), 6 fixed, 2 cleared, 1 closed.
 
 ---
 
@@ -61,7 +61,7 @@ Source: [`reports/2026-12-27-agent-loop-state-audit.md`](./reports/2026-12-27-ag
 | T6 | **CLEARED** — end-turn followed by a provider `AgentMessage` correctly keeps `EndTurnToolFrame` | `src/core/plugins/agent-loop-state.mjs:218-235` | — | **cleared** | Nothing to fix. |
 | T7 | **CLEARED** — a silent provider stream leaves no dangling placeholder; the route finalizes it as a visible error with a coordinator notification | `src/core/plugins/agent-route-frame-plugin.mjs:487-500` | — | **cleared** | Nothing to fix. |
 
-**Row count: 7** — 4 findings (2 latent/low), 3 cleared.
+**Row count: 7** — 0 open, 4 fixed, 3 cleared.
 
 ---
 
@@ -75,9 +75,9 @@ Source: [`reports/2026-12-27-spec-docs-config.md`](./reports/2026-12-27-spec-doc
 | D2 | "The core registers 63 tools" is stale — 69 are registered (68 + `transcribe`) | `docs/reference/tools.md:65,118` vs `src/core/tools/register-built-in-tools.mjs:89-158` | medium | fixed (`cbfc1188`; spec `spec/architecture/documentation-spec.mjs`) | Derive the number (`BUILT_IN_TOOLS.length + 1`) instead of hardcoding it, or generate the list. |
 | D3 | Built-in inventory omits 5 registered tools; the loop-control list omits `script-set` / `script-get` | `docs/reference/tools.md:63-118` vs `src/core/tools/register-built-in-tools.mjs:117,139,156-158` | medium | fixed (`cbfc1188`; six missing incl. `transcribe`, spec `spec/architecture/documentation-spec.mjs`) | Add the missing names, or generate the inventory from the registration table. |
 | D4 | The documentation gate is red until new reports are indexed in `docs/README.md` and banner-stamped | `spec/architecture/documentation-spec.mjs:46,55,79,88` | medium (blocks green `npm test`) | fixed (`0d218304`; docs gate 8/8 pass on verification) | Add one index line per new report to `docs/README.md`; ensure every new doc's first 24 lines contain an authority word (`current`/`active`/`completed`/`superseded`/`historical`/`canonical`). |
-| D5 | Three timezone docs give three different answers: the new handoff says "no option chosen", while two earlier docs call the 2026-12-26 decision owner-agreed and one is labelled "ready for implementation" — and none of the three is implemented | `docs/plans/timezone-handoff.md:2,115-117` vs `docs/plans/timezone-for-bots.md:24-40,99` and `docs/timezone-for-bots-handoff.md:34-47`; absence at HEAD: `src/core/scheduling/recurring-rule.mjs:27` (`DEFAULT_TIMEZONE='UTC'`), zero `timezone` keys in `src/core/config/`, zero `core/user/timezone` in `src/`/`spec/` | high (an implementer can follow any of three plans) | confirmed; owner ruling 2026-12-29 (two-tier selector) — docs reconciled, implementation pending | Add a "Relationship to prior docs / decides vs proposes" section naming which doc is canonical and marking the others `superseded`; or have the owner pick one. Do not implement until the choice is explicit. Owner decision recorded 2026-12-29 — see the three docs' Owner decision sections. |
+| D5 | Three timezone docs give three different answers: the new handoff says "no option chosen", while two earlier docs call the 2026-12-26 decision owner-agreed and one is labelled "ready for implementation" — and none of the three is implemented | `docs/plans/timezone-handoff.md:2,133-137` (citations as at `579143c9`; the 2026-12-29 ruling rewrote :2 and moved §3 — current §3 at 133-137) vs `docs/plans/timezone-for-bots.md:40-54,117` and `docs/timezone-for-bots-handoff.md:34-47`; absence at HEAD: `src/core/scheduling/recurring-rule.mjs:27` (`DEFAULT_TIMEZONE='UTC'`), zero `timezone` keys in `src/core/config/`, zero `core/user/timezone` in `src/`/`spec/` | high (an implementer can follow any of three plans) | confirmed; owner ruling 2026-12-29 (two-tier selector) — docs reconciled, implementation pending | Add a "Relationship to prior docs / decides vs proposes" section naming which doc is canonical and marking the others `superseded`; or have the owner pick one. Do not implement until the choice is explicit. Owner decision recorded 2026-12-29 — see the three docs' Owner decision sections. |
 
-**Row count: 5** — all confirmed; D4 is the only one that blocks a green suite.
+**Row count: 5** — 4 fixed; 1 open (D5, owner ruling recorded 2026-12-29, implementation pending).
 
 ---
 
@@ -102,7 +102,7 @@ abstraction, not about one missing check.
 | R10 | 52 spec files pin the flag→script coupling; this is a **contract change**, not a bug fix | `spec/core/agents/agent-default-scripts-spec.mjs:42-63`; `spec/client/agent-script-form-state-spec.mjs:85-127` | medium | confirmed | Migrate the pinned assertions together with the role model. |
 | R11 | Coordinator precedence depends on `leadership_score`, a freely-settable generic tag that demotion does not clear | `src/core/agents/coordinator-scope.mjs:128-140` | low | confirmed | Move rank into the role binding. |
 
-**Row count: 11** — all confirmed; R6 is the only one with a measured negative control.
+**Row count: 11** — 10 open; 1 fixed (R6, with a measured negative control).
 
 ---
 
@@ -118,7 +118,7 @@ Source: [`reports/client-lane-2026-12-27.md`](./reports/client-lane-2026-12-27.m
 | C4 | `node --test spec/client/*.mjs` **freezes** at 1,522 pass / 0 fail with no summary line; `update-action-spec.mjs` passes all 5 tests but never settles its file promise | `spec/client/update-action-spec.mjs` (a timer is armed at `src/client/components/kikx-composer.mjs:297`) | medium | fixed (`b7327d1c`; file-scope after hook clears timers) | Clear the deadline timer at file scope or move it to an after-hook. A test runner whose aggregate never prints a summary must be treated as failure, not success. Note `SIGTERM` alone does not kill the hung run; only `SIGKILL` does. |
 | C5 | A spike spec rewrites a **tracked** file, so running the suite dirties the working tree | `spec/ui/spike/canvas-cards/spike-benchmark-puppeteer.mjs:109-113` (writes `spike-results.json`) | low | fixed (`e62f260c`; writes temp/override path, spec `spec/scripts/spike-writer-path-spec.mjs`) | Write the artifact to a temp or gitignored path, or untrack it. |
 
-**Row count: 5** — all confirmed. Two carry a measured negative control (C4 twice, plus C1's zero-count grep).
+**Row count: 5** — 0 open; 5 fixed. Two carry a measured negative control (C4 twice, plus C1's zero-count grep).
 
 **Also recorded in that report and deliberately kept as a table there, not as rows here:** seven AEOR
 framework rules that are **NOT** violated (event-name casing, `.attr(`, `textContent` misuse,

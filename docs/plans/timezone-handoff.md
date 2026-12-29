@@ -23,7 +23,7 @@ Wyatt, 2026-12-29, verbatim:
 
 What this settles, and what it retires:
 
-- The **two-tier selector design** is the decision. **§3 "The three options, ranked as discussed" (:115-117) is SUPERSEDED** — those three options were decision inputs, not the answer; do not implement option (a), (b) or (c) as written.
+- The **two-tier selector design** is the decision. **§3 "The three options, ranked as discussed" (:133-137) is SUPERSEDED** — those three options were decision inputs, not the answer; do not implement option (a), (b) or (c) as written.
 - Defaults chain: the **system** timezone defaults to the **offset of the host system**; the **per-user** timezone defaults to the **system timezone**.
 - Survives unchanged: the UTC process-clock model, `normalizeTimezone` as the zone validator, the DST handling in `utcFromLocal`, and the §5 test plan (including its negative control).
 - To be decided at implementation: the config keys and storage for the two selectors.

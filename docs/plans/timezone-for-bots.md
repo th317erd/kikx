@@ -21,7 +21,7 @@ Wyatt, 2026-12-29, verbatim:
 
 Effect on this document:
 
-- **"Decision (owner-agreed 2026-12-26)" below (:24-40) and its "Status" (:99) are SUPERSEDED** in their framing: "a timezone is a property of the speaker, not of the runner" was not the final answer. It is replaced by a two-tier model — a system-level selector (default: the host system offset) plus a per-user selector (default: the system timezone).
+- **"Decision (owner-agreed 2026-12-26)" below (:40-54) and its "Status" (:117) are SUPERSEDED** in their framing: "a timezone is a property of the speaker, not of the runner" was not the final answer. It is replaced by a two-tier model — a system-level selector (default: the host system offset) plus a per-user selector (default: the system timezone).
 - Survives, because it is not in conflict: process clocks stay UTC; store zone **names** and compute offsets at use; `/core/user/timezone` remains the likely shape of the **user** selector; the scheduling-tool gate in §3.
 - Retired: the reading that exactly one zone is in play.
 - To be reconciled at implementation: the config key for the **system** selector, the key for the **user** selector, and the defaults chain system -> host offset.
