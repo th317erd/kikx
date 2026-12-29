@@ -3,7 +3,7 @@
 import { shutdownPlugins } from '../core/plugins/plugin-loader.mjs';
 import { SYSTEM_INTERRUPT_TOOL_MESSAGE } from '../core/tools/tool-execution-service.mjs';
 
-export const AGENT_RUN_SHUTDOWN_GRACE_MS = 30_000;
+export const AGENT_RUN_SHUTDOWN_GRACE_MS = 60_000;
 export const TOOL_INFLIGHT_SHUTDOWN_GRACE_MS = 30_000;
 export const CHILD_PROCESS_SHUTDOWN_GRACE_MS = 30_000;
 export const CHILD_PROCESS_SHUTDOWN_TIMEOUT_MS = 35_000;

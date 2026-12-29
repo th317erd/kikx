@@ -43,7 +43,7 @@ export const WATCH_POLL_INTERVAL_MS = 5000;
 // child-process drains before the server exits. Killing the process group after
 // 3s cut those drains short and produced 'Interrupted by system' tool failures.
 // Keep this comfortably above the server's 30s agent/tool/process bounds.
-export const GRACEFUL_STOP_TIMEOUT_MS = 90_000;
+export const GRACEFUL_STOP_TIMEOUT_MS = 150_000;
 
 let currentChild = null;
 let shuttingDown = false;

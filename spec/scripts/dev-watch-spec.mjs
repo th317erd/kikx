@@ -11,6 +11,7 @@ import {
   collectWatchFiles,
   fingerprintFiles,
   hasChildExited,
+  GRACEFUL_STOP_TIMEOUT_MS,
   isHealthy,
   isWatchableFile,
   loadEnvFile,
@@ -161,3 +162,8 @@ function createFakeChild(state = {}) {
     },
   };
 }
+
+
+test('dev-watch allows the server time for a full graceful shutdown before SIGKILL', () => {
+  assert.ok(GRACEFUL_STOP_TIMEOUT_MS >= 150_000, `expected >=150s, got ${GRACEFUL_STOP_TIMEOUT_MS}ms`);
+});

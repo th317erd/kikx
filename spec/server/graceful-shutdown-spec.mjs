@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { SYSTEM_INTERRUPT_TOOL_MESSAGE } from '../../src/core/tools/tool-execution-service.mjs';
-import { shutdownRuntimeServices } from '../../src/server/runtime-shutdown.mjs';
+import { AGENT_RUN_SHUTDOWN_GRACE_MS, shutdownRuntimeServices } from '../../src/server/runtime-shutdown.mjs';
 
 function createHarness(overrides = {}) {
   let calls = [];
@@ -104,4 +104,9 @@ test('graceful shutdown fails in-flight tools after the tool deadline', async ()
   assert.equal(h.failCalls[0].options.message, SYSTEM_INTERRUPT_TOOL_MESSAGE);
   assert.ok(h.logs.some((line) => /left 1 tool call\(s\) in flight after 30ms/.test(line)));
   assert.ok(h.calls.includes('db.close'));
+});
+
+
+test('the default graceful drain gives active agent runs 60 seconds', () => {
+  assert.equal(AGENT_RUN_SHUTDOWN_GRACE_MS, 60_000);
 });
