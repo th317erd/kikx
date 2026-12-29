@@ -22,6 +22,7 @@ import {
   readStreamRange,
 } from './process-manager-reading.mjs';
 import { publicRecord } from './process-manager-results.mjs';
+import { ensureRecordStdio } from './process-manager-recovery.mjs';
 
 function listProcesses(manager, params = {}) {
   let agentID = normalizeOptionalString(params._agentID);
@@ -64,6 +65,8 @@ function statusProcess(manager, params = {}) {
 
 async function readProcess(manager, params = {}) {
   let record = manager.requireProcess(params.processID || params.id, params._agentID, params._isCoordinator === true, params._sessionID);
+  if (record.rehydrated === true)
+    await ensureRecordStdio(manager, record);
   let stream = normalizeStreamName(params.stream || 'combined');
   let full = params.full === true;
   let range = normalizeReadRange({
@@ -96,6 +99,8 @@ async function readProcess(manager, params = {}) {
 
 async function grepProcess(manager, params = {}) {
   let record = manager.requireProcess(params.processID || params.id, params._agentID, params._isCoordinator === true, params._sessionID);
+  if (record.rehydrated === true)
+    await ensureRecordStdio(manager, record);
   let stream = normalizeStreamName(params.stream || 'combined');
   let pattern = normalizeRequiredString(params.pattern || params.regexp || params.regex, 'pattern');
   let flags = normalizeRegexFlags(params.flags);

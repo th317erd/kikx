@@ -35,9 +35,11 @@ export async function rehydrate(manager, options = {}) {
     if (!record)
       continue;
 
-    await restoreStdio(manager, record);
-
     if (record.status === 'running' || record.status === 'suspended') {
+      // Only interrupted live processes need durable stdio now (to store their
+      // completion output). Historical completed records keep lightweight
+      // metadata at boot; their stdio is read lazily on exec-read/grep.
+      await restoreStdio(manager, record);
       record.status = 'interrupted';
       record.interruptedAt = now;
       record.updatedAt = now;
@@ -100,6 +102,16 @@ function pendingWakeProcessIDs(frameRuntime) {
   }
 
   return ids;
+}
+
+export async function ensureRecordStdio(manager, record) {
+  if (!record || record.durableStdout != null || record.durableStderr != null)
+    return;
+  if (record._stdioRestored === true)
+    return;
+
+  await restoreStdio(manager, record);
+  record._stdioRestored = true;
 }
 
 export async function restoreStdio(manager, record) {

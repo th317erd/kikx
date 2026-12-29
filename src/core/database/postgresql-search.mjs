@@ -93,7 +93,19 @@ export async function searchDocuments(pool, request = {}, options = {}) {
   pageParams.push(offset);
   let offsetIndex = pageParams.length;
   let countSQL = `SELECT count(*)::bigint AS total FROM documents WHERE ${whereSQL}`;
-  let pageSQL = `SELECT path, body, raw, updated_at${scoreSelect} FROM documents WHERE ${whereSQL} `
+  // A where-only structured search is selective in JSONB fields but has no
+  // expression statistics; with ORDER BY path LIMIT the planner otherwise
+  // walks documents_path_c_idx and casts every row to jsonb to discover there
+  // are only a handful of matches (measurably 37s for scheduled-frame lookup).
+  // Materializing candidates first makes the inner scan choose the field
+  // expression index (e.g. documents_scheduled_at_idx) and sorts only matches.
+  let pageSelect = `SELECT path, body, raw, updated_at${scoreSelect} FROM documents WHERE ${whereSQL} `;
+  if (where && !query) {
+    pageSelect = `WITH candidates AS MATERIALIZED (`
+      + `SELECT path, body, raw, updated_at FROM documents WHERE ${whereSQL}`
+      + `) SELECT path, body, raw, updated_at FROM candidates `;
+  }
+  let pageSQL = pageSelect
     + `ORDER BY path COLLATE "C" LIMIT $${limitIndex} OFFSET $${offsetIndex}`;
 
   let [ countResult, pageResult ] = await Promise.all([
@@ -137,7 +149,9 @@ export async function queryDocuments(pool, request = {}) {
   let whereSQL = clauses.join(' AND ');
 
   let countSQL = `SELECT count(*)::bigint AS total FROM documents WHERE ${whereSQL}`;
-  let pageSQL = `SELECT path, body, raw, updated_at FROM documents WHERE ${whereSQL} `
+  let pageSQL = `WITH candidates AS MATERIALIZED (`
+    + `SELECT path, body, raw, updated_at FROM documents WHERE ${whereSQL}`
+    + `) SELECT path, body, raw, updated_at FROM candidates `
     + `ORDER BY path COLLATE "C" LIMIT $${params.length + 1} OFFSET $${params.length + 2}`;
 
   let [ countResult, pageResult ] = await Promise.all([

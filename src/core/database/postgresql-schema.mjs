@@ -36,6 +36,16 @@ export async function ensurePostgresSchema(pool) {
     + 'WHERE path LIKE \'/kikx/sessions/%/frames/%.json\'',
   );
 
+  // Scheduled-frame queue hydration searches all documents for scheduledAt > 0
+  // across the whole workspace. Without an expression index this was a seq scan
+  // casting every body to jsonb (~38s CPU on 1.58M docs, delaying readiness at
+  // every boot). The search query already binds raw=false + literal jsonb field
+  // expressions, so this 30MB/8k-entry partial index serves it directly.
+  await pool.query(
+    'CREATE INDEX CONCURRENTLY IF NOT EXISTS documents_scheduled_at_idx '
+    + 'ON documents (((body::jsonb) -> \'scheduledAt\')) WHERE raw = false',
+  );
+
   // Compaction-boundary hydration lists only CompactionFrame paths newest
   // first. A tiny partial index keeps that lookup in the index instead of
   // scanning all 114k session frame paths (~140ms) every time a long session

@@ -211,6 +211,37 @@ test('ProcessManager.rehydrate preserves a completed process and its wake marker
   assert.equal(record.wakeCompletionOutputID, 'OUT9');
 });
 
+test('ProcessManager.rehydrate loads durable stdio lazily for completed processes', async () => {
+  let aeordb = createClient();
+  let processStore = new ProcessStore({ aeordb });
+  let dir = await scratch('kikx-process-lazy-stdio-spec-');
+  let stdoutPath = path.join(dir, 'stdout.txt');
+  let stderrPath = path.join(dir, 'stderr.txt');
+  await fsp.writeFile(stdoutPath, 'completed output');
+  await fsp.writeFile(stderrPath, '');
+  await processStore.saveRecord(seedRecord({ status: 'completed', exitCode: 0, stdoutPath, stderrPath }));
+  await fsp.rm(dir, { recursive: true, force: true });
+
+  let reads = 0;
+  let originalReadStdio = processStore.readStdio.bind(processStore);
+  processStore.readStdio = async (record) => {
+    reads++;
+    return await originalReadStdio(record);
+  };
+  let { manager } = createManager(aeordb);
+  manager.processStore = processStore;
+
+  await manager.rehydrate();
+  assert.equal(reads, 0, 'completed historical records do not load stdio at boot');
+  let record = manager.requireProcess('PROC1', 'agent_1');
+  assert.equal(record.durableStdout, undefined);
+
+  let read = await manager.read({ processID: 'PROC1', _agentID: 'agent_1' });
+  assert.equal(reads, 1);
+  assert.equal(read.content, 'completed output');
+  assert.equal(record.durableStdout, 'completed output');
+});
+
 test('recoverPendingWakes reschedules an unconsumed completed wake exactly once and skips a consumed one', async () => {
   let aeordb = createClient();
   let processStore = new ProcessStore({ aeordb });

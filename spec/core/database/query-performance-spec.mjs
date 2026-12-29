@@ -156,6 +156,29 @@ test('postgres compaction frame listing rides the compaction partial index predi
   assert.doesNotMatch(sql, /~ \$/);
 });
 
+test('scheduled-frame search matches the scheduledAt jsonb expression index', async () => {
+  let pool = fakePostgresPool([]);
+  await searchDocuments(pool, {
+    path: '/kikx',
+    where: {
+      and: [
+        { field: 'scheduledAt', op: 'gt', value: 0 },
+        { not: { field: 'scheduledStatus', op: 'eq', value: 'fired' } },
+        { not: { field: 'scheduledStatus', op: 'eq', value: 'cancelled' } },
+      ],
+    },
+    limit: 500,
+  });
+  let count = pool.queries[0];
+  let page = pool.queries[1];
+  for (let { sql } of [ count, page ]) {
+    assert.match(sql, /raw = false/);
+    assert.match(sql, /\(body::jsonb -> 'scheduledAt'\) > \$\d+::jsonb/);
+    assert.match(sql, /\(body::jsonb -> 'scheduledStatus'\)/);
+  }
+  assert.match(page.sql, /WITH candidates AS MATERIALIZED/);
+});
+
 test('postgres stream iteration uses keyset paging instead of OFFSET', async () => {
   let db = new PostgreSQLConnection({});
   let pool = {
