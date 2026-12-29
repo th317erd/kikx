@@ -140,6 +140,12 @@ export class ProcessStore {
   // Returns null when the driver cannot run structured queries so callers fall
   // back to the full listing (small/test/fake stores).
   async listRecoveryRecords() {
+    let directPaths = null;
+    if (typeof this.aeordb?.listProcessRecoveryPaths === 'function') {
+      directPaths = await this.aeordb.listProcessRecoveryPaths(this.rootPath);
+      if (Array.isArray(directPaths))
+        return await this.readRecordsFromPaths(directPaths);
+    }
     if (typeof this.aeordb?.query !== 'function' || typeof this.aeordb?.listDirectory !== 'function')
       return null;
 
@@ -209,10 +215,13 @@ export class ProcessStore {
       }
     }
 
-    if (recoveryPaths.size === 0)
-      return [];
+    return await this.readRecordsFromPaths([ ...recoveryPaths ]);
+  }
 
-    let reads = await readJSONFiles(this.aeordb, [ ...recoveryPaths ], {
+  async readRecordsFromPaths(paths) {
+    if (!Array.isArray(paths) || paths.length === 0)
+      return [];
+    let reads = await readJSONFiles(this.aeordb, paths, {
       fallbackOnBatchError: true,
       continueOnError: true,
     });

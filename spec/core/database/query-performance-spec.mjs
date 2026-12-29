@@ -211,6 +211,29 @@ test('postgres session manifest listing pins the session-manifest partial index'
   assert.match(sql, /substr\(path, 16\) ~/);
 });
 
+test('postgres process recovery lookup matches partial index predicates', async () => {
+  let db = new PostgreSQLConnection({});
+  let pool = {
+    queries: [],
+    async query(sql, params = []) {
+      this.queries.push({ sql, params });
+      return { rows: [] };
+    },
+  };
+  db.pool = pool;
+  let paths = await db.listProcessRecoveryPaths('/kikx');
+  assert.deepEqual(paths, []);
+  assert.equal(pool.queries.length, 1);
+  let { sql, params } = pool.queries[0];
+  assert.match(sql, /path LIKE '\/kikx\/sessions\/%\/processes\/%.json'/);
+  assert.match(sql, /raw = false/);
+  assert.match(sql, /\(body::jsonb -> 'status'\) IN \('"running"'::jsonb, '"suspended"'::jsonb\)/);
+  assert.match(sql, /\(body::jsonb -> 'wakeOnCompletion'\) IS DISTINCT FROM 'null'::jsonb/);
+  assert.match(sql, /\(body::jsonb -> 'wakeFrameID'\) = 'null'::jsonb/);
+  assert.deepEqual(params, [ '/kikx/sessions/', '/kikx/sessions0' ]);
+  assert.equal(await db.listProcessRecoveryPaths('/other'), null);
+});
+
 test('postgres stream iteration uses keyset paging instead of OFFSET', async () => {
   let db = new PostgreSQLConnection({});
   let pool = {

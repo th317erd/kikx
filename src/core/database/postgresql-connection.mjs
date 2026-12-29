@@ -486,6 +486,24 @@ export class PostgreSQLConnection extends DatabaseConnectionBase {
     return queryDocuments(this.pool, request);
   }
 
+  // Specialized boot-recovery lookup backed by documents_process_live_idx and
+  // documents_process_pending_wake_idx. Returns null for non-default roots so
+  // ProcessStore falls back to the generic structured query.
+  async listProcessRecoveryPaths(rootPath = '/kikx') {
+    if (normalizePath(rootPath) !== '/kikx')
+      return null;
+    let params = [ ...pathBounds('/kikx/sessions') ];
+    let scope = 'path COLLATE "C" >= $1 AND path COLLATE "C" < $2 '
+      + "AND path LIKE '/kikx/sessions/%/processes/%.json' AND raw = false ";
+    let live = 'SELECT path FROM documents WHERE ' + scope
+      + 'AND (body::jsonb -> \'status\') IN (\'"running"\'::jsonb, \'"suspended"\'::jsonb)';
+    let pending = 'SELECT path FROM documents WHERE ' + scope
+      + 'AND (body::jsonb -> \'wakeOnCompletion\') IS DISTINCT FROM \'null\'::jsonb '
+      + 'AND (body::jsonb -> \'wakeFrameID\') = \'null\'::jsonb';
+    let result = await this.pool.query(`(${live}) UNION (${pending})`, params);
+    return result.rows.map((row) => row.path);
+  }
+
   async getRanges(items, options = {}) {
     return fetchDocumentRanges((path) => this._readDocumentRow(path), items, options);
   }

@@ -36,6 +36,25 @@ export async function ensurePostgresSchema(pool) {
     + 'WHERE path LIKE \'/kikx/sessions/%/frames/%.json\'',
   );
 
+  // Process boot recovery needs only live (running/suspended) or pending-wake
+  // records. These two tiny partial index predicates let the driver return
+  // matching paths in <1ms instead of casting 71k process bodies to jsonb on
+  // every boot (~2.5s with a grown 71k-process workspace). Path LIKE is the
+  // cheap leading predicate so frame writes never evaluate jsonb.
+  await pool.query(
+    'CREATE INDEX CONCURRENTLY IF NOT EXISTS documents_process_live_idx '
+    + 'ON documents (path COLLATE "C") '
+    + 'WHERE path LIKE \'/kikx/sessions/%/processes/%.json\' AND raw = false '
+    + 'AND (body::jsonb -> \'status\') IN (\'"running"\'::jsonb, \'"suspended"\'::jsonb)',
+  );
+  await pool.query(
+    'CREATE INDEX CONCURRENTLY IF NOT EXISTS documents_process_pending_wake_idx '
+    + 'ON documents (path COLLATE "C") '
+    + 'WHERE path LIKE \'/kikx/sessions/%/processes/%.json\' AND raw = false '
+    + 'AND (body::jsonb -> \'wakeOnCompletion\') IS DISTINCT FROM \'null\'::jsonb '
+    + 'AND (body::jsonb -> \'wakeFrameID\') = \'null\'::jsonb',
+  );
+
   // Session manifest listings are tiny (31 docs) but previously scanned every
   // session path (1.58M frame rows) through documents_path_c_idx. Startup
   // recovery, pending-tool recovery, and process recovery each list sessions,
