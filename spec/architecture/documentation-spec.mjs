@@ -7,6 +7,8 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { resolveConfiguredDriverID } from '../../src/core/database/database-driver-selection.mjs';
+import { AGENT_TOOL_DEFINITIONS } from '../../src/core/plugins/agent-tool-definitions.mjs';
+import { registerBuiltInTools } from '../../src/core/tools/register-built-in-tools.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const DOCS_ROOT = path.join(ROOT, 'docs');
@@ -106,6 +108,35 @@ test('current auth documentation rejects the retired backend-proxy model', async
   const authentication = await fs.readFile(path.join(DOCS_ROOT, 'reference/authentication.md'), 'utf8');
   assert.doesNotMatch(authentication, /authentication is delegated to aeordb/iu);
   assert.match(authentication, /driver[- ]neutral/iu);
+});
+
+test('tools reference inventory matches the registered built-in tools', async () => {
+  const tools = new Map();
+  registerBuiltInTools({
+    getTool: (name) => tools.get(name),
+    registerTool: (name, ToolClass) => tools.set(name, ToolClass),
+  });
+  const registered = [ ...tools.keys() ];
+  assert.equal(registered.length, 69, 'core registers 68 BUILT_IN_TOOLS plus transcribe');
+
+  const markdown = await fs.readFile(path.join(DOCS_ROOT, 'reference/tools.md'), 'utf8');
+  assert.match(markdown, /The core registers 69 tools\./);
+  const inventory = markdown
+    .split('## Built-in inventory')[1]
+    .split('## Agent-loop control tools')[0];
+  const documented = new Set([ ...inventory.matchAll(/`([^`]+)`/g) ].map((match) => match[1]));
+  assert.deepEqual(registered.filter((name) => !documented.has(name)), [],
+    'every registered built-in tool must be listed in the inventory');
+  assert.deepEqual([ ...documented ].filter((name) => !tools.has(name)), [],
+    'the inventory must not list unregistered tools');
+
+  const loopSection = markdown
+    .split('## Agent-loop control tools')[1]
+    .split('## Sources of truth')[0];
+  for (const definition of AGENT_TOOL_DEFINITIONS) {
+    assert.ok(loopSection.includes(`\`${definition.name}\``),
+      `loop-control docs must list ${definition.name}`);
+  }
 });
 
 test('database driver documentation matches the source fallback default', async () => {

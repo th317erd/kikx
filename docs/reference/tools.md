@@ -62,13 +62,13 @@ The foreground grace/async fallback is not exec-only: `ToolExecutionService` app
 
 ## Built-in inventory
 
-The core registers 63 tools. The registration list is authoritative.
+The core registers 69 tools. The registration list is authoritative.
 
-### Web and files
+### Web, files, and media
 
 - `web-search`, `web-fetch`
 - `read-file`, `write-file`
-- `ocr`
+- `ocr`, `transcribe`
 
 ### Commands and managed processes
 
@@ -88,7 +88,7 @@ The core registers 63 tools. The registration list is authoritative.
 
 ### Agents, sessions, and cross-session control
 
-- `agent-list`, `agent-create`, `agent-update`
+- `agent-list`, `agent-create`, `script-from-plan`, `agent-update`
 - `session-list`, `session-create`, `session-get`, `session-frames`, `session-search`, `session-message`
 - `session-invite-agents`, `session-invite-team`
 - `session-control`
@@ -101,7 +101,7 @@ The core registers 63 tools. The registration list is authoritative.
 
 ### Questions
 
-- `question-list`, `question-get`, `question-create`, `question-answer`, `question-dismiss`
+- `question-list`, `question-get`, `question-create`, `question-answer`, `question-dismiss`, `question-escalate`
 - `ask-user`
 
 ### Tags
@@ -113,9 +113,13 @@ The core registers 63 tools. The registration list is authoritative.
 - `todo-get`, `todo-add`, `todo-update`, `todo-complete`, `todo-delete`, `todo-clear`
 - `todo-focus-set`, `todo-focus-clear`
 
+### Scheduling
+
+- `schedule_recurring`, `schedule_list`, `schedule_cancel`
+
 ## Agent-loop control tools
 
-Agent providers also receive model-facing loop controls assembled by `AgentInterface`: `end-turn`, `continue-turn`, `progress`, `route`, `stop`, `help`, and `set-character`. These control the agentic loop and are not entries in the 63-class built-in registry above.
+Agent providers also receive model-facing loop controls assembled by `AgentInterface`: `end-turn`, `continue-turn`, `progress`, `route`, `stop`, `help`, `set-character`, `script-get`, `next-step`, and `script-set`. These control the agentic loop and are not entries in the 69-class built-in registry above.
 
 Visibility and authorization are contextual. For example, coordinator-only controls and review-only deny lists are applied while constructing the model tool set. Provider adapters should consume core's tool definitions instead of independently inventing incompatible schemas.
 
