@@ -73,8 +73,8 @@ Analysis complete, durable evidence exists, hand it to an implementation bot.
   `de1bd6ba`) plus the five 2026-12-27 lane reports committed in `0d218304`.
   *Caveat:* some rows are already closed by `a0f5acbc` — the index's **Status**
   column decides, not the row's presence. S1 shipped in `418792c5`, T1 shipped
-  in `0a35a401`, S9 shipped in `16578e01` (see SHIPPED); the index still lists
-  the remaining rows.
+  in `0a35a401`, S9 shipped in `16578e01`, D1 shipped in `771ac4c8` (see
+  SHIPPED); the index still lists the remaining rows.
 - **UI perf: locate the `_renderStats.frameItem` cap between 400 and 1200
   frames.** The cap's existence is measured (100/400/1200 frames →
   100/400/**480**), the mechanism is **unlocated**, and this invalidates R3/R4.
@@ -112,15 +112,6 @@ Analysis complete, durable evidence exists, hand it to an implementation bot.
 
 Nothing in this column moves until Wyatt answers.
 
-- **`spec/core/compaction/compaction-service-spec.mjs:518` pins the OLD prompt
-  wording.** The implemented prompt now uses the Owner ruling's mandate-first
-  format; the spec still asserts `During compaction, please strictly follow these
-  guidelines from the user: …`. One assertion is the sole remaining
-  compaction-spec failure. Either update the pin to the mandate-first text, or
-  revert the prompt restructure — those are the two options.
-  *Evidence:* open owner question `81e87f75` (supersedes the boot question
-  `d111504f`, now moot because boot was restored).
-  **[OWNER: approval required]**
 - **Clip-4 spend decision.**
   *Evidence:* escalated question, still open in Wyatt's Inbox. **[OWNER]**
 - **`kikx2` checkout decision.** `:3001` serves an older second checkout
@@ -188,6 +179,18 @@ Proof-linked and done. Nothing here needs picking up.
   `c2067628` -> 4724 pass / 0 fail / 34 skipped (RC=0). Durable-queue fallback
   for missing identity remains an owner behaviour decision (not implemented).
   AGIS beginning/end passes recorded in `16578e01`.
+
+- **D1 — database driver fallback docs corrected to `sqlite`.**
+  `resolveConfiguredDriverID` defaults to `sqlite`; four active docs still
+  claimed `aeordb` was the unset-driver fallback. Corrected
+  `docs/reference/database-drivers.md:10,52`, `docs/reference/configuration.md:47`,
+  plus the same wrong claim in `docs/guides/development.md:37` and
+  `docs/operations/database.md:13`; AeorDB remains explicitly selectable.
+  *Evidence:* commit `771ac4c8`; new failing-first docs test compares all four
+  pages to `resolveConfiguredDriverID(null)` and passes; docs + driver-selection
+  specs 22 pass / 0 fail; `npm run test:unit` isolated worktree at `1919c2a4`
+  -> 4725 pass / 0 fail / 34 skipped (RC=0). AGIS beginning/end passes recorded
+  in `771ac4c8`.
 
 - **Timezone docs reconciliation — owner ruling recorded and landed.** Wyatt's
   2026-12-29 ruling recorded verbatim as an "Owner decision (2026-12-29)"
@@ -259,7 +262,10 @@ Proof-linked and done. Nothing here needs picking up.
   *Known gap:* a first-party filesystem probe of `/feedback` on this host
   returned no such directory, so treat the ids as AeorDB records to query
   rather than local files; the todo proof is what must survive.
-  *Note:* prefer the `bot-ocr` CLI once its `PATH` entry exists.
+  *Framing correction (owner, 2026-12-29):* the internal `ocr` tool is the
+  Vision-aligned path, so these defects are the work to fix rather than a
+  reason to route around it; `bot-ocr` is a temporary fallback workaround
+  only, never the recommendation.
 
 ## 5. CLOSED
 
