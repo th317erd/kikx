@@ -24,6 +24,7 @@ import {
   buildLoopDoneContent,
   captureProviderDoneUsage,
   createLoopState,
+  finalizeFrameType,
   handleLoopControl,
   isInternalStreamingOutput,
   mergeFinalizedProviderFrame,
@@ -169,9 +170,10 @@ export class AgentInterface extends PluginInterface {
       if (step.type === 'finalize') {
         state.finalized = true;
         state.finalizedByTool = true;
+        let content = normalizeToolResponseContent(step.content);
         state.finalFrame = {
-          type: 'AgentMessage',
-          content: normalizeToolResponseContent(step.content),
+          type: finalizeFrameType(content),
+          content,
         };
         break;
       }

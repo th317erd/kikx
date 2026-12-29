@@ -146,7 +146,7 @@ function applyLoopControlTerminal(terminal, output, state) {
 // and that frame must commit as EndTurnToolFrame so the client routes it to the
 // Update card (mandatory summary + expandable Details; kikx-frame-item-helpers.mjs:136).
 // Hardcoding 'AgentMessage' here was root (2) of the missing-summary defect.
-function finalizeFrameType(content) {
+export function finalizeFrameType(content) {
   return content?.turnReport === true ? 'EndTurnToolFrame' : 'AgentMessage';
 }
 

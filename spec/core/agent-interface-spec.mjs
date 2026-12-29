@@ -230,6 +230,20 @@ class ScriptFinalizingAgent extends AgentInterface {
   }
 }
 
+class ScriptFinalizingReportAgent extends AgentInterface {
+  createAgentLoopScript() {
+    return [{
+      type: 'finalize',
+      content: {
+        text: 'Report details.',
+        summary: 'Report summary.',
+        details: 'Report details.',
+        turnReport: true,
+      },
+    }];
+  }
+}
+
 class UnknownStepAgent extends AgentInterface {
   createAgentLoopScript() {
     return [{ type: 'explode' }];
@@ -1406,6 +1420,18 @@ test('AgentInterface base loop supports script-level finalization', async () => 
       },
     },
   ]);
+});
+
+test('a script finalize carrying a turn report commits as EndTurnToolFrame', async () => {
+  let outputs = await collect(new ScriptFinalizingReportAgent().run(baseLoopParams()));
+
+  assert.equal(outputs[0].type, 'EndTurnToolFrame',
+    'turnReport:true must route through the Update card descriptor, not plain AgentMessage');
+  assert.equal(outputs[0].content.turnReport, true);
+  assert.equal(outputs[0].content.summary, 'Report summary.');
+  assert.equal(outputs[0].content.details, 'Report details.');
+  assert.equal(outputs[1].type, 'Done');
+  assert.equal(outputs[1].content.status, 'finalized');
 });
 
 test('AgentInterface base loop fails loud for missing primitives and invalid script steps', async () => {
