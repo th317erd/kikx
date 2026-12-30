@@ -2,7 +2,7 @@
 
 > **Current documentation — Kikx v3 (unreleased).** Last verified 2026-10-30 against `package.json` and the complete `spec/` tree.
 
-Kikx uses Node's built-in test runner for all lanes. As of the verification date, the main `*-spec.mjs` suite contains 328 files. The UI lanes hold 12 Playwright, 13 Puppeteer, and 26 Stagehand files.
+Kikx uses Node's built-in test runner for all lanes. As of the verification date, the main `*-spec.mjs` suite contains 560 files. The UI lanes hold 25 Playwright, 58 Puppeteer, and 23 Stagehand files (all four counts measured 2026-12-29).
 
 ## Run every lane
 
