@@ -23,8 +23,8 @@ if (explicitCoordinatorID) { ... }
 ```
 
 A child session stores `coordinatorAgentID: null` when it inherits — resolution is *derived*,
-not stored (`resolveSessionCoordinator` header, and `coordinator-join-override-spec.mjs:81`
-asserts `resolved.persisted === false` for exactly this case). So for any child session, rung 4
+not stored (`resolveSessionCoordinator` header; `coordinator-join-override-spec.mjs`
+was deleted in `b7504ed6`). So for any child session, rung 4
 was dead code and compaction fell through to rung 5 ("largest window"), ignoring who owned the run.
 
 Reproduced with a failing test before touching the source
