@@ -26,7 +26,7 @@ the brief are not present. Trust the measurements below.
 | `src/client/components/emoji-data.mjs` | new (267) | **117-entry** vendored set; search, popular set, span detection, insertion maths |
 | `src/client/components/kikx-emoji-picker.mjs` | new (311) | `<kikx-emoji-picker>` custom element, listbox |
 | `src/client/components/composer-emoji.mjs` | new (68) | keydown + input bridge, no DOM of its own |
-| `src/client/styles/emoji-picker.css` | new (78) | own sheet, linked from `index.html:24` |
+| `src/client/styles/emoji-picker.css` | new (78) | own sheet, linked from `index.html:28` |
 | `src/client/components/kikx-composer.mjs` | +9 | `syncDraft` updates the picker; `onComposerKeydown` delegates first |
 | `src/client/components/kikx-shell-builders.mjs` | +14 | mounts the picker inside the composer form |
 | `src/client/index.html` | +1 | stylesheet link |
@@ -73,8 +73,9 @@ preceded by whitespace or one of `( [ {`. Implemented once, in
   `app._syncDraft({ target })` so the draft controller, local persistence and the
   300 ms typing idle window behave exactly as typing does.
 - **Inside the composer form.** `.kikx-composer` is already `position:relative`
-  (`app.css:1998`), so the popup anchors without touching the shared
-  `.kikx-composer__input-row` grid. An earlier draft added
+  (pre-split `app.css:1998`; after the `8be6c75d` split `app.css` is a 15-line
+  `@import` stub — range retired), so the popup anchors without touching the
+  shared `.kikx-composer__input-row` grid. An earlier draft added
   `position:relative` to that input row, which would have re-anchored the
   message-history popover too; it was removed and the browser lane still proves
   the popup renders above the composer.

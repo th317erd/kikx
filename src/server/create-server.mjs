@@ -5,6 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { resolveDefaultAeorWebComponentsRoot } from './aeor-components-root.mjs';
+
 import { AppContext } from '../core/app/app-context.mjs';
 import { AccountStore } from '../core/account/index.mjs';
 import { createAuthService } from '../core/auth/index.mjs';
@@ -105,7 +107,6 @@ import { routeRequest } from './router.mjs';
 
 const CLIENT_ROOT = fileURLToPath(new URL('../client/', import.meta.url));
 const SHARED_ROOT = fileURLToPath(new URL('../shared/', import.meta.url));
-const DEFAULT_AEOR_WEB_COMPONENTS_ROOT = '/home/wyatt/Projects/aeor-web-components';
 const DEFAULT_BUNDLED_PLUGIN_ROOT = fileURLToPath(new URL('../../plugins/', import.meta.url));
 
 export async function createServer(options = {}) {
@@ -118,7 +119,7 @@ export async function createServer(options = {}) {
   // shared `context` is never observed half-wired while values are pending.
   let configuredPluginPaths = options.pluginPaths ?? await config.get(KIKX_PLUGIN_PATHS_PATH) ?? '';
   let pluginPaths = mergePluginPaths(DEFAULT_BUNDLED_PLUGIN_ROOT, configuredPluginPaths);
-  let aeorWebComponentsRoot = options.aeorWebComponentsRoot || await config.get(AEOR_WEB_COMPONENTS_DIR_PATH) || DEFAULT_AEOR_WEB_COMPONENTS_ROOT;
+  let aeorWebComponentsRoot = options.aeorWebComponentsRoot || await config.get(AEOR_WEB_COMPONENTS_DIR_PATH) || resolveDefaultAeorWebComponentsRoot();
   let aeorDBURL = options.aeorDBURL || await config.get(AEORDB_URL_PATH) || 'http://127.0.0.1:6830';
   let aeorDBToken = options.aeorDBToken || await config.get(AEORDB_TOKEN_PATH) || '';
   let databaseDriver = options.databaseDriver || await resolveConfiguredDriverID(config, 'sqlite');

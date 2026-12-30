@@ -308,7 +308,8 @@ test('frame quick actions sit in a wrapping container on the SIDE of the message
   assert.match(css, /\.kikx-frame:not\(\.kikx-frame--minimized\) \{[^}]*margin-block: 1em/);
   // Hover still reveals them, minimized frames still hide them, icons stay 17px.
   assert.match(css, /\.kikx-frame:hover \.kikx-frame__quick-actions[^{]*\{[^}]*opacity: 1/);
-  assert.match(css, /\.kikx-frame--minimized \.kikx-frame__quick-actions \{[^}]*display: none/);
+  assert.doesNotMatch(css, /\.kikx-frame--minimized \.kikx-frame__quick-actions \{[^}]*display: none/);
+  assert.match(css, /\.kikx-frame--minimized \.kikx-frame__quick-actions \{[^}]*display: grid/);
   // The 38px bottom reservation was the same below-the-card cost, in the list.
   assert.doesNotMatch(css, /\.kikx-frame-stream \{[^}]*padding: 0 0 38px 0/);
   assert.match(css, /\.kikx-frame-stream \{[^}]*padding: 0 0 1px 0/);

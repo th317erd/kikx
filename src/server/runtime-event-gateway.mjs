@@ -3,6 +3,7 @@
 import {
   DEFAULT_SSE_COALESCE_DELAY_MS,
   DEFAULT_SSE_COALESCE_LIMIT,
+  DEFAULT_SSE_PHANTOM_COALESCE_DELAY_MS,
 } from './events.mjs';
 
 // One gateway per server process. Frame runtimes emit a very high volume of
@@ -16,6 +17,7 @@ export class RuntimeEventGateway {
   constructor({
     frameRuntime,
     batchIntervalMs = DEFAULT_SSE_COALESCE_DELAY_MS,
+    phantomIntervalMs = null,
     batchLimit = DEFAULT_SSE_COALESCE_LIMIT,
     logger = console,
   } = {}) {
@@ -24,6 +26,13 @@ export class RuntimeEventGateway {
 
     this.frameRuntime = frameRuntime;
     this.batchIntervalMs = normalizeNonNegative(batchIntervalMs, DEFAULT_SSE_COALESCE_DELAY_MS);
+    // Keep the production default at 1s for phantom frames, while tests that
+    // pin an explicit fast batchIntervalMs keep the old fast cadence unless
+    // they opt into a slower phantom window explicitly.
+    let explicitBatch = arguments[0]?.batchIntervalMs != null;
+    this.phantomIntervalMs = phantomIntervalMs != null
+      ? normalizeNonNegative(phantomIntervalMs, DEFAULT_SSE_PHANTOM_COALESCE_DELAY_MS)
+      : (explicitBatch ? this.batchIntervalMs : DEFAULT_SSE_PHANTOM_COALESCE_DELAY_MS);
     this.batchLimit = normalizeNonNegative(batchLimit, DEFAULT_SSE_COALESCE_LIMIT);
     this.logger = logger;
     this._subscribers = new Set();
@@ -31,6 +40,9 @@ export class RuntimeEventGateway {
     this._pending = [];
     this._pendingKeys = new Map();
     this._flushTimer = null;
+    this._phantomPending = [];
+    this._phantomPendingKeys = new Map();
+    this._phantomFlushTimer = null;
     this._onEvent = (event) => this.enqueue(event);
     this.frameRuntime.on('event', this._onEvent);
   }
@@ -57,6 +69,14 @@ export class RuntimeEventGateway {
 
     this._seq += 1;
 
+    // Phantom frames are transient live state; hold them in their own 1s
+    // aggregation window so a burst of thinking/delta updates becomes one
+    // compact burst instead of a continuous wire stream.
+    if (event.type === 'frame.phantom') {
+      this._enqueuePhantom(event);
+      return;
+    }
+
     let key = frameEventKey(event);
     if (key) {
       let existing = this._pendingKeys.get(key);
@@ -70,21 +90,58 @@ export class RuntimeEventGateway {
 
     this._pending.push(event);
     if (this.batchLimit > 0 && this._pending.length >= this.batchLimit) {
-      this.flush();
+      this._flushRegular();
       return;
     }
 
     this._scheduleFlush();
   }
 
+  _enqueuePhantom(event) {
+    let key = frameEventKey(event);
+    if (key) {
+      let existing = this._phantomPendingKeys.get(key);
+      if (typeof existing === 'number' && existing < this._phantomPending.length) {
+        this._phantomPending[existing] = event;
+        this._schedulePhantomFlush();
+        return;
+      }
+      this._phantomPendingKeys.set(key, this._phantomPending.length);
+    }
+
+    this._phantomPending.push(event);
+    if (this.batchLimit > 0 && this._phantomPending.length >= this.batchLimit) {
+      this._flushPhantom();
+      return;
+    }
+
+    this._schedulePhantomFlush();
+  }
+
   flush() {
+    this._flushRegular();
+    this._flushPhantom();
+  }
+
+  _flushRegular() {
     this._clearFlushTimer();
     let batch = this._pending;
     this._pending = [];
     this._pendingKeys.clear();
-    if (batch.length === 0)
-      return;
+    if (batch.length > 0)
+      this._dispatchToSubscribers(batch);
+  }
 
+  _flushPhantom() {
+    this._clearPhantomFlushTimer();
+    let batch = this._phantomPending;
+    this._phantomPending = [];
+    this._phantomPendingKeys.clear();
+    if (batch.length > 0)
+      this._dispatchToSubscribers(batch);
+  }
+
+  _dispatchToSubscribers(batch) {
     for (let subscriber of [ ...this._subscribers ]) {
       let events = filterForSubscriber(batch, subscriber);
       if (events.length === 0)
@@ -110,8 +167,11 @@ export class RuntimeEventGateway {
   close() {
     this.frameRuntime.off?.('event', this._onEvent);
     this._clearFlushTimer();
+    this._clearPhantomFlushTimer();
     this._pending = [];
     this._pendingKeys.clear();
+    this._phantomPending = [];
+    this._phantomPendingKeys.clear();
     this._subscribers.clear();
   }
 
@@ -119,7 +179,10 @@ export class RuntimeEventGateway {
     if (this._flushTimer != null)
       return;
 
-    this._flushTimer = setTimeout(() => this.flush(), this.batchIntervalMs);
+    this._flushTimer = setTimeout(() => {
+      this._flushTimer = null;
+      this._flushRegular();
+    }, this.batchIntervalMs);
     this._flushTimer.unref?.();
   }
 
@@ -128,6 +191,24 @@ export class RuntimeEventGateway {
       return;
     clearTimeout(this._flushTimer);
     this._flushTimer = null;
+  }
+
+  _schedulePhantomFlush() {
+    if (this._phantomFlushTimer != null)
+      return;
+
+    this._phantomFlushTimer = setTimeout(() => {
+      this._phantomFlushTimer = null;
+      this._flushPhantom();
+    }, this.phantomIntervalMs);
+    this._phantomFlushTimer.unref?.();
+  }
+
+  _clearPhantomFlushTimer() {
+    if (this._phantomFlushTimer == null)
+      return;
+    clearTimeout(this._phantomFlushTimer);
+    this._phantomFlushTimer = null;
   }
 }
 

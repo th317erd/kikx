@@ -137,6 +137,10 @@ export const kikxState = new ReactiveState({
   // popup report page-sized numbers.
   frameCountsBySessionID: {},
   frameFilters: null,
+  // Per-session per-participant visibility filters:
+  // { [sessionID]: { ['agent:id'|'user:id']: 'partial'|'none' } }. Missing keys
+  // mean full; a per-session map so switching sessions never leaks narrowing.
+  participantFiltersBySessionID: {},
   // Which surface descriptor the popup renders from (filter-system §6): null
   // = session (or grid with no session). The Inbox preset's Transition sets
   // 'inbox' and its Undo restores null — the setter lands with the preset

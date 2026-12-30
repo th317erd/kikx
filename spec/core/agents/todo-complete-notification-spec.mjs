@@ -212,7 +212,7 @@ test('completing a todo posts the coordinator notice frame; a notice failure nev
   };
   let nextTodo = 0;
   let store = new AgentTodoStore({ aeordb: createClient(), clock: () => 1000, idGenerator: () => `todo_${++nextTodo}` });
-  await store.addItem('agent_w', {
+  await store.addItem('agent_w', 'root', {
     title: 'Fix parser',
     notes: 'edge',
     definitionOfDone: 'ok',
@@ -245,7 +245,7 @@ test('completing a todo posts the coordinator notice frame; a notice failure nev
   assert.match(notice.content.text, /Coordinator validation required/);
 
   // Failure of the notice path must not fail the completion itself.
-  await store.addItem('agent_w', { title: 'Second', requiredProof: '', focus: true });
+  await store.addItem('agent_w', 'root', { title: 'Second', requiredProof: '', focus: true });
   let failingContext = { ...context, frameRuntime: { ...runtime, ensureSessionEntry: async () => { throw new Error('store offline'); } } };
   let second = await new TodoCompleteTool(failingContext).execute({ id: 'todo_2' });
   assert.equal(second.items.find((item) => item.id === 'todo_2').status, 'complete');

@@ -131,6 +131,7 @@ test('next-step surfaces todoListEmpty from the script when the list is empty', 
       agentTodoStore: { async getTodoState() { return { items: [] }; } },
     },
     agent: { id: agent.id },
+    session: { id: 'session_1' },
     isCoordinator: false,
   };
   let tools = createLoopTools(createLoopState(), ctx);
@@ -151,6 +152,7 @@ test('next-step omits the event when todos exist or no store is present', async 
   let withTodos = createLoopTools(createLoopState(), {
     services: { agentManager: manager, agentTodoStore: { async getTodoState() { return { items: [ { id: 't1' } ] }; } } },
     agent: { id: agent.id },
+    session: { id: 'session_1' },
     isCoordinator: false,
   });
   let r1 = await withTodos['next-step']({ to: 'p1' });
@@ -158,6 +160,7 @@ test('next-step omits the event when todos exist or no store is present', async 
   let noStore = createLoopTools(createLoopState(), {
     services: { agentManager: manager },
     agent: { id: agent.id },
+    session: { id: 'session_1' },
     isCoordinator: false,
   });
   let r2 = await noStore['next-step']({ to: 'p1' });

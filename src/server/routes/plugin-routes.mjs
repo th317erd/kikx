@@ -4,7 +4,7 @@
 // Returns false when the path is not under a plugin mount, so the built-in chain continues.
 
 
-import { readBoundedJsonBody } from './bounded-json-body.mjs';
+import { readBoundedJsonBody, writeBoundedJsonBodyFailure } from './bounded-json-body.mjs';
 import { handlePluginInstall } from './plugin-install-routes.mjs';
 import {
   managedPluginRoots,
@@ -224,7 +224,10 @@ export async function handlePluginRoutes({ request, response, url, context, json
   if (url.pathname === '/api/v1/plugins/updates' && request.method === 'POST') {
     await requireOperator(context, request, PLUGIN_ADMIN_ACTIONS.INVENTORY);
 
-    const body = await readBoundedJsonBody(request);
+    const parsedBody = await readBoundedJsonBody(request);
+    if (!parsedBody.ok)
+      return writeBoundedJsonBodyFailure(response, parsedBody);
+    const body = parsedBody.value;
     const packages = Array.isArray(body?.packages) ? body.packages : null;
     const badRequest = (message) => {
       response.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -390,7 +393,10 @@ export async function handlePluginRoutes({ request, response, url, context, json
       return true;
     }
 
-    let body = await readBoundedJsonBody(request);
+    const parsedBody = await readBoundedJsonBody(request);
+    if (!parsedBody.ok)
+      return writeBoundedJsonBodyFailure(response, parsedBody);
+    let body = parsedBody.value;
     let name = typeof body?.name === 'string' ? body.name.trim() : '';
     if (!name) {
       response.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });

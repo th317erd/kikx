@@ -14,6 +14,7 @@
 // a local predicate would answer "no frames match" while matching frames sat
 // unread on disk, and paging would walk raw rows instead of matches.
 
+import { hasParticipantFiltersForSession } from '../../shared/participant-frame-filters.mjs';
 import {
   FRAME_FILTER_CATEGORY_KEYS,
   FRAME_FILTER_GATE_KEYS,
@@ -134,6 +135,8 @@ export function stateHasFilters(state = {}) {
   if (state?.showDeletedSessions === true)
     return true;
   if (state?.frameFilters?.[DELETED_ROW.key] === true)
+    return true;
+  if (hasParticipantFiltersForSession(state, state?.selectedSessionID))
     return true;
 
   return !everyFilterOn(state?.frameFilters);

@@ -1,3 +1,0 @@
-# kikx
-
-kikx README

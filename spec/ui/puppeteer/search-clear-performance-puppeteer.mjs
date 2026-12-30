@@ -27,8 +27,10 @@ test('Puppeteer clearing search does not re-render every previously loaded page'
     await page.waitForSelector('kikx-frame-item', { timeout: 15000 });
     await new Promise((resolve) => setTimeout(resolve, 800));
 
-    // Load pages across the session rather than only the live tail. This is the
-    // shape that used to make clearing search rebuild every visited page.
+    // Move around the session. Under U1 scroll-time eviction, previously
+    // visited far pages are evicted instead of accumulating; the loaded set is
+    // bounded by the read-ahead band. Clearing search still must not rebuild
+    // every page the reader visited.
     for (let pageIndex of [ 0, 5, 10, 15, 20, 25, 30, 35, 38 ]) {
       await page.evaluate((index) => document.querySelector('kikx-chat-view')._scrollview.element.scrollToPage(index, { align: 'start', animate: false }), pageIndex);
       await new Promise((resolve) => setTimeout(resolve, 250));
@@ -37,7 +39,8 @@ test('Puppeteer clearing search does not re-render every previously loaded page'
       let scrollview = document.querySelector('kikx-chat-view')._scrollview;
       return { loadedPages: scrollview.element.metrics().loadedPages, mountedItems: scrollview.element.metrics().mountedItems };
     });
-    assert.ok(before.loadedPages > 4, `expected several loaded pages before search, got ${before.loadedPages}`);
+    assert.ok(before.loadedPages >= 2 && before.loadedPages <= 7,
+      `scroll-time eviction keeps loaded pages inside the read-ahead band (got ${before.loadedPages})`);
 
     let input = await page.$('.kikx-session-search input');
     await input.click();

@@ -1,6 +1,6 @@
 > **Current v3 documentation.** This page describes the unreleased third development revision. Source behavior wins if this page and the implementation differ.
 >
-> **Last verified:** 2026-10-27
+> **Last verified:** 2026-12-29
 
 # Observability
 

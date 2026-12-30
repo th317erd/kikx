@@ -12,7 +12,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { readBoundedJsonBody } from './bounded-json-body.mjs';
+import { readBoundedJsonBody, writeBoundedJsonBodyFailure } from './bounded-json-body.mjs';
 import { PLUGIN_ADMIN_ACTIONS, requireOperator } from './plugin-admin-policy.mjs';
 
 export async function handlePluginInstall({ request, response, context }) {
@@ -52,7 +52,10 @@ export async function handlePluginInstall({ request, response, context }) {
   }
 
   // Bounded: an install payload is {path} or {npm} — never both.
-  let body = await readBoundedJsonBody(request);
+  const parsedBody = await readBoundedJsonBody(request);
+  if (!parsedBody.ok)
+    return writeBoundedJsonBodyFailure(response, parsedBody);
+  let body = parsedBody.value;
   let pathInput = typeof body?.path === 'string' ? body.path.trim() : '';
   let npmInput = typeof body?.npm === 'string' ? body.npm : '';
   let target = '';

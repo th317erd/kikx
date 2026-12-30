@@ -24,7 +24,7 @@ after each one.** Every command is copy-pasteable; every claim is testable.
 | Repository | Role |
 |---|---|
 | `kikx` (this repo) | The application: runtime, server, browser client, bundled plugins, tests, docs. |
-| `aeor-web-components` | **Required at runtime** — the shared AEOR framework the client loads from `/vendor/...`. Clone it and point `AEOR_WEB_COMPONENTS_DIR` at it (its default is a hardcoded path on one machine). Remote: `git@github.com:th317erd/aeor-web-components.git`. |
+| `aeor-web-components` | **Required at runtime** — the shared AEOR framework the client loads from `/vendor/...`. Clone it and point `AEOR_WEB_COMPONENTS_DIR` at it (the default checks checkout-relative `vendor/`, `node_modules/`, and sibling checkouts; set the env key explicitly on any other host). Remote: `git@github.com:th317erd/aeor-web-components.git`. |
 | `kikx-docker` | Container/distribution implementation. Deployment lives here, not in this repo. Remote: `git@github.com:th317erd/kikx-docker.git`. |
 | `kikx-plugin-claude`, `-codex`, `-google`, `-miri`, `-ollama`, `-puppeteer` (and `-discord` on the laptop host) | Separate plugin repos, each cloneable on its own. Installed/developed as plugins against this app. |
 | `kikx2`, `kikx3` | **Other deployments of Kikx.** `kikx2` is a different agent's workspace and `kikx3` is the `kikx3.taraani.org` deploy target. If you are setting up your OWN instance, do not modify them; read [`docs/deploy-kikx3-taraani-20261114.md`](./docs/deploy-kikx3-taraani-20261114.md) before any deploy work. |
@@ -204,7 +204,6 @@ retired), so deployments should always select their intended driver explicitly.
 - `spec/` — unit, architecture, server, client, ownership, and browser coverage.
 - `docs/` — all current, roadmap, maintainer, operational, and historical
   documentation.
-- `old-app/` — archived legacy implementation; reference only.
 
 ## License
 

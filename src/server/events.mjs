@@ -15,8 +15,59 @@ export const DEFAULT_MAX_SSE_BUFFERED_BYTES = 1024 * 1024;
 // session/frame/type is retained, then flushed on a bounded cadence or when the
 // queue reaches its capacity, whichever happens first.
 export const DEFAULT_SSE_COALESCE_DELAY_MS = 500;
+// Phantom frames are transient live updates (thinking/delta); coalescing them
+// over a full second cuts wire bursts roughly in half while preserving the
+// latest state per frame. Regular commits/events keep the faster cadence.
+export const DEFAULT_SSE_PHANTOM_COALESCE_DELAY_MS = 1000;
 export const DEFAULT_SSE_COALESCE_LIMIT = 200;
 export const DEFAULT_SSE_HEARTBEAT_MS = 25_000;
+
+// Runtime SSE frames can be very large because the ollama provider stamps
+// every AgentThinking update with both the full accumulated text AND a
+// full-history `thinking.chunks` map (tens of KB per 500 ms update per active
+// agent). Browsers cannot drain that on a busy server; the response buffer
+// crosses the stall cap, the server destroys the stream, and the client loops
+// through Reconnecting forever. The client only reads `content.text` for live
+// thinking and never reads `thinking.chunks`, so strip the redundant wire-only
+// fields while leaving the durable frame untouched.
+export function compactRuntimeEventForSSE(event) {
+  if (!event || typeof event !== 'object')
+    return event;
+  let frame = event.frame;
+  if (!frame || typeof frame !== 'object' || !frame.content || typeof frame.content !== 'object')
+    return event;
+  let content = frame.content;
+  let thinking = content.thinking;
+  if (!thinking || typeof thinking !== 'object')
+    return event;
+
+  let hasChunks = Object.prototype.hasOwnProperty.call(thinking, 'chunks');
+  let isPhantomThinking = frame.type === 'AgentThinking'
+    && frame.phantom === true
+    && typeof content.text === 'string';
+  if (!hasChunks && !isPhantomThinking)
+    return event;
+
+  let compactThinking = { ...thinking };
+  delete compactThinking.chunks;
+  if (isPhantomThinking) {
+    // content.text already carries the full live thinking text; sending the
+    // same string again inside thinking.text doubles every phantom payload.
+    if (compactThinking.text === content.text)
+      delete compactThinking.text;
+  }
+
+  return {
+    ...event,
+    frame: {
+      ...frame,
+      content: {
+        ...content,
+        thinking: compactThinking,
+      },
+    },
+  };
+}
 
 export function streamRuntimeEvents({
   request,
@@ -59,7 +110,7 @@ export function streamRuntimeEvents({
       sessionID,
       onBatch: (events) => {
         for (let event of events)
-          writeSSE(response, event.type || 'message', event, maxBufferedBytes);
+          writeSSE(response, event.type || 'message', compactRuntimeEventForSSE(event), maxBufferedBytes);
       },
       // If the gateway drops this subscription, close the stream so the client
       // notices and reconnects; otherwise the socket would keep heartbeating
@@ -94,7 +145,7 @@ export function streamRuntimeEvents({
       pending = [];
       pendingKeys.clear();
       for (let queued of batch)
-        writeSSE(response, queued.type || 'message', queued, maxBufferedBytes);
+        writeSSE(response, queued.type || 'message', compactRuntimeEventForSSE(queued), maxBufferedBytes);
     };
     let scheduleFlush = () => {
       if (flushTimer != null)
@@ -105,7 +156,7 @@ export function streamRuntimeEvents({
     let enqueue = (event) => {
       localSeq += 1;
       if (!coalesce) {
-        writeSSE(response, event.type || 'message', event, maxBufferedBytes);
+        writeSSE(response, event.type || 'message', compactRuntimeEventForSSE(event), maxBufferedBytes);
         return;
       }
 

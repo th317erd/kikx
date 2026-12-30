@@ -16,6 +16,7 @@ import { hasSessionDeepLink } from './kikx-app-helpers.mjs';
 import { toggleDebugMode } from '../lib/debug-mode.mjs';
 import { loadServerVersion } from '../state/server-version.mjs';
 import { loadAccountTheme } from '../lib/theme.mjs';
+import { disposeSystemSettingsPluginsHooks } from '../state/system-settings-plugins.mjs';
 import { startScrollTelemetry } from '../lib/scroll-telemetry.mjs';
 import { toggleRawMarkdown } from '../lib/raw-markdown.mjs';
 import { flushComposerDraft, flushLocalComposerDraft } from './composer-drafts.mjs';
@@ -214,6 +215,7 @@ import {
 import { onMagicLinkSubmit, verifyMagicLink } from './kikx-auth.mjs';
 import { renderOutcomes, renderStats } from './render-stats.mjs';
 import { closeSidebarMenu } from './sidebar-menu.mjs';
+import { clearParticipantFilters, setParticipantFilter } from '../state/participant-filters.mjs';
 
 export class KikxApp extends HTMLElement {
   constructor() {
@@ -277,6 +279,9 @@ export class KikxApp extends HTMLElement {
     this._buildSessionGrid = (parentSessionID) => buildSessionGrid(this, parentSessionID);
     this._buildSessionSearch = () => buildSessionSearch(this);
     this._setFrameFilters = (next) => setFrameFilters(this, next);
+    this._setParticipantFilter = (participantOrKey, nextState, sessionID) =>
+      setParticipantFilter(this, participantOrKey, nextState, sessionID);
+    this._clearParticipantFilters = (sessionID) => clearParticipantFilters(this, sessionID);
     this._toggleShowDeleted = () => toggleShowDeleted(this);
     this._loadDeletedSessions = async () => loadDeletedSessions(this);
     this._buildThreadSection = (sessionID) => buildThreadSection(this, sessionID);
@@ -708,6 +713,7 @@ export class KikxApp extends HTMLElement {
     this._uninstallGlobalErrorCapture();
     this._disconnectRuntimeEvents();
     this._disconnectFrameListObserver();
+    disposeSystemSettingsPluginsHooks(this);
     this._cleanupReactiveBindings();
   }
 }

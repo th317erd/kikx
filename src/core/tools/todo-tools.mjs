@@ -23,6 +23,17 @@ class TodoTool extends PluginInterface {
     return manager || null;
   }
 
+  sessionID() {
+    let sessionID = normalizeOptionalString(
+      this.context.session?.id
+      || this.context.session?.sessionID
+      || this.context.frame?.sessionID,
+    );
+    if (!sessionID)
+      throw new Error(`${this.constructor.featureName} requires a session context`);
+    return sessionID;
+  }
+
   // Owner Vision 2026-12-21 (§3.3): todo tools stay self-first, and gain an
   // optional target-agent parameter guarded by the SAME mutation authority as
   // script-set/next-step (self, or a coordinator over descendants). A
@@ -63,11 +74,32 @@ class TodoTool extends PluginInterface {
 
     return targetID;
   }
+
+  // The end-turn gate reads context.todoState (a turn-start snapshot). Keep it
+  // current whenever this tool mutates or reads the agent's own list so an agent
+  // that plans/completes todos during the turn can exit task-complete honestly
+  // instead of being told total=0/open=N from the stale snapshot.
+  rememberTodoState(agentID, state) {
+    if (this.context?.agent?.id && this.context.agent.id === agentID) {
+      // ToolExecutionService executes against a shallow copy of the loop
+      // context, so replacing the property there would not reach the end-turn
+      // gate. Update the shared todoState object in place instead.
+      let current = this.context.todoState;
+      if (current && typeof current === 'object' && !Array.isArray(current)) {
+        for (let key of Object.keys(current))
+          delete current[key];
+        Object.assign(current, state);
+      } else {
+        this.context.todoState = { ...state };
+      }
+    }
+    return state;
+  }
 }
 
 const TARGET_AGENT_SCHEMA = {
   type: 'string',
-  description: 'Optional target agent id or exact name for this todo operation. Omit to act on your own list. A coordinator may target a descendant agent (mutation authority); any other target is refused.',
+  description: 'Optional target agent id or exact name for this todo operation in the current session. Omit to act on your own list. A coordinator may target a descendant agent (mutation authority); any other target is refused.',
 };
 
 const STRUCTURED_FIELDS_HELP = 'Structured step fields: owner, cwd, definitionOfDone, requiredProof, proof.';
@@ -75,7 +107,7 @@ const STRUCTURED_FIELDS_HELP = 'Structured step fields: owner, cwd, definitionOf
 export class TodoGetTool extends TodoTool {
   static featureName = 'todo-get';
   static displayName = 'Get todo list';
-  static description = 'Read your current Kikx agent todo list and focus.';
+  static description = 'Read your current Kikx agent todo list and focus for this session.';
   static frameType = 'TodoGetToolFrame';
   static inputSchema = {
     type: 'object',
@@ -84,17 +116,18 @@ export class TodoGetTool extends TodoTool {
     },
     additionalProperties: false,
   };
-  static help = 'Use todo-get to inspect your todo list (including nested child todos), and current focus. A coordinator may pass agent (id or exact name) to inspect a descendant agent\'s list.';
+  static help = 'Use todo-get to inspect your todo list for the current session (including nested child todos), and current focus. Lists are scoped per session, not shared across sessions. A coordinator may pass agent (id or exact name) to inspect a descendant agent\'s list in this session.';
 
   async _execute(params = {}) {
-    return await this.todoStore().getTodoState(await this.agentID(params));
+    let agentID = await this.agentID(params);
+    return this.rememberTodoState(agentID, await this.todoStore().getTodoState(agentID, this.sessionID()));
   }
 }
 
 export class TodoAddTool extends TodoTool {
   static featureName = 'todo-add';
   static displayName = 'Add todo item';
-  static description = 'Add a todo item to your Kikx agent todo list, optionally as a child of another todo item.';
+  static description = 'Add a todo item to your Kikx agent todo list for this session, optionally as a child of another todo item.';
   static frameType = 'TodoAddToolFrame';
   static inputSchema = {
     type: 'object',
@@ -139,7 +172,8 @@ export class TodoAddTool extends TodoTool {
   static help = 'Use todo-add to create a top-level todo or a child todo with parentID (nesting supported at any depth). Structured fields: owner, cwd, definitionOfDone, requiredProof. Set focus true when this is the next thing you should work on.';
 
   async _execute(params = {}) {
-    return await this.todoStore().addItem(await this.agentID(params), params);
+    let agentID = await this.agentID(params);
+    return this.rememberTodoState(agentID, await this.todoStore().addItem(agentID, this.sessionID(), params));
   }
 }
 
@@ -205,6 +239,7 @@ export class TodoUpdateTool extends TodoTool {
 
   async _execute(params = {}) {
     let agentID = await this.agentID(params);
+    let sessionID = this.sessionID();
     let completing = params.status === 'complete'
       || params.status === 'completed'
       || params.completed === true
@@ -219,14 +254,14 @@ export class TodoUpdateTool extends TodoTool {
         'id', 'itemID', 'item_id', 'parentID', 'parent_id', 'proof', 'evidence',
       ].includes(key));
       if (hasEdits)
-        await this.todoStore().updateItem(agentID, rest);
-      return await completeWithScriptGates(this, agentID, {
+        await this.todoStore().updateItem(agentID, sessionID, rest);
+      return await completeWithScriptGates(this, agentID, sessionID, {
         id: params.id,
         parentID: params.parentID,
         proof: params.proof ?? params.evidence,
       });
     }
-    return await this.todoStore().updateItem(agentID, params);
+    return this.rememberTodoState(agentID, await this.todoStore().updateItem(agentID, sessionID, params));
   }
 }
 
@@ -259,7 +294,7 @@ export class TodoCompleteTool extends TodoTool {
 
   async _execute(params = {}) {
     let agentID = await this.agentID(params);
-    return await completeWithScriptGates(this, agentID, params);
+    return await completeWithScriptGates(this, agentID, this.sessionID(), params);
   }
 }
 
@@ -287,7 +322,8 @@ export class TodoDeleteTool extends TodoTool {
   static help = 'Use todo-delete to remove an item that is obsolete or no longer relevant.';
 
   async _execute(params = {}) {
-    return await this.todoStore().deleteItem(await this.agentID(params), params);
+    let agentID = await this.agentID(params);
+    return this.rememberTodoState(agentID, await this.todoStore().deleteItem(agentID, this.sessionID(), params));
   }
 }
 
@@ -306,7 +342,8 @@ export class TodoClearTool extends TodoTool {
   static help = 'Use todo-clear only when the whole list is obsolete or the user asks you to clear it.';
 
   async _execute(params = {}) {
-    return await this.todoStore().clearTodoState(await this.agentID(params));
+    let agentID = await this.agentID(params);
+    return this.rememberTodoState(agentID, await this.todoStore().clearTodoState(agentID, this.sessionID()));
   }
 }
 
@@ -334,7 +371,8 @@ export class TodoFocusSetTool extends TodoTool {
   static help = 'Use todo-focus-set to deliberately choose the current todo item you are working on.';
 
   async _execute(params = {}) {
-    return await this.todoStore().setFocus(await this.agentID(params), params);
+    let agentID = await this.agentID(params);
+    return this.rememberTodoState(agentID, await this.todoStore().setFocus(agentID, this.sessionID(), params));
   }
 }
 
@@ -353,7 +391,8 @@ export class TodoFocusClearTool extends TodoTool {
   static help = 'Use todo-focus-clear when no todo item should be treated as your current focus.';
 
   async _execute(params = {}) {
-    return await this.todoStore().clearFocus(await this.agentID(params));
+    let agentID = await this.agentID(params);
+    return this.rememberTodoState(agentID, await this.todoStore().clearFocus(agentID, this.sessionID()));
   }
 }
 
@@ -422,7 +461,7 @@ async function advanceScriptStepIfScripted(tool, agentID, scriptedRecord = null,
 // §3.2): the focused TODO item is the step; only it may complete, children
 // must be complete first, declared requiredProof must be satisfied by recorded
 // proof, and completion advances focus + the script step together.
-async function completeWithScriptGates(tool, agentID, params = {}) {
+async function completeWithScriptGates(tool, agentID, sessionID, params = {}) {
   let store = tool.todoStore();
   let proof = normalizeOptionalString(params.proof ?? params.evidence);
   let scriptedRecord = await scriptedAgentRecord(tool, agentID);
@@ -430,17 +469,17 @@ async function completeWithScriptGates(tool, agentID, params = {}) {
     let input = { ...params };
     if (proof !== '')
       input.proof = proof;
-    let saved = await store.completeItem(agentID, input);
+    let saved = await store.completeItem(agentID, sessionID, input);
     let completedID = normalizeOptionalString(params.id || params.itemID || params.item_id);
     if (completedID !== '')
       await notifyTodoCompletion(tool, agentID, saved, completedID);
-    return saved;
+    return tool.rememberTodoState?.(agentID, saved) || saved;
   }
 
   let id = normalizeOptionalString(params.id || params.itemID || params.item_id);
   if (!id)
     throw new TypeError('todo-complete requires id');
-  let before = await store.getTodoState(agentID);
+  let before = await store.getTodoState(agentID, sessionID);
   let target = findTodoItem(before.items, id);
   if (!target) {
     let error = new Error(`Todo item not found: ${id}`);
@@ -472,7 +511,7 @@ async function completeWithScriptGates(tool, agentID, params = {}) {
     );
   }
 
-  let saved = await store.completeItem(agentID, {
+  let saved = await store.completeItem(agentID, sessionID, {
     ...params,
     id: target.id,
     advanceFocus: true,
@@ -483,7 +522,7 @@ async function completeWithScriptGates(tool, agentID, params = {}) {
     completedItemID: target.id,
   });
   await notifyTodoCompletion(tool, agentID, saved, target.id);
-  return saved;
+  return tool.rememberTodoState?.(agentID, saved) || saved;
 }
 
 async function notifyTodoCompletion(tool, targetAgentID, savedState, itemID) {

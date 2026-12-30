@@ -19,7 +19,7 @@ Two separate gaps, both closed by measurement.
 The client renders it at `src/client/components/kikx-question-frame.mjs:398-403`
 (`.kikx-update__summary`), normalises it at
 `src/client/state/questions-state.mjs:126-129`, and the server enforces it at
-`src/server/tools/ask-user-tool.mjs:48-52,82` and `:194-199`.
+`src/core/tools/ask-user-tool.mjs:51-56,85` and `:210-221`.
 
 But before this change, the only specs asserting `.kikx-update__summary` were
 mini-DOM ones: `spec/client/question-summary-spec.mjs:50,76` and

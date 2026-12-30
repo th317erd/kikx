@@ -108,3 +108,20 @@ export function onFrameContentToggle(item, event) {
     bindFrameSearchObserver(item);
   });
 }
+
+// Bind observers for every currently mounted frame item. Items that were
+// mounted before a search became active (or mounted from a cached page) never
+// ran the mount-time bind path, leaving their highlights stale after a DOM
+// mutation (U2). Called on page mounts and query transitions.
+export function bindMountedFrameSearchObservers(root) {
+  if (!root?.querySelectorAll)
+    return 0;
+  let bound = 0;
+  for (let item of root.querySelectorAll('kikx-frame-item')) {
+    if (typeof item._bindSearchObserver === 'function') {
+      item._bindSearchObserver();
+      bound++;
+    }
+  }
+  return bound;
+}

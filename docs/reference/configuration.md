@@ -44,7 +44,7 @@ The `.env` and JSON loaders used by development scripts are additive: they fill 
 | `/aeordb/url` | `AEORDB_URL` | legacy driver URL |
 | `/aeordb/token` | `AEORDB_TOKEN` | legacy driver token |
 
-Current environments explicitly select PostgreSQL. The source fallback for an unset driver remains AeorDB for compatibility.
+Current environments explicitly select PostgreSQL. The source fallback for an unset driver is SQLite.
 
 ## Agent context and compaction
 
@@ -59,16 +59,30 @@ Current environments explicitly select PostgreSQL. The source fallback for an un
 
 ### The trigger ratio cannot be satisfied on small windows
 
-Measured 2026-12-05. The trigger compares *total* context (fixed content plus
-history) against `window * ratio`. Fixed content alone — the system prompt,
-agent briefs and tool schemas — is 4,852 base tokens plus schemas, i.e. 6,612
-tokens with 4 tools exposed and 7,825 with 9.
+Measured 2026-12-05; crossover arithmetic corrected 2026-12-29. The trigger
+compares total context against `floor(hardLimit * ratio)`, where the shipped
+builder withholds only the **reserve remainder**
+(`hardLimit = window - max(0, reserve - overhead)`), not the whole reserve.
+Fixed content alone — the system prompt, agent briefs and tool schemas — is
+4,852 base tokens plus schemas, i.e. 6,612 tokens with 4 tools exposed and
+7,825 with 9.
 
-Since `0.3 * window == 6,612` at window **22,040**, any window below roughly
-22k is permanently above the trigger on fixed content alone: compaction fires
-on every turn and can never reach 30% fill. At the 16,384-token window measured,
-context was 6,789 tokens against a 4,915-token trigger — 41.4% of the window,
-over the line before any history exists.
+With the default reserve of 8,000 and overhead of 6,612 (4 tools), the reserve
+remainder is 1,388, so the trigger trips while
+`floor((window - 1,388) * 0.3) <= 6,612 + history`. Fixed content alone would
+last trip at window 23,431, but compaction requires a non-empty window, so any
+real session has some history: the first non-tripping window is **23,498**
+with a 1-token history frame (the formula counts serialized history: a
+1-token frame serializes to 20, so context is 6,612 + 20 = 6,632, as measured
+in the 2026-12-27 server-core audit errata) and rises to **23,832** at 120
+tokens of history
+(9 tools, overhead 7,825: 26,329 to 26,662). Any window below that crossover is
+permanently above the trigger: compaction fires on every turn and can never
+reach 30% fill. At the 16,384-token window measured, context was 6,789 tokens
+against a 4,915-token trigger — 41.4% of the window, over the line before any
+history exists. (4,915 = `floor(16,384 * 0.3)`, the window-based figure;
+the formula above yields `floor(14,996 * 0.3)` = 4,498 for the same window —
+either way the measured 6,789 is above the trigger.)
 
 The tool budget cannot fix this: `high`-graded tools are kept whole by design
 (a bot without `end-turn` is a trap), so the schema floor is 1,760 tokens, and
@@ -76,15 +90,15 @@ the system prompt and briefs are not gradeable per request.
 
 Three ways out, and this is an owner decision rather than a tuning change:
 
-1. **Operational floor** — do not run agents below ~22k windows. The trigger
-   then means what it says.
+1. **Operational floor** — do not run agents below the crossover windows. The
+   trigger then means what it says.
 2. **Redefine `high`** so fixed content can shrink below the floor, accepting
    that some tools stop being unconditionally available.
-3. **Document it** — accept >30% fill on sub-22k agents as intended behaviour
-   and say so here.
+3. **Document it** — accept >30% fill on sub-crossover agents as intended
+   behaviour and say so here.
 
-Until one is chosen, treat sub-22k windows as out of the intended operating
-envelope rather than as a tuning defect.
+Until one is chosen, treat windows below the crossover as out of the intended
+operating envelope rather than as a tuning defect.
 
 Positive-integer and ratio values are parsed and normalized during server composition.
 

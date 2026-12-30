@@ -76,12 +76,30 @@ function createClient(options = {}) {
         items.push({ path: filePath });
       }
 
+      let minBasename = typeof options?.minBasename === 'string' && options.minBasename.trim() !== ''
+        ? options.minBasename
+        : null;
+      let maxBasename = typeof options?.maxBasename === 'string' && options.maxBasename.trim() !== ''
+        ? options.maxBasename
+        : null;
+      if (minBasename != null || maxBasename != null) {
+        items = items.filter((item) => {
+          let name = item.path.split('/').pop() || '';
+          if (minBasename != null && name < minBasename)
+            return false;
+          if (maxBasename != null && name > maxBasename)
+            return false;
+          return true;
+        });
+      }
+
       // Match real AeorDB: basename-sorted (frame filenames are zero-padded order
-      // prefixes, so this is also chronological).
+      // prefixes, so this is also chronological), then full path.
+      let direction = options?.descending === true ? -1 : 1;
       items.sort((left, right) => {
         let leftName = left.path.split('/').pop();
         let rightName = right.path.split('/').pop();
-        return leftName.localeCompare(rightName);
+        return leftName.localeCompare(rightName) * direction;
       });
 
       let offset = options?.offset || 0;
@@ -481,6 +499,41 @@ test('FrameStore falls back to scanning when scheduled-frame search is unsupport
   assert.ok(aeordb.calls.some((call) => call.method === 'listDirectory'));
 });
 
+test('FrameStore scheduled fallback scans sessions and frames past the old 500 cap', async () => {
+  let aeordb = createClient();
+  let store = new FrameStore({ aeordb, rootPath: '/kikx' });
+  for (let index = 0; index < 501; index++) {
+    let id = `ses_${String(index).padStart(4, '0')}`;
+    aeordb.files.set(`/kikx/sessions/${id}/session.json`, { id, title: `Session ${id}`, updatedAt: index + 1 });
+  }
+  let target = 'ses_0500';
+  for (let order = 1; order <= 500; order++) {
+    let frameID = `frame_${order}`;
+    aeordb.files.set(`/kikx/sessions/${target}/interactions/int_1/frames/${String(order).padStart(16, '0')}-UserMessage-${frameID}.json`, {
+      id: frameID,
+      type: 'UserMessage',
+      sessionID: target,
+      interactionID: 'int_1',
+      order,
+      content: { text: `old ${order}` },
+    });
+  }
+  aeordb.files.set(`/kikx/sessions/${target}/interactions/int_1/frames/0000000000000501-UserMessage-later.json`, {
+    id: 'later',
+    type: 'UserMessage',
+    sessionID: target,
+    interactionID: 'int_1',
+    order: 501,
+    scheduledAt: 5000,
+    scheduledStatus: 'pending',
+    content: { text: 'later' },
+  });
+
+  let scheduledFrames = await store.listScheduledFrames();
+
+  assert.deepEqual(scheduledFrames.map((frame) => frame.id), [ 'later' ]);
+});
+
 test('FrameStore keeps stable frame order and exposes missing committed frames last', async () => {
   let aeordb = createClient();
   let store = new FrameStore({ aeordb, rootPath: '/kikx' });
@@ -612,6 +665,41 @@ test('FrameStore orders closed agent responses by close clock on reload', async 
   let frames = await store.listFrames('ses_1');
 
   assert.deepEqual(frames.map((frame) => frame.id), [ 'user_1', 'agent_1', 'user_2' ]);
+});
+
+test('FrameStore orders a closed EndTurnToolFrame report by its close clock on reload', async () => {
+  let aeordb = createClient();
+  let store = new FrameStore({ aeordb, rootPath: '/kikx' });
+
+  aeordb.files.set('/kikx/sessions/ses_1/interactions/int_1/frames/0000000000000001-EndTurnToolFrame-end_1.json', {
+    id: 'end_1',
+    type: 'EndTurnToolFrame',
+    order: 1,
+    createdClock: '0000000001000000-000000-runner',
+    updatedClock: '0000000009000000-000000-runner',
+    hidden: false,
+    content: { text: 'final answer', status: 'complete', turnReport: true },
+    state: {
+      lifecycle: {
+        status: 'closed',
+        closedClock: '0000000009000001-000000-runner',
+        closedAt: 9000001,
+      },
+    },
+  });
+  aeordb.files.set('/kikx/sessions/ses_1/interactions/int_1/frames/0000000000000002-ShellToolFrame-tool_1.json', {
+    id: 'tool_1',
+    type: 'ShellToolFrame',
+    order: 2,
+    createdClock: '0000000005000000-000000-runner',
+    updatedClock: '0000000005000000-000000-runner',
+    hidden: false,
+    content: { toolName: 'exec', phase: 'result', status: 'success', toolCallID: 'tc_1' },
+  });
+
+  let frames = await store.listFrames('ses_1');
+
+  assert.deepEqual(frames.map((frame) => frame.id), [ 'tool_1', 'end_1' ]);
 });
 
 test('FrameStore preserves frame load failures as visible non-persisted placeholders', async () => {

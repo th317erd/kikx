@@ -28,10 +28,19 @@ export class PluginInterface {
   async execute(params = {}) {
     this.params = params;
 
-    await Promise.race([
-      this.checkPermissions(params),
-      timeout(PERMISSION_TIMEOUT_MS, 'Permission check timed out after 10000ms'),
-    ]);
+    let timer = null;
+    let timeoutPromise = new Promise((_, reject) => {
+      // Not unref'd: a permission check that never settles must still be cut off
+      // by this timer. It is cleared in finally as soon as the race settles so a
+      // fast (or riskLevel 'none') tool does not leave a 10s handle alive.
+      timer = setTimeout(() => reject(new Error('Permission check timed out after 10000ms')), PERMISSION_TIMEOUT_MS);
+    });
+    try {
+      await Promise.race([ this.checkPermissions(params), timeoutPromise ]);
+    } finally {
+      if (timer)
+        clearTimeout(timer);
+    }
 
     return await this._execute(params);
   }
@@ -112,17 +121,3 @@ export class PluginInterface {
     return details;
   }
 }
-
-function timeout(ms, message) {
-  let timer = null;
-  let promise = new Promise((_, reject) => {
-    // Not unref'd: a permission check that never settles must still be cut off by this
-    // timer, and an unref'd timer lets the process exit instead of timing out.
-    timer = setTimeout(() => reject(new Error(message)), ms);
-  });
-  // Clear on settle either way. Without this the referenced timer keeps the process
-  // alive for its full duration after the race has already resolved - the mirror of the
-  // bug the unref removal fixed.
-  return promise.finally(() => { if (timer) clearTimeout(timer); });
-}
-

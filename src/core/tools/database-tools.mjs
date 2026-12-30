@@ -38,12 +38,12 @@ export class DatabaseSearchTool extends PluginInterface {
         type: 'integer',
         minimum: 1,
         maximum: MAX_SEARCH_LIMIT,
-        description: 'Maximum result count.',
+        description: 'Maximum results per page (default 20; max 1000).',
       },
       offset: {
         type: 'integer',
         minimum: 0,
-        description: 'Result offset.',
+        description: 'Result offset for pagination (default 0).',
       },
       maxMatchesPerResult: {
         type: 'integer',
@@ -70,7 +70,7 @@ export class DatabaseSearchTool extends PluginInterface {
     },
     additionalProperties: false,
   };
-  static help = `Use database-search to search AeorDB. Results include matches with fetch hints; pass those hints to database-fetch to read only the needed ranges. ${WHERE_SHAPE_HELP} Put structured filters in where, not query; query is text search.`;
+  static help = `Use database-search to search AeorDB. It always returns one page (default 20 results, offset 0) with has_more and next_offset; request the next page with the same query/where/path plus offset and limit. Results include matches with fetch hints; pass those hints to database-fetch to read only the needed ranges. ${WHERE_SHAPE_HELP} Put structured filters in where, not query; query is text search. If a search takes longer than the foreground wait it continues in the background and you will be woken with the result.`;
 
   async _execute(params = {}) {
     let aeordb = resolveAeorDB(this.context);
@@ -83,6 +83,8 @@ export class DatabaseSearchTool extends PluginInterface {
       path: search.path,
       query: search.query || null,
       where: search.where || null,
+      limit: search.limit,
+      offset: search.offset,
     });
   }
 }
@@ -214,6 +216,12 @@ export function formatSearchResponse(result, context = {}) {
       warnings.push(warning);
   }
 
+  let hasMore = Boolean(result?.has_more);
+  let limit = context.limit ?? null;
+  let offset = context.offset ?? 0;
+  let nextOffset = limit != null && (hasMore || (typeof result?.total_count === 'number' && result.total_count > offset + results.length))
+    ? offset + results.length
+    : null;
   return {
     path: context.path || null,
     query: context.query || null,
@@ -221,10 +229,14 @@ export function formatSearchResponse(result, context = {}) {
     ...(warnings.length ? { warnings } : {}),
     results,
     count: results.length,
-    has_more: Boolean(result?.has_more),
+    limit,
+    offset,
+    has_more: hasMore,
     total_count: result?.total_count ?? null,
+    next_offset: nextOffset,
     next_cursor: result?.next_cursor ?? null,
     prev_cursor: result?.prev_cursor ?? null,
+    pagination: 'Results are returned one page at a time; pass the same query/where/path with offset (and limit) to request the next page.',
     fetchTool: 'database-fetch',
     fetchInstructions: 'Use database-fetch with a result path plus a match.fetch hint. Include content_hash as if_content_hash or updated_at as if_updated_at when present.',
   };

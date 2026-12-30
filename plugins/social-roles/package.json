@@ -1,0 +1,14 @@
+{
+  "name": "kikx-plugin-social-roles",
+  "version": "0.1.0",
+  "description": "Generic social roles: prompt injection, authority metadata, and agent selection, extensible by other plugins",
+  "type": "module",
+  "license": "GPL-3.0-or-later",
+  "main": "index.mjs",
+  "engines": {
+    "node": ">=22"
+  },
+  "keywords": [
+    "kikx-plugin"
+  ]
+}

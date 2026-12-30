@@ -14,6 +14,10 @@ import { renderMarkdownToElement } from '../lib/markdown-renderer.mjs';
 import { highlightSearchMatches } from '../lib/search-highlight.mjs';
 import { frameMatchesQuery } from '../../shared/frame-window-filters.mjs';
 import {
+  participantFilterAllowsFrame,
+  participantFiltersForSession,
+} from '../../shared/participant-frame-filters.mjs';
+import {
   frameDisplayLabel,
   frameTimestamp,
 } from './frame-labels.mjs';
@@ -77,6 +81,7 @@ export class KikxFrameItem extends HTMLElement {
     this._compactView = null;
     this._contentParent = null;
     this._quickActions = null;
+    this._quickActionsBound = false;
     this._renderEpoch = 0;
     this._searchObserver = null;
     this._searchObserverRoot = null;
@@ -85,6 +90,7 @@ export class KikxFrameItem extends HTMLElement {
   }
 
   updateFrame(frame, appState = {}, options = {}) {
+    this._bindQuickActionRevealListeners();
     let nextFrame = frame || null;
     let nextAppState = appState || {};
     let nextKey = frameKey(nextFrame);
@@ -120,6 +126,7 @@ export class KikxFrameItem extends HTMLElement {
   }
 
   connectedCallback() {
+    this._bindQuickActionRevealListeners();
     if (!this._compactClickBound) {
       this._compactClickBound = true;
       this.addEventListener('click', this._onCompactClick);
@@ -301,6 +308,7 @@ export class KikxFrameItem extends HTMLElement {
       this._appendHoverTarget();
       this._metaElement = meta;
       this._contentElement = content;
+      this._quickActions = null;
       this._compact = compact;
       this._compactView = null;
       this._contentParent = this;
@@ -344,16 +352,11 @@ export class KikxFrameItem extends HTMLElement {
       if (content)
         this._highlightSearch(content);
       this._bindSearchObserver();
-      // Only frames whose subtree carries disclosures get the expand button —
-      // see quickActionSpecForFrame. A button with no <details> to toggle is
-      // a dead affordance: its handler iterates an empty list forever.
-      this._quickActions = buildFrameQuickActions(
-        frame,
-        document,
-        quickActionSpecForFrame(frame, this._frameTreeHasDetails()),
-      );
-      this.appendChild(this._quickActions);
-      syncExpandCollapseButton(this._quickActions);
+      // Quick actions are built on first reveal (hover/focus) — see
+      // _ensureQuickActions above. A rebuild after reveal restores the rail
+      // immediately rather than waiting for a fresh pointerenter.
+      if (this._quickActionsRevealed)
+        this._ensureQuickActions();
 
       return true;
     }, { frameID: frame.id, frameType: frame.type });
@@ -429,6 +432,47 @@ export class KikxFrameItem extends HTMLElement {
     // shared success status, which the generic tinted/status branch above would
     // otherwise clear again.
     applyFrameDelivery(this, frame);
+    this._applyParticipantVisibility(frame, this._appState);
+  }
+
+  // The Participants filter hides/shows mounted frames in place. Setting the
+  // host's hidden property uses the framework's authoritative [hidden] rule
+  // and keeps expansion/focus/content state alive instead of rebuilding rows.
+  applyParticipantFilters(appState = this._appState) {
+    if (!this._frame)
+      return;
+    if (appState)
+      this._appState = appState;
+    this._applyParticipantVisibility(this._frame, this._appState);
+  }
+
+  _applyParticipantVisibility(frame, appState) {
+    let sessionID = frame?.sessionID || appState?.selectedSessionID || '';
+    let filters = participantFiltersForSession(appState, sessionID);
+    this.hidden = !participantFilterAllowsFrame(frame, filters);
+  }
+
+  // TD5 (2026-12-27 UI perf): building Quote/Copy/Expand buttons + their SVG
+  // icons for every frame in a thread costs ~37 DOM nodes/frame. Build the
+  // rail lazily on first pointer/focus/keyboard reach; once built it updates
+  // in place exactly as before.
+  _bindQuickActionRevealListeners() {
+    if (this._quickActionsBound)
+      return;
+    this._quickActionsBound = true;
+    for (let eventName of [ 'pointerenter', 'mouseenter', 'focusin' ])
+      this.addEventListener(eventName, () => this._ensureQuickActions(), { passive: true });
+  }
+
+  _ensureQuickActions() {
+    this._quickActionsRevealed = true;
+    if (!this._frame || this._quickActions)
+      return this._quickActions;
+    let spec = quickActionSpecForFrame(this._frame, this._frameTreeHasDetails());
+    this._quickActions = buildFrameQuickActions(this._frame, document, spec);
+    this.appendChild(this._quickActions);
+    syncExpandCollapseButton(this._quickActions);
+    return this._quickActions;
   }
 
   _shouldCompact(frame) {
@@ -491,6 +535,8 @@ export class KikxFrameItem extends HTMLElement {
 
       this._reconcileFrameMeta(frame);
       reconcileFrameContent(this, frame);
+      this._highlightSearch(this._contentElement);
+      this._bindSearchObserver();
     }, { frameID: frame.id, frameType: frame.type });
   }
 

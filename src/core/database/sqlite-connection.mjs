@@ -328,6 +328,14 @@ export class SQLiteConnection extends DatabaseConnectionBase {
     let glob = options.glob || '**';
     let offset = Number.isInteger(options.offset) && options.offset > 0 ? options.offset : 0;
     let limit = Number.isInteger(options.limit) && options.limit >= 0 ? options.limit : null;
+    let includeTotal = options.includeTotal !== false;
+    let descending = options.descending === true;
+    let minBasename = typeof options.minBasename === 'string' && options.minBasename.trim() !== ''
+      ? options.minBasename
+      : null;
+    let maxBasename = typeof options.maxBasename === 'string' && options.maxBasename.trim() !== ''
+      ? options.maxBasename
+      : null;
     // substr() is 1-based: skip `base` chars plus the '/' boundary, leaving
     // the same relative path selectDocumentPaths hands to matchGlob. The
     // literal is a runtime-computed NUMBER, never caller text.
@@ -342,16 +350,29 @@ export class SQLiteConnection extends DatabaseConnectionBase {
       params.push(relStart);
       clauses.push('substr(path, ?) NOT LIKE \'%/%\'');
     }
+    if (minBasename != null) {
+      params.push(minBasename);
+      clauses.push('kikx_basename(path) >= ?');
+    }
+    if (maxBasename != null) {
+      params.push(maxBasename);
+      clauses.push('kikx_basename(path) <= ?');
+    }
 
     let where = clauses.join(' AND ');
     // The count runs WITHOUT page clauses: `total` is the unconditional match
-    // count (the paginate contract), independent of limit/offset.
-    let countRow = this.sqlite.prepare(`SELECT count(*) AS n FROM documents WHERE ${where}`).get(...params);
-    let total = Number(countRow?.n) || 0;
+    // count (the paginate contract), independent of limit/offset. Page-only
+    // callers pass includeTotal:false to avoid the extra scan.
+    let total = null;
+    if (includeTotal) {
+      let countRow = this.sqlite.prepare(`SELECT count(*) AS n FROM documents WHERE ${where}`).get(...params);
+      total = Number(countRow?.n) || 0;
+    }
 
     // Basename-then-path is compareByBasenameThenPath in SQL.
     let pageParams = [ ...params ];
-    let pageSql = `SELECT path FROM documents WHERE ${where} ORDER BY kikx_basename(path), path LIMIT ?`;
+    let direction = descending ? 'DESC' : 'ASC';
+    let pageSql = `SELECT path FROM documents WHERE ${where} ORDER BY kikx_basename(path) ${direction}, path ${direction} LIMIT ?`;
     pageParams.push(limit == null ? -1 : limit); // -1 = no limit (sqlite needs a LIMIT before OFFSET)
     if (offset > 0) {
       pageParams.push(offset);
@@ -359,7 +380,10 @@ export class SQLiteConnection extends DatabaseConnectionBase {
     }
 
     let rows = this.sqlite.prepare(pageSql).all(...pageParams);
-    return { items: rows.map((row) => ({ path: row.path })), total };
+    return {
+      items: rows.map((row) => ({ path: row.path })),
+      ...(includeTotal ? { total } : {}),
+    };
   }
 
   // The pre-pushdown path, kept verbatim as the fallback: fetch the whole
@@ -368,8 +392,27 @@ export class SQLiteConnection extends DatabaseConnectionBase {
   _listLegacy(prefix, options = {}) {
     let base = normalizePath(prefix);
     let matches = selectDocumentPaths(this._queryPaths(base), prefix, options);
+    if (typeof options.minBasename === 'string' && options.minBasename.trim() !== '') {
+      let min = options.minBasename;
+      matches = matches.filter((path) => {
+        let name = String(path).split('/').pop() || '';
+        return name >= min;
+      });
+    }
+    if (typeof options.maxBasename === 'string' && options.maxBasename.trim() !== '') {
+      let max = options.maxBasename;
+      matches = matches.filter((path) => {
+        let name = String(path).split('/').pop() || '';
+        return name <= max;
+      });
+    }
+    if (options.descending === true)
+      matches = matches.slice().reverse();
     let items = paginate(matches, options).map((key) => ({ path: key }));
-    return { items, total: matches.length };
+    return {
+      items,
+      ...(options.includeTotal === false ? {} : { total: matches.length }),
+    };
   }
 
   async *entries(prefix, options = {}) {

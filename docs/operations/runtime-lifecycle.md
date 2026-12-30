@@ -1,6 +1,6 @@
 > **Current v3 documentation.** This page describes the unreleased third development revision. Source behavior wins if this page and the implementation differ.
 >
-> **Last verified:** 2026-10-27
+> **Last verified:** 2026-12-29
 
 # Runtime lifecycle
 
@@ -53,15 +53,23 @@ Supervisors should parse the response and wait for `ready`, use a finite startup
 
 The runtime drains in this order:
 
-1. mark tool shutdown state so new work cannot begin;
-2. ask managed child processes to terminate with `SIGTERM`;
-3. allow in-process tool calls up to 30 seconds to finish;
-4. mark remaining tool calls interrupted with an explicit not-completed result;
-5. escalate remaining managed children to `SIGKILL` after 30 seconds, with a 35-second process-manager ceiling;
-6. flush the frame router and frame store, each behind a one-second bound;
-7. disconnect the frame runtime;
-8. close the database connection; and
-9. close the HTTP server and exit.
+1. stop the scheduled-frame worker so no new scheduled wakes begin;
+2. wait up to 60 seconds for active agent runs to finish
+   (`AGENT_RUN_SHUTDOWN_GRACE_MS`);
+3. shut down plugins (their sockets and timers) after agent runs drain;
+4. mark tool shutdown state so new work cannot begin;
+5. flush the frame router and frame store once (pre-drain), each behind a
+   10-second bound (`RUNTIME_FLUSH_SHUTDOWN_TIMEOUT_MS`);
+6. send `SIGTERM` to managed children and, concurrently, wait up to 30
+   seconds for in-process tool calls to finish;
+7. mark remaining tool calls interrupted with an explicit not-completed
+   result, and escalate remaining managed children to `SIGKILL` after 30
+   seconds with a 35-second process-manager ceiling;
+8. flush the frame router and frame store again (final pass, 10-second
+   bounds) to capture writes made during the drains;
+9. disconnect the frame runtime;
+10. close the database connection; and
+11. close the HTTP server and exit.
 
 Shutdown errors or timeouts result in a non-zero exit. Operators must not treat termination as evidence that every external side effect was reversed: an interrupted asynchronous tool may have performed work before its durable result was recorded.
 
@@ -73,6 +81,7 @@ Development wrappers (`scripts/dev-watch.mjs`, `scripts/start-kikx-dev.mjs`, and
 - `src/server/create-server.mjs`
 - `src/server/process-error-policy.mjs`
 - `src/server/shutdown.mjs`
+- `src/server/runtime-shutdown.mjs`
 - `src/server/routes/infra-routes.mjs`
 - `scripts/dev-watch.mjs`
 

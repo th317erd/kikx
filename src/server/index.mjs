@@ -1,19 +1,11 @@
 'use strict';
 
 import { createConfigStore, KIKX_HOST_PATH, KIKX_PORT_PATH } from '../core/config/index.mjs';
-import { shutdownPlugins } from '../core/plugins/plugin-loader.mjs';
 import { createServer } from './create-server.mjs';
 import { installProcessErrorPolicy } from './process-error-policy.mjs';
 import { shutdownHTTPServer } from './shutdown.mjs';
-import { SYSTEM_INTERRUPT_TOOL_MESSAGE } from '../core/tools/tool-execution-service.mjs';
-
-const TOOL_INFLIGHT_SHUTDOWN_GRACE_MS = 30_000;
-const CHILD_PROCESS_SHUTDOWN_GRACE_MS = 30_000;
-const CHILD_PROCESS_SHUTDOWN_TIMEOUT_MS = 35_000;
-// A 1s flush was too short for a busy frame store and dropped composer drafts
-// that were already queued when SIGTERM arrived. Flush once before the long tool
-// drains and again after them; the second pass catches writes made during drain.
-const RUNTIME_FLUSH_SHUTDOWN_TIMEOUT_MS = 10_000;
+import { shutdownRuntimeServices } from './runtime-shutdown.mjs';
+import { runStartupMain, startupStage } from './startup.mjs';
 
 let shuttingDown = false;
 let server;
@@ -50,21 +42,35 @@ for (let signal of [ 'SIGINT', 'SIGTERM' ]) {
 }
 
 async function main() {
-  let config = await createConfigStore({});
-  let host = await config.get(KIKX_HOST_PATH) || '127.0.0.1';
-  let port = Number.parseInt(await config.get(KIKX_PORT_PATH) || '3000', 10);
-  server = await createServer({ config });
+  let config = await startupStage('createConfigStore', () => createConfigStore({}));
+  let host = await startupStage('read config', async () => await config.get(KIKX_HOST_PATH) || '127.0.0.1');
+  let port = await startupStage('read config', async () => Number.parseInt(await config.get(KIKX_PORT_PATH) || '3000', 10));
+  server = await startupStage('createServer', () => createServer({ config }));
 
   // Wait for the best-effort auth bootstrap so the first-run admin magic link is
   // logged before the port opens (it never rejects; failures are swallowed).
-  await server.kikxContext?.get?.('authBootstrapPromise');
+  await startupStage('auth bootstrap', () => server.kikxContext?.get?.('authBootstrapPromise'));
 
-  server.listen(port, host, () => {
-    console.log(`Kikx listening on http://${host}:${port}`);
-  });
+  await startupStage('listen', () => new Promise((resolve, reject) => {
+    let onError = (error) => {
+      server.off?.('error', onError);
+      reject(error);
+    };
+    server.once('error', onError);
+    server.listen(port, host, () => {
+      server.off?.('error', onError);
+      console.log(`Kikx listening on http://${host}:${port}`);
+      resolve();
+    });
+  }));
 }
 
-await main();
+await runStartupMain({
+  main,
+  logger: console,
+  shutdown,
+  exit: (code) => process.exit(code),
+});
 
 async function shutdown(signal, exitCode = 0) {
 
@@ -86,118 +92,4 @@ async function shutdown(signal, exitCode = 0) {
   }
 
   process.exit(exitCode);
-}
-
-async function shutdownRuntimeServices(server) {
-  // Plugins close their own sockets and timers first: a Discord gateway left open
-  // holds the process alive past the shutdown deadline.
-  try {
-    let registry = server?.kikxContext?.has?.('pluginRegistry')
-      ? server.kikxContext.require('pluginRegistry')
-      : null;
-    if (registry)
-      await shutdownPlugins(registry);
-  } catch (error) {
-    console.warn('Plugin shutdown failed:', error.message);
-  }
-
-  let context = server.kikxContext;
-  if (!context)
-    return;
-
-  // Set the global signal first. Any tool request that has not durably marked
-  // itself as started will stay pending for boot recovery instead of starting
-  // during shutdown.
-  let shutdownState = context.require?.('toolShutdownState') || null;
-  try {
-    shutdownState?.begin?.();
-  } catch (error) {
-    console.error('Kikx tool shutdown signal failed:', error);
-  }
-
-  // Capture queued client/draft writes before waiting on long tool and process
-  // drains. The final pass below still captures writes made during those drains.
-  await flushRuntimeServices(context, 'pre-drain');
-
-  // Start asking managed command children to terminate while we await the
-  // in-process tool executions. Both drains share the same wall-clock window.
-  let processShutdown = Promise.resolve().then(async () => {
-    if (typeof context.require?.('processManager')?.shutdown !== 'function')
-      return null;
-    return await context.require('processManager').shutdown({
-      signal: 'SIGTERM',
-      forceSignal: 'SIGKILL',
-      forceAfterMS: CHILD_PROCESS_SHUTDOWN_GRACE_MS,
-      timeoutMS: CHILD_PROCESS_SHUTDOWN_TIMEOUT_MS,
-    });
-  }).catch((error) => {
-    console.error('Kikx process manager shutdown failed:', error);
-    return null;
-  });
-
-  try {
-    let result = shutdownState
-      ? await shutdownState.waitForInflight({ timeoutMS: TOOL_INFLIGHT_SHUTDOWN_GRACE_MS })
-      : { timedOut: false, remaining: [], waitedMS: 0 };
-    if (result.timedOut || result.remaining.length > 0) {
-      console.error(`Kikx shutdown left ${result.remaining.length} tool call(s) in flight after ${TOOL_INFLIGHT_SHUTDOWN_GRACE_MS}ms`);
-      let remaining = shutdownState.abandonRemaining?.() || result.remaining;
-      await context.require?.('toolExecutor')?.failInterruptedToolCalls?.(remaining, {
-        message: SYSTEM_INTERRUPT_TOOL_MESSAGE,
-      });
-    }
-  } catch (error) {
-    console.error('Kikx tool-call drain failed:', error);
-  }
-
-  try {
-    let result = await processShutdown;
-    if (result?.remaining > 0)
-      console.error(`Kikx shutdown left ${result.remaining} child process(es) running after ${CHILD_PROCESS_SHUTDOWN_TIMEOUT_MS}ms`);
-  } catch (error) {
-    console.error('Kikx child-process drain failed:', error);
-  }
-
-  await flushRuntimeServices(context, 'final');
-
-  try {
-    context.require?.('frameRuntime')?.disconnect?.();
-  } catch (error) {
-    console.error('Kikx frame runtime shutdown failed:', error);
-  }
-
-  try {
-    await context.require?.('db')?.close?.();
-  } catch (error) {
-    console.error('Kikx database shutdown failed:', error);
-  }
-}
-
-async function flushRuntimeServices(context, phase) {
-  try {
-    await withTimeout(
-      context.require?.('frameRouter')?.flush?.({ background: true }),
-      RUNTIME_FLUSH_SHUTDOWN_TIMEOUT_MS,
-    );
-    await withTimeout(
-      context.require?.('frameRuntime')?.frameStore?.flush?.(),
-      RUNTIME_FLUSH_SHUTDOWN_TIMEOUT_MS,
-    );
-  } catch (error) {
-    console.error(`Kikx runtime ${phase} flush failed:`, error);
-  }
-}
-
-async function withTimeout(promise, timeoutMS) {
-  if (!promise)
-    return null;
-
-  let timeout;
-  return await Promise.race([
-    promise,
-    new Promise((_, reject) => {
-      timeout = setTimeout(() => reject(new Error(`Timed out after ${timeoutMS}ms`)), timeoutMS);
-      timeout.unref?.();
-    }),
-  ]).finally(() => clearTimeout(timeout));
 }

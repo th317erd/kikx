@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -12,6 +13,11 @@ import puppeteer from 'puppeteer-core';
 import { findChromeExecutable } from '../../stagehand/stagehand-test-utils.mjs';
 
 const SPIKE_DIR = path.dirname(fileURLToPath(import.meta.url));
+// Do not write benchmark output back into the tracked checkout file: every run
+// would dirty the working tree. Override with KIKX_SPIKE_RESULTS_PATH; default
+// goes to a temp file outside the repo.
+const RESULTS_PATH = process.env.KIKX_SPIKE_RESULTS_PATH
+  || path.join(os.tmpdir(), 'kikx-spike-results.json');
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -108,9 +114,10 @@ test('P0 spike measures canvas vs HTML mini-card performance at 30 synchronized 
     console.log('=======================================================================\n');
 
     await fs.writeFile(
-      path.join(SPIKE_DIR, 'spike-results.json'),
+      RESULTS_PATH,
       JSON.stringify({ results, capturedAt: new Date().toISOString() }, null, 2),
     );
+    console.log(`Spike results written to ${RESULTS_PATH}`);
 
     for (let result of results) {
       assert.equal(result.cards, 30);

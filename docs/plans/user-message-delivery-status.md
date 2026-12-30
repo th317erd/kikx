@@ -1,6 +1,16 @@
 # UserMessage delivery status — neutral → success
 
-Status: **active plan only.** Nothing implemented. Implementation requires explicit owner authorization.
+Status: **SUPERSEDED — shipped.** Implemented at `0e44653a` (2026-11-01,
+`feat(client): user-message delivery status (neutral -> received)`), the same
+day this plan was written: the shipped key is `content.delivery` with the
+plan’s own §4 vocabulary `neutral`/`received` (not the "success" in the title),
+defaulted in `src/core/runtime/frame-runtime.mjs:51`, stamped `received` by the
+single writer `src/core/runtime/frame-runtime-prompts.mjs:101,112-113`,
+displayed by `applyFrameDelivery`
+(`src/client/components/frame-delivery-status.mjs:66`, called at
+`kikx-frame-item.mjs:434`), and pinned by
+`spec/core/runtime/user-message-delivery-spec.mjs`. Sections §1–§11 are design
+rationale for the landed code; nothing remains to implement.
 
 Date: 2026-11-01
 Baseline commit: `7106d306` (`docs(report): re-certify frame-window at 0bc14bf0 …`), tree clean.
@@ -30,9 +40,9 @@ message is "fed to the AI", at which point an update event is sent.
 - `src/client/components/kikx-frame-item.mjs:116` maps `UserMessage` → `kikx-user-message-frame`.
 
 ### 1.2 Where the "grey" comes from
-- The bubble has **no background of its own**. `.kikx-frame` (`app.css:881-918`) sets
+- The bubble has **no background of its own**. `.kikx-frame` (pre-split `app.css:881-918`; after the `8be6c75d` sheet split `app.css` is a 15-line `@import` stub — range retired, selector not re-located) sets
   `border: 1px solid #303941; background: #171b1f;`. `.kikx-frame--UserMessage`
-  (`app.css:678-680`) only sets `margin`; the second rule (`app.css:922-926`) only sets
+  (pre-split `app.css:678-680`) only sets `margin`; the second rule (pre-split `app.css:922-926`; same `8be6c75d` split as above) only sets
   `justify-self: end`. That shared grey shell is the "grey" in the request.
 
 ### 1.3 Existing status machinery (and why it cannot be reused as-is)
@@ -88,7 +98,7 @@ Do **not** build this feature on `recordModelPrompt`.
 ### 1.8 Transport reaches the browser
 - `frame-runtime-prompts.mjs:55-59` commits with `silent: true`; `silent` is read **only** by
   `src/core/routing/frame-router.mjs:41,56,171` to suppress *routing*, not publication.
-- `frame-runtime.mjs:706-716` emits `frame.updated` for any commit whose change operation is
+- `frame-runtime.mjs:706-716` (at `284c8fac`; the file is now 654 lines and the emitter moved) → `frame.updated` is now constructed at `src/core/runtime/frame-runtime-lifecycle.mjs:97`, which emits for any commit whose change operation is
   `'update'`; `src/server/events.mjs:156` and `runtime-event-gateway.mjs:122` coalesce/publish it;
   `src/client/components/kikx-runtime-events.mjs:117` consumes `frame.updated` →
   `queueFrameRuntimeEvent` → `kikx-frame-item.updateFrame()` → `_reconcile()`
@@ -106,12 +116,12 @@ Do **not** build this feature on `recordModelPrompt`.
 
 | Stage | File:line | Reads/writes the status? |
 |---|---|---|
-| User sends message | `frame-runtime.mjs:499` `appendUserMessage` → `#appendFrame` | writes it (new) |
+| User sends message | `frame-runtime.mjs:499` (at `8b4e5b35`; call site now `frame-runtime.mjs:430`) `appendUserMessage` → `#appendFrame` | writes it (new) |
 | Durable store | `frame-store-serialization.mjs:3` spread | persists it (no change) |
 | Engine normalizer | `frame-engine.mjs:627` `normalizeLifecycleState` | **must not** see it as terminal |
 | Router | `frame-router.mjs:41,56,171` | ignores it (silent semantics unchanged) |
 | Turn begins | `agent-route-frame-plugin.mjs:334` | **writes `success`** (new) |
-| Publication | `frame-runtime.mjs:706` → `events.mjs:156` | publishes `frame.updated` |
+| Publication | `frame-runtime.mjs:706` (at `284c8fac`) → `frame-runtime-lifecycle.mjs:97` → `events.mjs:156` | publishes `frame.updated` |
 | Client reduce | `kikx-runtime-events.mjs:117` | unchanged |
 | Frame item | `kikx-frame-item.mjs:421-451` | **must tint UserMessage** (new) |
 | Bubble | `kikx-user-message-frame.mjs` | renders in place (new) |
@@ -211,7 +221,7 @@ Open for the owner (only real authority questions):
 
 **P1 — server writes `neutral` at creation.**
 - Owned file: `src/core/runtime/frame-runtime.mjs` (`#appendUserMessage` / `buildUserMessageContent`
-  call site at `:499`).
+  call site at `:499` (now `frame-runtime.mjs:430`)).
 - Change: stamp `delivery: 'neutral'` on user-authored message content at creation.
 - Done: a new user message stores `content.delivery === 'neutral'`.
 - Revert: single file, single hunk.

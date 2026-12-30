@@ -397,8 +397,12 @@
   transform: translateX(0);
 }
 
+/* Minimized/compact tool rows are expandable too (they carry a visible DETAILS
+   disclosure), so they keep the same hover quick-action rail as every other
+   frame — including the Expand action. Hiding the whole rail here made the
+   most numerous frames the only ones with no quick actions on hover. */
 .kikx-frame--minimized .kikx-frame__quick-actions {
-  display: none;
+  display: grid;
 }
 
 /* The rail is painted outside its own card, so on the card being hovered it has

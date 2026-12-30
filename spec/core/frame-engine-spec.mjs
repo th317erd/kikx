@@ -93,6 +93,29 @@ test('FrameEngine sorts by stable frame creation order after later updates', () 
   assert.deepEqual(frames.toArray().map((frame) => frame.id), [ 'agent_1', 'user_1' ]);
 });
 
+test('FrameEngine sorts a closed EndTurnToolFrame report after its later tools', () => {
+  let now = 1_000;
+  let frames = new FrameEngine({
+    clock: () => now,
+    idGenerator: (() => {
+      let index = 0;
+      return () => `commit_${++index}`;
+    })(),
+  });
+  frames.merge([{ id: 'end_1', type: 'AgentMessage', hidden: true, content: { text: '', status: 'streaming' } }]);
+  now = 1_001;
+  frames.merge([{ id: 'tool_1', type: 'ShellToolFrame', hidden: false, content: { toolName: 'exec', phase: 'result', status: 'success', toolCallID: 'tc_1' } }]);
+  now = 1_002;
+  frames.merge([{
+    id: 'end_1',
+    type: 'EndTurnToolFrame',
+    hidden: false,
+    content: { text: 'final answer', status: 'complete', turnReport: true },
+  }]);
+
+  assert.deepEqual(frames.toArray().map((frame) => frame.id), [ 'tool_1', 'end_1' ]);
+});
+
 test('FrameEngine stamps frames with sortable created and updated clocks', () => {
   let now = 1_000;
   let frames = new FrameEngine({

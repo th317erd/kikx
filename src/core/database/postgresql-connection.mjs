@@ -5,28 +5,16 @@ import { DatabaseConnectionBase } from './database-connection-base.mjs';
 import { DatabaseError } from './database-error.mjs';
 import {
   applyMergePatch,
-  matchGlob,
   normalizePath,
-  paginate,
   pathBounds,
-  relativePath,
-  selectDocumentPaths,
 } from './document-utils.mjs';
 import {
-  ensureSearchIndexes,
   queryDocuments,
   searchDocuments,
 } from './postgresql-search.mjs';
 import { fetchDocumentRanges } from './document-ranges.mjs';
-
-const CREATE_DOCUMENTS_TABLE = [
-  'CREATE TABLE IF NOT EXISTS documents (',
-  '  path text PRIMARY KEY,',
-  '  body text NOT NULL,',
-  '  raw boolean NOT NULL DEFAULT false,',
-  '  updated_at bigint NOT NULL',
-  ')',
-].join('\n');
+import { ensurePostgresSchema } from './postgresql-schema.mjs';
+import { installPostgresListMethods } from './postgresql-list-methods.mjs';
 
 // PostgreSQL's jsonb rejects the \u0000 escape, and any body that isn't valid JSON makes
 // every `body::jsonb` query in the row's path range throw — which is how the scheduled-
@@ -48,17 +36,6 @@ function isParseableJson(text) {
     return false;
   }
 }
-
-// Range scan: `/` (0x2f) sorts before `0` (0x30), so every descendant of a
-// normalized prefix lives in `pathBounds(prefix)`. The explicit "C" collation
-// is required: the database default locale is not byte-ordered and would
-// otherwise break both the sentinel bound and the stream paging order.
-const DESCENDANT_QUERY = 'SELECT path FROM documents WHERE path COLLATE "C" >= $1 AND path COLLATE "C" < $2 ORDER BY path COLLATE "C"';
-// A simple glob is cheap to push into SQL. This matters most for session
-// listings: without it, finding `session.json` under /sessions scans every
-// nested frame path in every session before the JavaScript filter sees it.
-const DESCENDANT_QUERY_GLOB = 'SELECT path FROM documents WHERE path COLLATE "C" >= $1 AND path COLLATE "C" < $2 AND path COLLATE "C" LIKE $3 ESCAPE \'\\\' ORDER BY path COLLATE "C"';
-const STREAM_PAGE_SIZE = 500;
 
 // PostgreSQL document-store driver. `pg` is imported lazily inside connect() so
 // registering the driver never requires the optional dependency: booting an
@@ -146,13 +123,7 @@ export class PostgreSQLConnection extends DatabaseConnectionBase {
     try {
       let { Pool } = await import('pg');
       this.pool = new Pool(this.pgConfig);
-      await this.pool.query(CREATE_DOCUMENTS_TABLE);
-      this.trigram = await ensureSearchIndexes(this.pool);
-      // Feed keyset index (filter-system plan §10.1, measured 0.4ms vs 39ms
-      // for newest-first candidate pages): rides ORDER BY updated_at DESC
-      // with before/after cursors directly. Ensure-at-connect IS the
-      // migration for core schema (house pattern).
-      await this.pool.query('CREATE INDEX IF NOT EXISTS documents_updated_at_idx ON documents (updated_at DESC)');
+      this.trigram = await ensurePostgresSchema(this.pool);
       this._connected = true;
       return this;
     } catch (error) {
@@ -224,204 +195,17 @@ export class PostgreSQLConnection extends DatabaseConnectionBase {
   // push fully into SQL (C collation bounds, LIKE from globToSQLLike — the
   // same safe shapes DESCENDANT_QUERY_GLOB already uses); LIMIT fetches one
   // past the ask so hasMore is honest.
-  // COUNTS SQL PUSHDOWN (owner 2026-12-06: counts must aggregate in the
-  // database — millions of frames expected). The type lives in the filename's
-  // middle segment; split_part parses it natively. Range + glob + session
-  // prefixes + type inclusion all push into SQL; empty clauses admit nothing
-  // (admit-parity with the JS walker's Set membership checks).
-  async countFrameDocumentTypes(options = {}) {
-    const base = normalizePath(options.base || '/kikx/sessions');
-    const prefixes = options.sessionPrefixes == null ? null : options.sessionPrefixes;
-    const params = [];
-    let clauses = [];
 
-    if (Array.isArray(prefixes) && prefixes.length === 0) {
-      clauses.push('0 = 1');
-    } else {
-      const rangeBase = Array.isArray(prefixes) && prefixes.length === 1 ? normalizePath(prefixes[0]) : base;
-      params.push(...pathBounds(rangeBase));
-      clauses.push('path COLLATE "C" >= $1', 'path COLLATE "C" < $2');
-      if (Array.isArray(prefixes) && prefixes.length > 1) {
-        const parts = prefixes.map((prefix) => {
-          params.push(`${prefix}%`);
-          return `path LIKE $${params.length} ESCAPE '\\'`;
-        });
-        clauses.push(`(${parts.join(' OR ')})`);
-      }
-      const globLike = globToSQLLike(options.glob);
-      if (globLike) {
-        params.push(globLike);
-        clauses.push(`path COLLATE "C" LIKE $${params.length} ESCAPE '\\'`);
-      }
-    }
 
-    const TYPE_EXPR = `split_part(split_part(path,'/',-1),'-',2)`;
-    if (Array.isArray(options.types)) {
-      if (options.types.length === 0) {
-        clauses.push('0 = 1');
-      } else {
-        const parts = options.types.map((value) => {
-          params.push(value);
-          return `$${params.length}`;
-        });
-        clauses.push(`${TYPE_EXPR} IN (${parts.join(', ')})`);
-      }
-    }
 
-    const sql = `SELECT ${TYPE_EXPR} AS type, count(*)::int AS n FROM documents WHERE ${clauses.join(' AND ')} GROUP BY 1`;
-    const result = await this.pool.query(sql, params);
-    return result.rows.map((row) => ({ type: row.type, n: Number(row.n) }));
-  }
 
-  async listByUpdated(prefix, options = {}) {
-    const base = normalizePath(prefix);
-    const params = [ ...pathBounds(base) ];
-    const clauses = [ 'path COLLATE "C" >= $1', 'path COLLATE "C" < $2' ];
 
-    const globLike = globToSQLLike(options.glob);
-    if (globLike) {
-      params.push(globLike);
-      clauses.push(`path COLLATE "C" LIKE $${params.length} ESCAPE '\\'`);
-    }
-    if (options.before != null) {
-      params.push(Number(options.before));
-      clauses.push(`updated_at < $${params.length}`);
-    }
-    if (options.after != null) {
-      params.push(Number(options.after));
-      clauses.push(`updated_at > $${params.length}`);
-    }
 
-    const wantsLimit = Number.isFinite(options.limit);
-    if (wantsLimit) {
-      params.push(Math.floor(options.limit) + 1);
-    }
 
-    const sql = `SELECT path, updated_at FROM documents WHERE ${clauses.join(' AND ')} `
-      + `ORDER BY updated_at DESC${wantsLimit ? ` LIMIT $${params.length}` : ''}`;
-    const result = await this.pool.query(sql, params);
 
-    let rows = result.rows.map((row) => ({
-      path: row.path,
-      // int8 columns arrive as strings from pg — the feed's cursors are numbers.
-      updated_at: Number(row.updated_at) || 0,
-    }));
 
-    const hasMore = wantsLimit && rows.length > options.limit;
-    if (hasMore)
-      rows = rows.slice(0, options.limit);
 
-    return { items: rows, hasMore };
-  }
 
-  // LIST SQL PUSHDOWN (2026-12-08): range + recursive + glob + basename order
-  // + LIMIT + OFFSET all execute inside the database, so a page costs one
-  // indexed range scan plus a bounded sort — never two full fetches of the
-  // directory's entire path set. The cost this removes was measured live: a
-  // 126,620-frame session paid a FIXED ~5.5s per frame-page request
-  // (DESCENDANT_QUERY_GLOB has no LIMIT; selectDocumentPaths sorted and
-  // paginate() sliced in JS afterwards), and the frame-counts walker re-ran
-  // that fetch in 1,000-path pages — >120s, timing out. f211a644 pushed COUNTS
-  // down; this is the PAGE half. Admission matches on the path RELATIVE to
-  // the base — the exact string selectDocumentPaths feeds matchGlob — via
-  // globToPGRegexSource, so parity with the shared reference is by
-  // construction (spec/core/database/list-pushdown-spec.mjs pins it). On ANY
-  // error the proven legacy path serves the answer instead (house pattern:
-  // pushdown first, walker as fallback).
-  async list(prefix, options = {}) {
-    try {
-      return await this._listPushdown(prefix, options);
-    } catch (_error) {
-      return await this._listLegacy(prefix, options);
-    }
-  }
-
-  async _listPushdown(prefix, options = {}) {
-    let base = normalizePath(prefix);
-    let recursive = options.recursive === true;
-    let glob = options.glob || '**';
-    let offset = Number.isInteger(options.offset) && options.offset > 0 ? options.offset : 0;
-    let limit = Number.isInteger(options.limit) && options.limit >= 0 ? options.limit : null;
-    // substr() is 1-based: skip `base` chars plus the '/' boundary, leaving
-    // the same relative path selectDocumentPaths hands to matchGlob. The
-    // literal is a runtime-computed NUMBER, never caller text.
-    let relStart = base.length + 2;
-
-    let params = [ ...pathBounds(base) ];
-    let clauses = [ 'path COLLATE "C" >= $1', 'path COLLATE "C" < $2' ];
-    let globSource = globToPGRegexSource(glob);
-    if (globSource != null) {
-      params.push(`^(?:${globSource})$`);
-      clauses.push(`substr(path, ${relStart}) ~ $${params.length}`);
-    }
-    if (!recursive)
-      clauses.push(`substr(path, ${relStart}) NOT LIKE '%/%'`);
-
-    let where = clauses.join(' AND ');
-    // The count runs WITHOUT page clauses: `total` is the unconditional match
-    // count (the paginate contract), independent of limit/offset.
-    let countRow = (await this.pool.query(`SELECT count(*)::int AS n FROM documents WHERE ${where}`, params)).rows[0];
-
-    // Basename-then-path is compareByBasenameThenPath in SQL; COLLATE "C"
-    // keeps byte order identical to the JS comparison (frame basenames are
-    // ASCII by construction: order-prefix, type, uuid).
-    let pageParams = [ ...params ];
-    let pageSql = `SELECT path FROM documents WHERE ${where} `
-      + `ORDER BY split_part(path, '/', -1) COLLATE "C", path COLLATE "C"`;
-    if (limit != null) {
-      pageParams.push(limit);
-      pageSql += ` LIMIT $${pageParams.length}`;
-    } else if (offset > 0) {
-      pageSql += ' LIMIT ALL';
-    }
-    if (offset > 0) {
-      pageParams.push(offset);
-      pageSql += ` OFFSET $${pageParams.length}`;
-    }
-
-    let rows = (await this.pool.query(pageSql, pageParams)).rows;
-    return { items: rows.map((row) => ({ path: row.path })), total: Number(countRow?.n) || 0 };
-  }
-
-  // The pre-pushdown path, kept verbatim as the fallback: fetch EVERY matching
-  // path in C-collation order, then select + sort + slice in JS. Correct, but
-  // O(directory) per call — exactly the cost this change removes.
-  async _listLegacy(prefix, options = {}) {
-    let base = normalizePath(prefix);
-    let globLike = globToSQLLike(options.glob);
-    let result = globLike
-      ? await this.pool.query(DESCENDANT_QUERY_GLOB, [ ...pathBounds(base), globLike ])
-      : await this.pool.query(DESCENDANT_QUERY, pathBounds(base));
-    let matches = selectDocumentPaths(result.rows.map((row) => row.path), prefix, options);
-    let items = paginate(matches, options).map((key) => ({ path: key }));
-    return { items, total: matches.length };
-  }
-
-  async *entries(prefix, options = {}) {
-    let base = normalizePath(prefix);
-    let recursive = options.recursive === true;
-    let glob = options.glob || '**';
-    let offset = Number.isInteger(options.offset) && options.offset > 0 ? options.offset : 0;
-    let limit = Number.isInteger(options.limit) && options.limit >= 0 ? options.limit : null;
-
-    let seen = 0;
-    let yielded = 0;
-    for await (let key of this._iteratePaths(base)) {
-      let relative = relativePath(base, key);
-      if (!recursive && relative.includes('/'))
-        continue;
-      if (!matchGlob(relative, glob))
-        continue;
-
-      if (seen++ < offset)
-        continue;
-      if (limit != null && yielded >= limit)
-        return;
-
-      yielded++;
-      yield { path: key };
-    }
-  }
 
   async search(request = {}) {
     return searchDocuments(this.pool, request, { trigram: this.trigram });
@@ -429,6 +213,24 @@ export class PostgreSQLConnection extends DatabaseConnectionBase {
 
   async query(request = {}) {
     return queryDocuments(this.pool, request);
+  }
+
+  // Specialized boot-recovery lookup backed by documents_process_live_idx and
+  // documents_process_pending_wake_idx. Returns null for non-default roots so
+  // ProcessStore falls back to the generic structured query.
+  async listProcessRecoveryPaths(rootPath = '/kikx') {
+    if (normalizePath(rootPath) !== '/kikx')
+      return null;
+    let params = [ ...pathBounds('/kikx/sessions') ];
+    let scope = 'path COLLATE "C" >= $1 AND path COLLATE "C" < $2 '
+      + "AND path LIKE '/kikx/sessions/%/processes/%.json' AND raw = false ";
+    let live = 'SELECT path FROM documents WHERE ' + scope
+      + 'AND (body::jsonb -> \'status\') IN (\'"running"\'::jsonb, \'"suspended"\'::jsonb)';
+    let pending = 'SELECT path FROM documents WHERE ' + scope
+      + 'AND (body::jsonb -> \'wakeOnCompletion\') IS DISTINCT FROM \'null\'::jsonb '
+      + 'AND (body::jsonb -> \'wakeFrameID\') = \'null\'::jsonb';
+    let result = await this.pool.query(`(${live}) UNION (${pending})`, params);
+    return result.rows.map((row) => row.path);
   }
 
   async getRanges(items, options = {}) {
@@ -546,29 +348,12 @@ export class PostgreSQLConnection extends DatabaseConnectionBase {
     return merged;
   }
 
-  // Page the ordered descendant keys so a consumer never materializes the whole
-  // table (and can stop early after N yields).
-  async *_iteratePaths(base) {
-    let offset = 0;
-    while (true) {
-      let result = await this.pool.query(
-        `${DESCENDANT_QUERY} LIMIT $3 OFFSET $4`,
-        [ ...pathBounds(base), STREAM_PAGE_SIZE, offset ],
-      );
-      for (let row of result.rows)
-        yield row.path;
-
-      if (result.rows.length < STREAM_PAGE_SIZE)
-        return;
-
-      offset += result.rows.length;
-    }
-  }
 }
 
-import { globToPGRegexSource, globToSQLLike } from './glob-sql.mjs';
+import { globToSQLLike } from './glob-sql.mjs';
 // Re-export: the connection spec and older importers read it from here.
 export { globToSQLLike };
+installPostgresListMethods(PostgreSQLConnection.prototype);
 
 function notFound(path) {
   return new DatabaseError(`Database document not found: ${path}`, { status: 404, code: 'not_found' });

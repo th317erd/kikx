@@ -77,6 +77,17 @@ export class ScriptFromPlanTool extends PluginInterface {
     return store;
   }
 
+  sessionID() {
+    let sessionID = normalizeOptionalString(
+      this.context.session?.id
+      || this.context.session?.sessionID
+      || this.context.frame?.sessionID,
+    );
+    if (!sessionID)
+      throw new TypeError('script-from-plan requires a session context');
+    return sessionID;
+  }
+
   async targetAgentID(params = {}) {
     let selfID = normalizeOptionalString(this.context.agent?.id);
     let reference = normalizeOptionalString(params.agent || params.agentID || params.agent_id);
@@ -124,13 +135,14 @@ export class ScriptFromPlanTool extends PluginInterface {
     });
 
     let store = this.todoStore();
+    let sessionID = this.sessionID();
     let seeded = false;
     try {
       if (params.replaceTodos !== false)
-        await store.clearTodoState(targetAgentID);
+        await store.clearTodoState(targetAgentID, sessionID);
 
       for (let entry of compiled.todos) {
-        await store.addItem(targetAgentID, {
+        await store.addItem(targetAgentID, sessionID, {
           id: entry.id,
           title: entry.title,
           notes: entry.notes,
@@ -141,7 +153,7 @@ export class ScriptFromPlanTool extends PluginInterface {
           ...(entry.parentID ? { parentID: entry.parentID } : {}),
         });
       }
-      await store.setFocus(targetAgentID, { id: compiled.firstTodoID });
+      await store.setFocus(targetAgentID, sessionID, { id: compiled.firstTodoID });
       seeded = true;
     } catch (error) {
       if (error && typeof error === 'object' && !error.status)

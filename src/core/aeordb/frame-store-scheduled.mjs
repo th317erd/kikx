@@ -4,6 +4,7 @@ import { pathsFromItems, readJSONFiles } from './aeordb-file-utils.mjs';
 import { FrameStoreCommitBase } from './frame-store-commit.mjs';
 import { normalizeLimit, normalizeOffset, shouldFallbackToScheduledFrameScan, isPendingScheduledFrame, uniqueStrings } from './frame-store-normalizers.mjs';
 import { compareScheduledFrameOrder } from './frame-store-ordering.mjs';
+import { encodeSegment } from './frame-store-paths.mjs';
 
 export class FrameStoreScheduledBase extends FrameStoreCommitBase {
   async listScheduledFrames(options = {}) {
@@ -59,14 +60,57 @@ export class FrameStoreScheduledBase extends FrameStoreCommitBase {
   }
 
   async listScheduledFramesFallback({ limit, offset }) {
-    let sessions = await this.listSessions({ limit: 500, offset: 0 });
     let frames = [];
+    let seenFrameIDs = new Set();
 
-    for (let session of sessions) {
-      let sessionFrames = await this.listFrames(session.id, { limit: 500, offset: 0 });
-      for (let frame of sessionFrames) {
-        if (isPendingScheduledFrame(frame))
+    for await (let session of this.iterateSessions({ pageSize: 200, includeDeleted: true })) {
+      if (!session?.id)
+        continue;
+
+      let interactionsPath = `${this.rootPath}/sessions/${encodeSegment(session.id)}/interactions`;
+      let frameOffset = 0;
+      let pageSize = 1000;
+
+      while (true) {
+        let paths;
+        try {
+          paths = await this.listDirectoryPaths(interactionsPath, {
+            depth: -1,
+            glob: '**/frames/*.json',
+            limit: pageSize,
+            offset: frameOffset,
+          });
+        } catch (error) {
+          if (error?.status === 404)
+            break;
+          throw error;
+        }
+
+        if (paths.length === 0)
+          break;
+
+        let reads = await readJSONFiles(this.aeordb, paths, {
+          fallbackOnBatchError: true,
+          continueOnError: true,
+        });
+        for (let read of reads) {
+          if (read.error)
+            continue;
+
+          let frame = read.value;
+          if (!isPendingScheduledFrame(frame))
+            continue;
+          if (frame.id && seenFrameIDs.has(frame.id))
+            continue;
+
+          if (frame.id)
+            seenFrameIDs.add(frame.id);
           frames.push(frame);
+        }
+
+        if (paths.length < pageSize)
+          break;
+        frameOffset += paths.length;
       }
     }
 

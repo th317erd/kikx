@@ -207,24 +207,25 @@ test('cwd tools mutate only the calling agent session cwd', async () => {
   ]);
 });
 
-test('todo tools mutate only the calling agent todo list', async () => {
+test('todo tools mutate only the calling agent todo list in the calling session', async () => {
   let calls = [];
   let todoStore = {
-    async getTodoState(agentID) {
-      calls.push({ method: 'getTodoState', agentID });
-      return { agentID, items: [], focus: null };
+    async getTodoState(agentID, sessionID) {
+      calls.push({ method: 'getTodoState', agentID, sessionID });
+      return { agentID, sessionID, items: [], focus: null };
     },
-    async addItem(agentID, input) {
-      calls.push({ method: 'addItem', agentID, input });
-      return { agentID, items: [ { id: 'todo_1', title: input.title, children: [] } ], focus: null };
+    async addItem(agentID, sessionID, input) {
+      calls.push({ method: 'addItem', agentID, sessionID, input });
+      return { agentID, sessionID, items: [ { id: 'todo_1', title: input.title, children: [] } ], focus: null };
     },
-    async setFocus(agentID, input) {
-      calls.push({ method: 'setFocus', agentID, input });
-      return { agentID, items: [], focus: { itemID: input.id, childID: null, name: 'Build', setAt: 1 } };
+    async setFocus(agentID, sessionID, input) {
+      calls.push({ method: 'setFocus', agentID, sessionID, input });
+      return { agentID, sessionID, items: [], focus: { itemID: input.id, childID: null, name: 'Build', setAt: 1 } };
     },
   };
   let context = {
     agent: { id: 'agent_1', name: 'Coder' },
+    session: { id: 'ses_1' },
     services: { agentTodoStore: todoStore },
   };
 
@@ -232,11 +233,12 @@ test('todo tools mutate only the calling agent todo list', async () => {
   let addResult = await new TodoAddTool(context).execute({ title: 'Build', focus: true });
   let focusResult = await new TodoFocusSetTool(context).execute({ id: 'todo_1' });
 
-  assert.deepEqual(getResult, { agentID: 'agent_1', items: [], focus: null });
+  assert.deepEqual(getResult, { agentID: 'agent_1', sessionID: 'ses_1', items: [], focus: null });
   assert.equal(addResult.items[0].title, 'Build');
   assert.equal(focusResult.focus.itemID, 'todo_1');
   assert.deepEqual(calls.map((call) => call.method), [ 'getTodoState', 'addItem', 'setFocus' ]);
   assert.deepEqual(calls.map((call) => call.agentID), [ 'agent_1', 'agent_1', 'agent_1' ]);
+  assert.deepEqual(calls.map((call) => call.sessionID), [ 'ses_1', 'ses_1', 'ses_1' ]);
 });
 
 test('ReadFileTool reads local files through the file access service', async () => {

@@ -32,7 +32,10 @@ import {
 } from '../state/kikx-state.mjs';
 import { applySessionViewScope } from '../state/session-view-filters.mjs';
 import { frameFilterSearchParams } from '../lib/frame-filters.mjs';
-import { loadClientComponentDescriptors } from './frame-component-registry.mjs';
+import {
+  loadClientComponentDescriptors,
+  takeBootClientComponents,
+} from './frame-component-registry.mjs';
 import { clampPreviewCount, chunkSessionIDs } from './chat-view-model.mjs';
 import { refreshSubSessionCards } from './kikx-sub-session-frame.mjs';
 import { createThinkingBuffer } from '../state/thinking-state.mjs';
@@ -228,10 +231,21 @@ export async function loadTeams(app) {
 
 export async function loadClientComponents(app) {
   try {
-    let result = await getJSON(app, '/api/v1/client-components');
-    let components = await loadClientComponentDescriptors(result.data?.components || []);
+    let bootComponents = takeBootClientComponents();
+    let rawComponents = bootComponents;
+    if (!rawComponents) {
+      let result = await getJSON(app, '/api/v1/client-components');
+      rawComponents = result.data?.components || [];
+    }
+    let components = await loadClientComponentDescriptors(rawComponents);
+    // TD3 (2026-12-27 UI perf): first descriptor load is part of boot — the
+    // startup loaders already repaint the shell, and force-re-syncing the
+    // thread here rebuilt every mounted frame item a second time. Only later
+    // inventory changes (plugin.changed) need the forced thread refresh.
+    let firstLoad = Object.keys(app._state.clientComponentsByKind || {}).length === 0;
     setClientComponents(components, app._state);
-    app._syncFrameThread(app._state.selectedSessionID, { force: true });
+    if (!firstLoad)
+      app._syncFrameThread(app._state.selectedSessionID, { force: true });
   } catch (error) {
     app._state.clientComponentStatus = 'error';
     app._state.status = error.message;

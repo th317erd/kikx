@@ -32,9 +32,17 @@ const IGNORED_SEGMENTS = new Set([
   '.stagehand',
   'coverage',
   'node_modules',
-  'old-app',
 ]);
 const START_COMMAND = [ process.execPath, [ 'scripts/start-kikx-dev.mjs' ] ];
+// owner ruling (2026-12-27 perf audit): recursive tree stats do not need to run
+// every second; five seconds keeps reload latency imperceptible while removing
+// continuous filesystem churn.
+export const WATCH_POLL_INTERVAL_MS = 5000;
+// Graceful shutdown can wait for an active agent turn plus in-flight tool and
+// child-process drains before the server exits. Killing the process group after
+// 3s cut those drains short and produced 'Interrupted by system' tool failures.
+// Keep this comfortably above the server's 30s agent/tool/process bounds.
+export const GRACEFUL_STOP_TIMEOUT_MS = 150_000;
 
 let currentChild = null;
 let shuttingDown = false;
@@ -112,7 +120,7 @@ async function main() {
   console.log(`[dev-watch] Watching ${watchEntries.join(', ')} for changes... (Ctrl+C to stop)`);
 
   while (!shuttingDown) {
-    await sleep(1000);
+    await sleep(WATCH_POLL_INTERVAL_MS);
 
     if (currentChild && hasChildExited(currentChild) && !shuttingDown) {
       console.log('[dev-watch] Kikx exited unexpectedly -- restarting...');
@@ -204,7 +212,7 @@ async function stopChild(child, options = {}) {
   child._devWatchStopping = true;
   signalChildGroup(child, 'SIGTERM');
 
-  if (!options.force && await waitForExit(child, 3000))
+  if (!options.force && await waitForExit(child, GRACEFUL_STOP_TIMEOUT_MS))
     return;
 
   signalChildGroup(child, 'SIGKILL');

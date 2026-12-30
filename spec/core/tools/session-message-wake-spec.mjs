@@ -124,6 +124,7 @@ test('session-message without wake posts and starts nobody', async () => {
   assert.equal(result.posted, true, 'the message is still posted');
   assert.equal(result.wake, undefined, 'no wake field when wake was not asked for');
   assert.equal(result.wokeAgentIDs, undefined, 'and nobody is reported as woken');
+  assert.equal(result.frame.content.agentWakeHandled, undefined, 'a plain post is not marked wake-handled');
 });
 
 test('session-message with wake starts the mentioned agent with that exact text', async () => {
@@ -145,6 +146,7 @@ test('session-message with wake starts the mentioned agent with that exact text'
   assert.equal(wake.targetAgentID, 'worker', 'the wake is directed at the worker, not broadcast');
   assert.equal(wake.hidden, true, 'the wake stays hidden so it does not enter model context');
   assert.equal(wake.content.text, text, 'the instruction is the text a person saw posted');
+  assert.equal(result.frame.content.agentWakeHandled, true, 'the visible card is marked as wake-handled so routing does not start the target a second time');
 });
 
 test('the posted instruction is visible to a person and names the recipient', async () => {

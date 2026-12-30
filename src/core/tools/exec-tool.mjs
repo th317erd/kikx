@@ -11,6 +11,9 @@ export class ExecTool extends PluginInterface {
   static frameType = 'ShellToolFrame';
   static clientComponent = builtInToolComponent('kikx-shell-tool-use');
   static riskLevel = 'none';
+  // ProcessManager already returns a completed or async-process result within
+  // the shared ShellTool grace window; bypass the generic tool timeout fallback.
+  static managesOwnAsync = true;
   static inputSchema = {
     type: 'object',
     properties: {

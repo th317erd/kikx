@@ -103,6 +103,28 @@ class EndTurnSummaryAgent extends AgentInterface {
   }
 }
 
+class EndTurnReasonOnlyAgent extends AgentInterface {
+  async ask(_prompt, options = {}) {
+    return options.tools['end-turn']({ reason: 'blocked' });
+  }
+}
+
+class EndTurnDeferralSummaryAgent extends AgentInterface {
+  async ask(_prompt, options = {}) {
+    return options.tools['end-turn']({
+      summary: 'Should I continue reading src/core/plugins/agent-interface.mjs as planned?',
+      reason: 'blocked',
+    });
+  }
+}
+
+class PhantomAgentMessageThenEndTurnAgent extends AgentInterface {
+  async *ask(_prompt, options = {}) {
+    yield { type: 'AgentMessage', phantom: true, content: { text: 'working' } };
+    return options.tools['end-turn']({ summary: 'Finished after phantom message.' });
+  }
+}
+
 class ContinueTurnAgent extends AgentInterface {
   async ask(_prompt, options = {}) {
     return options.tools['continue-turn']({
@@ -211,6 +233,20 @@ class ScriptFinalizingAgent extends AgentInterface {
     return [{
       type: 'finalize',
       content: { text: 'script final answer' },
+    }];
+  }
+}
+
+class ScriptFinalizingReportAgent extends AgentInterface {
+  createAgentLoopScript() {
+    return [{
+      type: 'finalize',
+      content: {
+        text: 'Report details.',
+        summary: 'Report summary.',
+        details: 'Report details.',
+        turnReport: true,
+      },
     }];
   }
 }
@@ -967,6 +1003,114 @@ test('a failed coordinator notice does not prevent the final end-turn report', a
   assert.match(warnings[0], /store unavailable/);
 });
 
+function noticeLoopHarness({ failFlush = false } = {}) {
+  let child = {
+    id: 'ses_child',
+    parentSessionID: 'ses_parent',
+    participantAgentIDs: [ 'agent_1' ],
+    coordinatorAgentID: 'agent_1',
+  };
+  let parent = {
+    id: 'ses_parent',
+    participantAgentIDs: [ 'agent_2' ],
+    coordinatorAgentID: 'agent_2',
+  };
+  let postedFrames = [];
+  let sequence = [];
+  let sessions = new Map([ [ child.id, child ], [ parent.id, parent ] ]);
+  let agentManager = { async getAgent(id) { return { id, isCoordinator: true, enabled: true, createdAt: 1 }; } };
+  let runtime = {
+    services: { agentManager },
+    async ensureSessionEntry(id) {
+      return {
+        session: sessions.get(id) || null,
+        frameEngine: id === parent.id
+          ? {
+            merge(frames) {
+              postedFrames.push(...frames);
+              sequence.push('notice');
+              return frames;
+            },
+          }
+          : { merge: (frames) => frames },
+      };
+    },
+    getSession(id) {
+      return sessions.get(id) || null;
+    },
+    frameStore: {
+      async flush() {
+        if (failFlush) throw new Error('store unavailable');
+      },
+    },
+    syncSessionManifestFromEngine() {},
+    nextClockStamp() {
+      return { at: 123, clock: null };
+    },
+    idGenerator() {
+      return 'notice-frame';
+    },
+  };
+  return { child, runtime, postedFrames, sequence };
+}
+
+test('a reason-only scripted end-turn dispatches the coordinator notice', async () => {
+  let { child, runtime, postedFrames, sequence } = noticeLoopHarness();
+  let outputs = [];
+  for await (let output of new EndTurnReasonOnlyAgent().run(baseLoopParams({
+    agent: { id: 'agent_1', name: 'Worker', behaviorScript: 'SCRIPT s\nEND' },
+    session: child,
+    services: { frameRuntime: runtime },
+  }))) {
+    outputs.push(output);
+    sequence.push(output.type);
+  }
+
+  assert.deepEqual(outputs.map((output) => output.type), [ 'AgentMessage', 'Done' ]);
+  assert.deepEqual(sequence, [ 'AgentMessage', 'notice', 'Done' ]);
+  assert.equal(postedFrames.length, 1);
+  assert.equal(postedFrames[0].sessionID, 'ses_parent');
+  assert.match(postedFrames[0].content.text, /Exit reason: blocked/);
+});
+
+test('a deferral-suppressed end-turn report still dispatches the coordinator notice', async () => {
+  let { child, runtime, postedFrames, sequence } = noticeLoopHarness();
+  let outputs = [];
+  for await (let output of new EndTurnDeferralSummaryAgent().run(baseLoopParams({
+    agent: { id: 'agent_1', name: 'Worker', behaviorScript: 'SCRIPT s\nEND' },
+    session: child,
+    services: { frameRuntime: runtime },
+  }))) {
+    outputs.push(output);
+    sequence.push(output.type);
+  }
+
+  assert.deepEqual(outputs.map((output) => output.type), [ 'SuppressFinalFrame', 'Done' ]);
+  assert.equal(outputs[1].content.status, 'respond-and-continue');
+  assert.deepEqual(sequence, [ 'SuppressFinalFrame', 'notice', 'Done' ]);
+  assert.equal(postedFrames.length, 1);
+  assert.match(postedFrames[0].content.text, /Should I continue reading/);
+  assert.match(postedFrames[0].content.text, /Exit reason: blocked/);
+});
+
+test('a failed coordinator notice on a suppressed end-turn logs and still ends the turn', async () => {
+  let { child, runtime } = noticeLoopHarness({ failFlush: true });
+  let warnings = [];
+  let outputs = await collect(new EndTurnDeferralSummaryAgent().run(baseLoopParams({
+    agent: { id: 'agent_1', name: 'Worker', behaviorScript: 'SCRIPT s\nEND' },
+    session: child,
+    services: {
+      frameRuntime: runtime,
+      logger: { warn(message) { warnings.push(message); } },
+    },
+  })));
+
+  assert.deepEqual(outputs.map((output) => output.type), [ 'SuppressFinalFrame', 'Done' ]);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /Unable to notify the coordinator/);
+  assert.match(warnings[0], /store unavailable/);
+});
+
 test('AgentInterface base loop ends the turn silently for end-turn with no text and handles stop', async () => {
   // `end-turn` with no text is the replacement for the removed silence tool:
   // the loop finalizes with an empty final frame and no visible report.
@@ -1269,6 +1413,16 @@ test('AgentInterface self-configuration tools fail loud for invalid input', asyn
 });
 
 
+test('a phantom AgentMessage does not suppress a later end-turn final frame', async () => {
+  let outputs = await collect(new PhantomAgentMessageThenEndTurnAgent().run(baseLoopParams()));
+
+  assert.deepEqual(outputs.map((output) => output.type),
+    [ 'AgentMessage', 'EndTurnToolFrame', 'Done' ]);
+  assert.equal(outputs[0].phantom, true, 'the phantom frame itself still reaches the consumer');
+  assert.match(outputs[1].content.summary, /Finished after phantom message\./);
+  assert.equal(outputs[2].content.status, 'finalized');
+});
+
 test('AgentInterface base loop supports script-level finalization', async () => {
   assert.deepEqual(await collect(new ScriptFinalizingAgent().run(baseLoopParams())), [
     {
@@ -1283,6 +1437,18 @@ test('AgentInterface base loop supports script-level finalization', async () => 
       },
     },
   ]);
+});
+
+test('a script finalize carrying a turn report commits as EndTurnToolFrame', async () => {
+  let outputs = await collect(new ScriptFinalizingReportAgent().run(baseLoopParams()));
+
+  assert.equal(outputs[0].type, 'EndTurnToolFrame',
+    'turnReport:true must route through the Update card descriptor, not plain AgentMessage');
+  assert.equal(outputs[0].content.turnReport, true);
+  assert.equal(outputs[0].content.summary, 'Report summary.');
+  assert.equal(outputs[0].content.details, 'Report details.');
+  assert.equal(outputs[1].type, 'Done');
+  assert.equal(outputs[1].content.status, 'finalized');
 });
 
 test('AgentInterface base loop fails loud for missing primitives and invalid script steps', async () => {

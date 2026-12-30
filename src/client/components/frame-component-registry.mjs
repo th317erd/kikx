@@ -3,6 +3,20 @@
 import { isClientComponentKind } from '../../shared/client-component-kinds.mjs';
 
 let loadedModuleURLs = new Set();
+let bootClientComponents = null;
+
+// Boot fetches the plugin inventory once to decide whether a plugin replaces
+// the main app. Hand that same payload to the mounted shell's descriptor load
+// instead of issuing a second identical request (client-lane C2).
+export function setBootClientComponents(components) {
+  bootClientComponents = Array.isArray(components) ? components : null;
+}
+
+export function takeBootClientComponents() {
+  let components = bootClientComponents;
+  bootClientComponents = null;
+  return components;
+}
 
 // G22: module URLs were only ever added to this set. Descriptor URLs can carry
 // cache-busting query strings across reloads, so the set can grow for the life

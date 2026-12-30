@@ -1,6 +1,11 @@
 'use strict';
 
-import { selectMainAppDescriptor } from './components/frame-component-registry.mjs';
+import {
+  selectMainAppDescriptor,
+  setBootClientComponents,
+} from './components/frame-component-registry.mjs';
+
+const BOOT_DESCRIPTOR_TIMEOUT_MS = 4000;
 
 // The server's plugin inventory is read before the main application module is
 // imported. A plugin may replace the shell by registering a `main-app` descriptor;
@@ -10,10 +15,18 @@ import { selectMainAppDescriptor } from './components/frame-component-registry.m
 async function boot() {
   let mainAppURL = '';
   try {
-    let response = await fetch('/api/v1/client-components', { credentials: 'same-origin' });
+    let signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+      ? AbortSignal.timeout(BOOT_DESCRIPTOR_TIMEOUT_MS)
+      : undefined;
+    let response = await fetch('/api/v1/client-components', {
+      credentials: 'same-origin',
+      ...(signal ? { signal } : {}),
+    });
     if (response.ok) {
       let body = await response.json().catch(() => null);
-      mainAppURL = selectMainAppDescriptor(body?.data?.components || [])?.moduleURL || '';
+      let components = body?.data?.components || [];
+      setBootClientComponents(components);
+      mainAppURL = selectMainAppDescriptor(components)?.moduleURL || '';
     }
   } catch (_error) {
     mainAppURL = '';

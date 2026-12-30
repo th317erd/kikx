@@ -211,6 +211,37 @@ test('ProcessManager.rehydrate preserves a completed process and its wake marker
   assert.equal(record.wakeCompletionOutputID, 'OUT9');
 });
 
+test('ProcessManager.rehydrate loads durable stdio lazily for completed processes', async () => {
+  let aeordb = createClient();
+  let processStore = new ProcessStore({ aeordb });
+  let dir = await scratch('kikx-process-lazy-stdio-spec-');
+  let stdoutPath = path.join(dir, 'stdout.txt');
+  let stderrPath = path.join(dir, 'stderr.txt');
+  await fsp.writeFile(stdoutPath, 'completed output');
+  await fsp.writeFile(stderrPath, '');
+  await processStore.saveRecord(seedRecord({ status: 'completed', exitCode: 0, stdoutPath, stderrPath }));
+  await fsp.rm(dir, { recursive: true, force: true });
+
+  let reads = 0;
+  let originalReadStdio = processStore.readStdio.bind(processStore);
+  processStore.readStdio = async (record) => {
+    reads++;
+    return await originalReadStdio(record);
+  };
+  let { manager } = createManager(aeordb);
+  manager.processStore = processStore;
+
+  await manager.rehydrate();
+  assert.equal(reads, 0, 'completed historical records do not load stdio at boot');
+  let record = manager.requireProcess('PROC1', 'agent_1');
+  assert.equal(record.durableStdout, undefined);
+
+  let read = await manager.read({ processID: 'PROC1', _agentID: 'agent_1' });
+  assert.equal(reads, 1);
+  assert.equal(read.content, 'completed output');
+  assert.equal(record.durableStdout, 'completed output');
+});
+
 test('recoverPendingWakes reschedules an unconsumed completed wake exactly once and skips a consumed one', async () => {
   let aeordb = createClient();
   let processStore = new ProcessStore({ aeordb });
@@ -368,4 +399,46 @@ async function scratch(prefix) {
 
 after(async () => {
   await Promise.all(SCRATCH.splice(0).map((dir) => fsp.rm(dir, { recursive: true, force: true })));
+});
+
+test('ProcessManager lazily loads a historical process by session for status and read', async () => {
+  let aeordb = createClient();
+  let processStore = new ProcessStore({ aeordb });
+  let dir = await scratch('kikx-process-lazy-record-spec-');
+  let stdoutPath = path.join(dir, 'stdout.txt');
+  let stderrPath = path.join(dir, 'stderr.txt');
+  await fsp.writeFile(stdoutPath, 'old output');
+  await fsp.writeFile(stderrPath, '');
+  await processStore.saveRecord(seedRecord({ status: 'completed', exitCode: 0, stdoutPath, stderrPath }));
+  await fsp.rm(dir, { recursive: true, force: true });
+
+  // Simulate a grown workspace where boot recovery selects only active/pending
+  // records and the 71k historical completed records stay on disk.
+  let recoveryStore = {
+    ...processStore,
+    listRecoveryRecords: async () => [],
+    loadRecord: processStore.loadRecord.bind(processStore),
+    readStdio: processStore.readStdio.bind(processStore),
+  };
+  let { manager } = createManager(aeordb);
+  manager.processStore = recoveryStore;
+
+  await manager.rehydrate();
+  assert.equal(manager.processes.size, 0);
+
+  let status = await manager.status({
+    processID: 'PROC1',
+    _agentID: 'agent_1',
+    _sessionID: 'ses_1',
+  });
+  assert.equal(status.processID, 'PROC1');
+  assert.equal(status.status, 'completed');
+  assert.equal(manager.processes.size, 1);
+
+  let read = await manager.read({
+    processID: 'PROC1',
+    _agentID: 'agent_1',
+    _sessionID: 'ses_1',
+  });
+  assert.equal(read.content, 'old output');
 });

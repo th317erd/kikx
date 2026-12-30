@@ -68,6 +68,7 @@ const SCRIPTED_AGENT = {
 function toolContext(store, { agent = SCRIPTED_AGENT, agentManager = null } = {}) {
   return {
     agent,
+    session: { id: 'session_1' },
     agentTodoStore: store,
     agentManager,
     services: { agentTodoStore: store, ...(agentManager ? { agentManager } : {}) },
@@ -91,7 +92,7 @@ function fakeAdvanceManager() {
 
 test('todo items carry owner, cwd, definitionOfDone, requiredProof, and proof', async () => {
   let store = createStore();
-  let added = await store.addItem('agent_1', {
+  let added = await store.addItem('agent_1', 'session_1', {
     title: 'Ship parser fix',
     notes: 'Fix the edge case',
     owner: 'agent_worker',
@@ -106,10 +107,10 @@ test('todo items carry owner, cwd, definitionOfDone, requiredProof, and proof', 
   assert.equal(item.requiredProof, 'Focused spec green');
   assert.equal(item.proof, '');
 
-  let completed = await store.completeItem('agent_1', { id: item.id, proof: 'spec output: 12/12 pass' });
+  let completed = await store.completeItem('agent_1', 'session_1', { id: item.id, proof: 'spec output: 12/12 pass' });
   assert.equal(completed.items[0].proof, 'spec output: 12/12 pass');
 
-  let updated = await store.updateItem('agent_1', {
+  let updated = await store.updateItem('agent_1', 'session_1', {
     id: item.id,
     owner: 'agent_other',
     cwd: '/other',
@@ -123,7 +124,7 @@ test('todo items carry owner, cwd, definitionOfDone, requiredProof, and proof', 
   assert.equal(updated.items[0].requiredProof, 'New proof');
   assert.equal(updated.items[0].proof, 'New evidence');
 
-  let reloaded = await store.getTodoState('agent_1');
+  let reloaded = await store.getTodoState('agent_1', 'session_1');
   assert.equal(reloaded.items[0].owner, 'agent_other');
   assert.equal(reloaded.items[0].requiredProof, 'New proof');
 });
@@ -138,30 +139,30 @@ test('completing the focused item auto-advances focus depth-first (children then
   store.idGenerator = () => `t${++next}`;
 
   // P (milestone) with children C1, C2; sibling S.
-  await store.addItem('agent_1', { id: 'P', title: 'Milestone P' });
-  await store.addItem('agent_1', { id: 'C1', title: 'Step C1', parentID: 'P' });
-  await store.addItem('agent_1', { id: 'C2', title: 'Step C2', parentID: 'P' });
-  await store.addItem('agent_1', { id: 'S', title: 'Step S' });
+  await store.addItem('agent_1', 'session_1', { id: 'P', title: 'Milestone P' });
+  await store.addItem('agent_1', 'session_1', { id: 'C1', title: 'Step C1', parentID: 'P' });
+  await store.addItem('agent_1', 'session_1', { id: 'C2', title: 'Step C2', parentID: 'P' });
+  await store.addItem('agent_1', 'session_1', { id: 'S', title: 'Step S' });
 
-  await store.setFocus('agent_1', { id: 'C1' });
-  let afterC1 = await store.completeItem('agent_1', { id: 'C1', advanceFocus: true });
+  await store.setFocus('agent_1', 'session_1', { id: 'C1' });
+  let afterC1 = await store.completeItem('agent_1', 'session_1', { id: 'C1', advanceFocus: true });
   assert.equal(afterC1.focus.targetID, 'C2', 'next open child/sibling becomes focus');
 
-  let afterC2 = await store.completeItem('agent_1', { id: 'C2', advanceFocus: true });
+  let afterC2 = await store.completeItem('agent_1', 'session_1', { id: 'C2', advanceFocus: true });
   assert.equal(afterC2.focus.targetID, 'P', 'after the last child, the parent milestone becomes focus');
 
-  let afterP = await store.completeItem('agent_1', { id: 'P', advanceFocus: true });
+  let afterP = await store.completeItem('agent_1', 'session_1', { id: 'P', advanceFocus: true });
   assert.equal(afterP.focus.targetID, 'S', 'then the next top-level sibling');
 
-  let afterS = await store.completeItem('agent_1', { id: 'S', advanceFocus: true });
+  let afterS = await store.completeItem('agent_1', 'session_1', { id: 'S', advanceFocus: true });
   assert.equal(afterS.focus, null, 'focus clears when the list is exhausted');
 });
 
 test('without advanceFocus the store leaves focus untouched', async () => {
   let store = createStore();
-  await store.addItem('agent_1', { id: 'A', title: 'A', focus: true });
-  await store.addItem('agent_1', { id: 'B', title: 'B' });
-  let done = await store.completeItem('agent_1', { id: 'A' });
+  await store.addItem('agent_1', 'session_1', { id: 'A', title: 'A', focus: true });
+  await store.addItem('agent_1', 'session_1', { id: 'B', title: 'B' });
+  let done = await store.completeItem('agent_1', 'session_1', { id: 'A' });
   assert.equal(done.focus.targetID, 'A');
 });
 
@@ -171,7 +172,7 @@ test('without advanceFocus the store leaves focus untouched', async () => {
 
 test('a scripted agent cannot complete without a focus item', async () => {
   let store = createStore();
-  await store.addItem('agent_1', { id: 'A', title: 'A' });
+  await store.addItem('agent_1', 'session_1', { id: 'A', title: 'A' });
   let tool = new TodoCompleteTool(toolContext(store));
   await assert.rejects(
     () => tool.execute({ id: 'A' }),
@@ -181,9 +182,9 @@ test('a scripted agent cannot complete without a focus item', async () => {
 
 test('a scripted agent can only complete the focused item (todo-complete and todo-update)', async () => {
   let store = createStore();
-  await store.addItem('agent_1', { id: 'A', title: 'A' });
-  await store.addItem('agent_1', { id: 'B', title: 'B' });
-  await store.setFocus('agent_1', { id: 'A' });
+  await store.addItem('agent_1', 'session_1', { id: 'A', title: 'A' });
+  await store.addItem('agent_1', 'session_1', { id: 'B', title: 'B' });
+  await store.setFocus('agent_1', 'session_1', { id: 'A' });
 
   let completeTool = new TodoCompleteTool(toolContext(store));
   await assert.rejects(
@@ -197,15 +198,15 @@ test('a scripted agent can only complete the focused item (todo-complete and tod
     /only complete the focused TODO item/i,
   );
   // The unfocused item remains pending.
-  let state = await store.getTodoState('agent_1');
+  let state = await store.getTodoState('agent_1', 'session_1');
   assert.equal(state.items.find((item) => item.id === 'B').status, 'pending');
 });
 
 test('a scripted agent cannot complete a parent with open children', async () => {
   let store = createStore();
-  await store.addItem('agent_1', { id: 'P', title: 'Parent' });
-  await store.addItem('agent_1', { id: 'C', title: 'Child', parentID: 'P' });
-  await store.setFocus('agent_1', { id: 'P' });
+  await store.addItem('agent_1', 'session_1', { id: 'P', title: 'Parent' });
+  await store.addItem('agent_1', 'session_1', { id: 'C', title: 'Child', parentID: 'P' });
+  await store.setFocus('agent_1', 'session_1', { id: 'P' });
   let tool = new TodoCompleteTool(toolContext(store));
   await assert.rejects(
     () => tool.execute({ id: 'P' }),
@@ -215,13 +216,13 @@ test('a scripted agent cannot complete a parent with open children', async () =>
 
 test('requiredProof demands recorded proof, and completion stores it + advances focus and the script step', async () => {
   let store = createStore();
-  await store.addItem('agent_1', {
+  await store.addItem('agent_1', 'session_1', {
     id: 'A',
     title: 'Prove it',
     requiredProof: 'test suite green',
     focus: true,
   });
-  await store.addItem('agent_1', { id: 'B', title: 'Next step' });
+  await store.addItem('agent_1', 'session_1', { id: 'B', title: 'Next step' });
   let agentManager = fakeAdvanceManager();
   let agent = { ...SCRIPTED_AGENT };
   let tool = new TodoCompleteTool(toolContext(store, { agent, agentManager }));
@@ -230,7 +231,7 @@ test('requiredProof demands recorded proof, and completion stores it + advances 
     () => tool.execute({ id: 'A' }),
     /requires recorded proof for this item: test suite green/i,
   );
-  let unchanged = await store.getTodoState('agent_1');
+  let unchanged = await store.getTodoState('agent_1', 'session_1');
   assert.equal(unchanged.items.find((item) => item.id === 'A').status, 'pending');
   assert.equal(agentManager.calls.length, 0);
 
@@ -245,9 +246,9 @@ test('requiredProof demands recorded proof, and completion stores it + advances 
 
 test('an unscripted agent has no focus/proof/children gates (just a bot)', async () => {
   let store = createStore();
-  await store.addItem('agent_1', { id: 'P', title: 'Parent', requiredProof: 'proof please' });
-  await store.addItem('agent_1', { id: 'C', title: 'Child', parentID: 'P' });
-  await store.addItem('agent_1', { id: 'B', title: 'B' });
+  await store.addItem('agent_1', 'session_1', { id: 'P', title: 'Parent', requiredProof: 'proof please' });
+  await store.addItem('agent_1', 'session_1', { id: 'C', title: 'Child', parentID: 'P' });
+  await store.addItem('agent_1', 'session_1', { id: 'B', title: 'B' });
   let tool = new TodoCompleteTool(toolContext(store, {
     agent: { id: 'agent_1', behaviorScript: '' },
   }));

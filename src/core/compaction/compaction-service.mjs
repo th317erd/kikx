@@ -24,7 +24,7 @@ import {
   FrameContextBuilder,
   serializeFramesForCompaction,
 } from './frame-context-builder.mjs';
-import { buildRetryWindow } from './retry-window.mjs';
+import { buildRetryWindow, readCompactionMetadata } from './retry-window.mjs';
 import { projectFrameMessages } from '../../shared/frame-manager/frame-manager.mjs';
 
 const DEFAULT_CONTEXT_WINDOW_TOKENS = 128000;
@@ -305,6 +305,20 @@ export class CompactionService {
       throw new Error(`Unknown compaction frame: ${compactionFrameID}`);
 
     let compactionWindow = buildRetryWindow(existing, frameEngine);
+    if (!compactionWindow) {
+      // Memory keeps only the latest compaction boundary + following frames;
+      // retrying an older boundary re-reads its window from durable storage by
+      // the frame IDs recorded on the compaction frame.
+      let metadata = readCompactionMetadata(existing);
+      let store = services?.frameRuntime?.frameStore
+        || input.frameStore
+        || this.frameRuntime?.frameStore
+        || null;
+      if (store?.loadFramesByIDs && metadata.frameIDs.length > 0) {
+        let frames = await store.loadFramesByIDs(session?.id || existing.sessionID, metadata.frameIDs);
+        compactionWindow = buildRetryWindow(existing, frames);
+      }
+    }
     if (!compactionWindow)
       return existing;
 

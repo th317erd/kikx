@@ -24,12 +24,13 @@ export class AgentTodoStore {
     this.idGenerator = idGenerator;
   }
 
-  async getTodoState(agentID) {
+  async getTodoState(agentID, sessionID) {
     let normalizedAgentID = normalizeRequiredString(agentID, 'agentID');
+    let normalizedSessionID = normalizeRequiredString(sessionID, 'sessionID');
     let state = null;
 
     try {
-      state = await this.aeordb.getFile(this.todoPath(normalizedAgentID));
+      state = await this.aeordb.getFile(this.todoPath(normalizedSessionID, normalizedAgentID));
     } catch (error) {
       if (error.status !== 404)
         throw error;
@@ -37,12 +38,13 @@ export class AgentTodoStore {
 
     return normalizeTodoState(state, {
       agentID: normalizedAgentID,
+      sessionID: normalizedSessionID,
       now: this.clock(),
     });
   }
 
-  async addItem(agentID, input = {}) {
-    let state = await this.getTodoState(agentID);
+  async addItem(agentID, sessionID, input = {}) {
+    let state = await this.getTodoState(agentID, sessionID);
     let now = this.clock();
     let title = normalizeTitle(input.title || input.name);
     let notes = normalizeOptionalString(input.notes || input.description);
@@ -85,9 +87,9 @@ export class AgentTodoStore {
     });
   }
 
-  async updateItem(agentID, input = {}) {
+  async updateItem(agentID, sessionID, input = {}) {
     let id = normalizeRequiredString(input.id || input.itemID || input.item_id, 'id');
-    let state = await this.getTodoState(agentID);
+    let state = await this.getTodoState(agentID, sessionID);
     let target = findItem(state.items, id, normalizeOptionalString(input.parentID || input.parent_id));
     if (!target)
       throw notFound(`Todo item not found: ${id}`);
@@ -151,16 +153,16 @@ export class AgentTodoStore {
     });
   }
 
-  async completeItem(agentID, input = {}) {
-    return await this.updateItem(agentID, {
+  async completeItem(agentID, sessionID, input = {}) {
+    return await this.updateItem(agentID, sessionID, {
       ...input,
       status: 'complete',
     });
   }
 
-  async deleteItem(agentID, input = {}) {
+  async deleteItem(agentID, sessionID, input = {}) {
     let id = normalizeRequiredString(input.id || input.itemID || input.item_id, 'id');
-    let state = await this.getTodoState(agentID);
+    let state = await this.getTodoState(agentID, sessionID);
     let parentID = normalizeOptionalString(input.parentID || input.parent_id);
     let now = this.clock();
 
@@ -198,8 +200,8 @@ export class AgentTodoStore {
     return { ...saved, deleted: removed };
   }
 
-  async clearTodoState(agentID) {
-    let state = await this.getTodoState(agentID);
+  async clearTodoState(agentID, sessionID) {
+    let state = await this.getTodoState(agentID, sessionID);
     let now = this.clock();
     return await this.saveTodoState({
       ...state,
@@ -209,9 +211,9 @@ export class AgentTodoStore {
     });
   }
 
-  async setFocus(agentID, input = {}) {
+  async setFocus(agentID, sessionID, input = {}) {
     let id = normalizeRequiredString(input.id || input.itemID || input.item_id, 'id');
-    let state = await this.getTodoState(agentID);
+    let state = await this.getTodoState(agentID, sessionID);
     let target = findItem(state.items, id, normalizeOptionalString(input.parentID || input.parent_id));
     if (!target)
       throw notFound(`Todo item not found: ${id}`);
@@ -225,8 +227,8 @@ export class AgentTodoStore {
     });
   }
 
-  async clearFocus(agentID) {
-    let state = await this.getTodoState(agentID);
+  async clearFocus(agentID, sessionID) {
+    let state = await this.getTodoState(agentID, sessionID);
     let now = this.clock();
     return await this.saveTodoState({
       ...state,
@@ -238,14 +240,15 @@ export class AgentTodoStore {
   async saveTodoState(state) {
     let normalized = normalizeTodoState(state, {
       agentID: state.agentID,
+      sessionID: state.sessionID,
       now: this.clock(),
     });
-    await this.aeordb.putFile(this.todoPath(normalized.agentID), normalized);
+    await this.aeordb.putFile(this.todoPath(normalized.sessionID, normalized.agentID), normalized);
     return cloneJSON(normalized);
   }
 
-  todoPath(agentID) {
-    return `${this.rootPath}/agents/${encodeURIComponent(normalizeRequiredString(agentID, 'agentID'))}/todo.json`;
+  todoPath(sessionID, agentID) {
+    return `${this.rootPath}/sessions/${encodeURIComponent(normalizeRequiredString(sessionID, 'sessionID'))}/values/agents/${encodeURIComponent(normalizeRequiredString(agentID, 'agentID'))}/todo.json`;
   }
 }
 
@@ -270,6 +273,7 @@ function createTodoItem({ id, title, notes = '', now, owner = '', cwd = '', defi
 function normalizeTodoState(value, options = {}) {
   let now = options.now || Date.now();
   let agentID = normalizeRequiredString(value?.agentID || options.agentID, 'agentID');
+  let sessionID = normalizeRequiredString(value?.sessionID || options.sessionID, 'sessionID');
   let state = isPlainObject(value) ? value : {};
   let items = Array.isArray(state.items)
     ? state.items.map((item) => normalizeTodoItem(item, now)).filter(Boolean)
@@ -277,6 +281,7 @@ function normalizeTodoState(value, options = {}) {
 
   return {
     agentID,
+    sessionID,
     items,
     focus: normalizeFocus(state.focus, items),
     createdAt: state.createdAt || now,

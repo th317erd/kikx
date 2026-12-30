@@ -142,6 +142,7 @@ test('next-step trips after N advances with a frozen completed count', async () 
   let tools = createLoopTools(createLoopState(), {
     services: { agentManager: manager, agentTodoStore: store },
     agent: { id: agent.id },
+    session: { id: 'session_1' },
     isCoordinator: false,
   });
 
@@ -163,6 +164,7 @@ test('next-step stays quiet while todos keep being accepted', async () => {
   let tools = createLoopTools(createLoopState(), {
     services: { agentManager: manager, agentTodoStore: store },
     agent: { id: agent.id },
+    session: { id: 'session_1' },
     isCoordinator: false,
   });
 
@@ -181,6 +183,7 @@ test('next-step persists the guard on the agent record, including the baseline',
   let tools = createLoopTools(createLoopState(), {
     services: { agentManager: manager, agentTodoStore: store },
     agent: { id: agent.id },
+    session: { id: 'session_1' },
     isCoordinator: false,
   });
 
@@ -196,6 +199,7 @@ test('a fresh script-set resets the guard so a new run starts clean', async () =
   let tools = createLoopTools(createLoopState(), {
     services: { agentManager: manager, agentTodoStore: store },
     agent: { id: agent.id },
+    session: { id: 'session_1' },
     isCoordinator: false,
   });
 

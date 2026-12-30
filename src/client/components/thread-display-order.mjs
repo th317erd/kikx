@@ -20,6 +20,11 @@ function commitOrder(frame) {
 }
 
 function isCompletedResponse(frame) {
+  if (frame?.type === 'EndTurnToolFrame') {
+    return frame?.content?.status === 'complete'
+      || frame?.state?.lifecycle?.status === 'closed'
+      || frame?.content?.turnReport === true;
+  }
   return frame?.type === 'AgentMessage'
     && (
       frame?.content?.status === 'complete'

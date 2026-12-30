@@ -123,6 +123,7 @@ export function createLoopTools(state, context) {
       reason: typeof content?.reason === 'string' && content.reason ? content.reason : 'none',
     });
     state.finalized = true;
+    state.finalizedByTool = true;
     state.continuation = null;
     let normalized = normalizeToolResponseContent(content);
     let summary = normalizeBulletedSummary(content?.summary);
@@ -162,6 +163,7 @@ export function createLoopTools(state, context) {
       prompt: payload.nextAction || payload.continuationPrompt || payload.text,
     });
     state.finalized = true;
+    state.finalizedByTool = true;
     state.continuation = continuation;
     let normalized = { ...normalizeToolResponseContent(content), mood, moodWord };
     let hasText = typeof normalized.text === 'string' && normalized.text.trim() !== '';

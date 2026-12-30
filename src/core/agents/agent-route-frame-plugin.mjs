@@ -1,6 +1,7 @@
 'use strict';
 
 import { projectFrameMessages } from '../../shared/frame-manager/frame-manager.mjs';
+import { isSupersededCoordinatorNotice } from './coordinator-notice-coalescing.mjs';
 
 import {
   normalizeDoneStatus,
@@ -132,7 +133,14 @@ export class AgentRouteFramePlugin extends AgentRouteFramePluginBase {
     }
 
     let dispatch = async () => {
+      let engineFrames = typeof this.context.engine?.toArray === 'function'
+        ? this.context.engine.toArray()
+        : [];
       for (let agentID of initialTargets) {
+        if (isSupersededCoordinatorNotice(frame, engineFrames, agentID)) {
+          try { await frameRuntime?.markFrameDelivered?.(sessionID, frame?.id); } catch (_error) {}
+          continue;
+        }
         let consumedWarning = frameRuntime?.consumeAgentSuspensionWarning?.(sessionID, agentID, {
           isCoordinator: isCoordinatorRole(agentID),
         })?.message || null;
@@ -352,7 +360,7 @@ export class AgentRouteFramePlugin extends AgentRouteFramePluginBase {
       let responseFrame = await this.createResponseFrame({ agent, frame, responseFrameID, services });
       let tokenUsage = resolveService(services, 'tokenUsage');
       let tokenUsageSnapshot = typeof tokenUsage?.snapshot === 'function' ? tokenUsage.snapshot() : {};
-      let todoState = await this.loadAgentTodoState({ agent, services });
+      let todoState = await this.loadAgentTodoState({ agent, services, session: this.context.session });
       let questionsState = await this.loadAgentQuestionsState({ agent, services });
       let cwdState = await this.loadAgentCwdState({ agent, services, session: this.context.session });
       let providerServices = this.providerServices({ services, agent, frame });

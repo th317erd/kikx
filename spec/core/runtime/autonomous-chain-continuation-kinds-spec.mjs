@@ -33,6 +33,7 @@ test('AUTONOMOUS_CONTINUATION_KINDS is exactly the known set', () => {
     [ ...AUTONOMOUS_CONTINUATION_KINDS ],
     [
       'exec-wake-on-completion',
+      'tool-background-completion',
       'send',
       // Legacy pre-rename kind; tolerated on read so cancel paths retire old frames.
       'agent-respond-and-continue',

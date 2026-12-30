@@ -84,6 +84,7 @@ export async function notifyCoordinatorOfEndTurn({
     text,
     sourceSessionID: sessionID,
     sourceFrameID: context.frame?.id || null,
+    coordinatorNoticeKind: 'end-turn',
   });
 
   return {

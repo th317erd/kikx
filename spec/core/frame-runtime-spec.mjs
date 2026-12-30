@@ -42,7 +42,9 @@ function createClient(options = {}) {
 
         items.push({ path: filePath });
       }
-      return { items };
+      let offset = requestOptions?.offset || 0;
+      let limit = requestOptions?.limit || items.length;
+      return { items: items.slice(offset, offset + limit) };
     },
   };
 }
@@ -397,7 +399,7 @@ test('FrameRuntime re-drives the trigger when only the agent stream was interrup
     hidden: true,
     content: { text: '', status: 'streaming' },
   });
-  let runtime = createRuntime({ aeordb, ids: [ 'hydrate_commit' ], now: 2000 });
+  let runtime = createRuntime({ aeordb, ids: [ 'hydrate_commit', 'trigger_commit' ], now: 2000 });
 
   let result = await runtime.recoverStaleRuntimeFrames({ sessionLimit: 10 });
   let frames = await runtime.listFrames('ses_1');
@@ -459,6 +461,87 @@ test('FrameRuntime wakes the agent that owned an interrupted tool call', async (
   assert.equal(routed.length, 1);
   assert.equal(routed[0].changes[0].frameID, 'recovery_wake');
   assert.equal(routed[0].scheduledDispatch, true);
+});
+
+test('FrameRuntime recovery pages past 500 sessions and releases idle runtimes', async () => {
+  let aeordb = createClient();
+  for (let index = 0; index < 501; index++) {
+    let id = `ses_${String(index).padStart(4, '0')}`;
+    aeordb.files.set(`/kikx/sessions/${id}/session.json`, { id, title: `Session ${id}`, updatedAt: index + 1 });
+  }
+  let target = 'ses_0500';
+  aeordb.files.set(`/kikx/sessions/${target}/interactions/int_1/frames/0000000000000001-UserMessage-msg_go.json`, {
+    id: 'msg_go',
+    type: 'UserMessage',
+    sessionID: target,
+    interactionID: 'int_1',
+    order: 1,
+    hidden: false,
+    content: { text: 'go' },
+  });
+  aeordb.files.set(`/kikx/sessions/${target}/interactions/int_1/frames/0000000000000002-AgentMessage-agent_pending.json`, {
+    id: 'agent_pending',
+    type: 'AgentMessage',
+    sessionID: target,
+    interactionID: 'int_1',
+    parentID: 'msg_go',
+    authorType: 'agent',
+    authorID: 'agent_1',
+    order: 2,
+    hidden: true,
+    content: { text: '', status: 'streaming' },
+  });
+  let runtime = createRuntime({ aeordb, ids: [ 'hydrate_commit', 'recovery_wake' ], now: 2000 });
+
+  let result = await runtime.recoverStaleRuntimeFrames();
+
+  assert.equal(result.sessionsScanned, 501);
+  assert.equal(result.recoveredAgentResponses, 1);
+  assert.equal(runtime.sessions.size, 0, 'idle recovered sessions are released instead of retained');
+  let frames = await runtime.listFrames(target);
+  let pending = frames.find((frame) => frame.id === 'agent_pending');
+  assert.equal(pending.content.status, 'error');
+});
+
+test('FrameRuntime recovery continues past one failing session', async () => {
+  let aeordb = createClient();
+  aeordb.files.set('/kikx/sessions/ses_bad/session.json', { id: 'ses_bad', title: 'Bad', updatedAt: 1 });
+  aeordb.files.set('/kikx/sessions/ses_good/session.json', { id: 'ses_good', title: 'Good', updatedAt: 2 });
+  aeordb.files.set('/kikx/sessions/ses_good/interactions/int_1/frames/0000000000000001-UserMessage-msg_go.json', {
+    id: 'msg_go',
+    type: 'UserMessage',
+    sessionID: 'ses_good',
+    interactionID: 'int_1',
+    order: 1,
+    hidden: false,
+    content: { text: 'go' },
+  });
+  aeordb.files.set('/kikx/sessions/ses_good/interactions/int_1/frames/0000000000000002-AgentMessage-agent_pending.json', {
+    id: 'agent_pending',
+    type: 'AgentMessage',
+    sessionID: 'ses_good',
+    interactionID: 'int_1',
+    parentID: 'msg_go',
+    authorType: 'agent',
+    authorID: 'agent_1',
+    order: 2,
+    hidden: true,
+    content: { text: '', status: 'streaming' },
+  });
+  let runtime = createRuntime({ aeordb, ids: [ 'hydrate_commit', 'trigger_commit' ], now: 2000 });
+  let originalEnsure = runtime.ensureSessionEntry.bind(runtime);
+  runtime.ensureSessionEntry = async (sessionID, options) => {
+    if (sessionID === 'ses_bad')
+      throw new Error('corrupt session manifest');
+    return await originalEnsure(sessionID, options);
+  };
+  runtime.logger = { warn() {} };
+
+  let result = await runtime.recoverStaleRuntimeFrames({ sessionLimit: 10 });
+
+  assert.equal(result.failedSessions, 1);
+  assert.equal(result.recoveredAgentResponses, 1);
+  assert.equal(runtime.sessions.size, 0);
 });
 
 test('FrameRuntime waits for active agent runs during shutdown drain', async () => {
@@ -1929,4 +2012,51 @@ test('FrameRuntime removes participants and writes an audit frame (no coordinato
   assert.equal(audits.length, 2);
   assert.deepEqual(entry.session.participantAgentIDs, [ 'agent_3' ]);
   assert.equal(Object.hasOwn(entry.session, 'coordinatorAgentID'), false);
+});
+
+
+test('FrameRuntime re-drives a hidden scheduled trigger when its agent stream was interrupted', async () => {
+  let aeordb = createClient();
+  aeordb.files.set('/kikx/sessions/ses_1/session.json', { id: 'ses_1', title: 'Kikx', updatedAt: 1000 });
+  aeordb.files.set('/kikx/sessions/ses_1/interactions/int_1/frames/0000000000000001-UserMessage-msg_wake.json', {
+    id: 'msg_wake',
+    type: 'UserMessage',
+    sessionID: 'ses_1',
+    interactionID: 'int_1',
+    order: 1,
+    hidden: true,
+    deleted: false,
+    targetAgentID: 'agent_1',
+    scheduledAt: 1000,
+    scheduledStatus: 'fired',
+    authorType: 'system',
+    authorID: 'internal:pending-tool-recovery',
+    content: { text: 'Kikx resumed pending tool call(s) after a restart.', status: 'scheduled' },
+  });
+  aeordb.files.set('/kikx/sessions/ses_1/interactions/int_1/frames/0000000000000002-AgentMessage-agent_pending.json', {
+    id: 'agent_pending',
+    type: 'AgentMessage',
+    sessionID: 'ses_1',
+    interactionID: 'int_1',
+    order: 2,
+    parentID: 'msg_wake',
+    authorType: 'agent',
+    authorID: 'agent_1',
+    hidden: true,
+    deleted: false,
+    content: { text: '', status: 'streaming' },
+  });
+  let runtime = createRuntime({ aeordb, ids: [ 'hydrate_commit', 'trigger_commit' ], now: 2000 });
+
+  let result = await runtime.recoverStaleRuntimeFrames({ sessionLimit: 10 });
+  let frames = await runtime.listFrames('ses_1');
+  let trigger = frames.find((frame) => frame.id === 'msg_wake');
+
+  assert.equal(result.recoveredAgentResponses, 1);
+  assert.equal(result.recoveredTurns, 1);
+  assert.equal(trigger.scheduledStatus, 'pending');
+  assert.equal(trigger.scheduledAt, 2000);
+  assert.equal(trigger.hidden, true);
+  assert.equal(trigger.targetAgentID, 'agent_1');
+  assert.ok(runtime.scheduledFrames.entries.has('msg_wake'), 'the hidden scheduled wake is queued for dispatch');
 });

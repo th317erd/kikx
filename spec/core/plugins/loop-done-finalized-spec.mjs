@@ -31,3 +31,21 @@ test('keeps usage passthrough alongside finalized', () => {
   assert.deepEqual(content.usage, { inputTokens: 3, outputTokens: 1 });
   assert.ok(!content.finalized);
 });
+
+
+test('omits finalized when the loop stopped only because a provider AgentMessage arrived', () => {
+  let content = buildLoopDoneContent(
+    { finalized: true, finalizedByTool: false },
+    { status: 'finalized' },
+  );
+  assert.equal(Object.hasOwn(content, 'finalized'), false);
+  assert.equal(content.status, 'finalized');
+});
+
+test('keeps finalized for control tool exits and continuation guards', () => {
+  assert.equal(buildLoopDoneContent({ finalized: true, finalizedByTool: true }, {}).finalized, true);
+  assert.equal(buildLoopDoneContent(
+    { finalized: true, finalizedByTool: false, continuation: { continuationPrompt: 'continue' } },
+    { status: 'respond-and-continue' },
+  ).finalized, true);
+});

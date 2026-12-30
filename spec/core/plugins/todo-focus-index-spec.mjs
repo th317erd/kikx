@@ -46,8 +46,9 @@ test('an agent frame is stamped with its agent focused todo item', async () => {
     session: { id: 'session_1', coordinatorAgentID: 'agent_1' },
     services: {
       agentTodoStore: {
-        async getTodoState(agentID) {
+        async getTodoState(agentID, sessionID) {
           assert.equal(agentID, 'agent_1');
+          assert.equal(sessionID, 'session_1');
           return { focus: { itemID: 'parent_1', childID: 'todo_1' } };
         },
       },

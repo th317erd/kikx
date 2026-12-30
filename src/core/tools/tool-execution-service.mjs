@@ -1,6 +1,13 @@
 'use strict';
 
 import { randomUUID } from 'node:crypto';
+import { sanitizeVisibleToolInput } from './tool-input-sanitization.mjs';
+import {
+  createPendingBackgroundResult,
+  normalizeToolBackgroundTimeoutMs,
+  raceToolExecution,
+  scheduleToolBackgroundWake,
+} from './tool-background.mjs';
 
 // Owner directive #3 (2026-12-16): the EXACT words a forcefully-killed tool
 // call must carry — the failure, why, and the retry prompt. Single source for
@@ -13,6 +20,7 @@ export class ToolExecutionService {
     this.shutdownState = options.shutdownState || null;
     this.context = options.context || null;
     this.logger = options.logger || console;
+    this.backgroundTimeoutMs = normalizeToolBackgroundTimeoutMs(options.backgroundTimeoutMs);
   }
 
   async failInterruptedToolCalls(records = [], options = {}) {
@@ -48,13 +56,17 @@ export class ToolExecutionService {
 
     let normalizedInput = normalizeToolInput(input);
     let executionContext = await createToolExecutionContext(context, normalizedInput);
+    let outcome = null;
     try {
-      return await runTool({ executor: this, toolName, ToolClass, input: normalizedInput, executionContext, existingToolCallFrame });
+      outcome = await runTool({ executor: this, toolName, ToolClass, input: normalizedInput, executionContext, existingToolCallFrame });
+      return outcome.result;
     } finally {
       // A cross-session call pins the target runtime for the whole call (see
       // createToolExecutionContext); release it on success and on failure so an
       // evictable session does not leak a pin for the life of the process.
-      releaseToolTargetSession(executionContext);
+      // A backgrounded call keeps its pin until the real completion lands.
+      if (!outcome?.deferRelease)
+        releaseToolTargetSession(executionContext);
     }
   }
 }
@@ -87,30 +99,9 @@ async function runTool({ executor, toolName, ToolClass, input, executionContext,
   };
   let trackingToken = shutdownState?.track?.(record);
 
-  try {
-    let result;
-    try {
-      result = await tool.execute(enrichedInput);
-    } catch (error) {
-      if (record.abandoned === true)
-        throw error;
-      await recordToolErrorFrame({
-        toolName,
-        ToolClass,
-        input: enrichedInput,
-        context: executionContext,
-        toolCallFrame,
-        toolOutputStore,
-        error,
-      });
-      throw error;
-    }
-
-    if (record.abandoned === true)
-      return result;
-
+  let finishSuccess = async (result) => {
     if (!toolOutputStore?.storeToolOutput) {
-      await recordToolResultFrame({
+      let resultFrame = await recordToolResultFrame({
         toolName,
         ToolClass,
         input: enrichedInput,
@@ -119,7 +110,7 @@ async function runTool({ executor, toolName, ToolClass, input, executionContext,
         agentResult: result,
         status: 'success',
       });
-      return result;
+      return { agentResult: result, resultFrame, storedOutput: null };
     }
 
     let storedOutput = await toolOutputStore.storeToolOutput({
@@ -134,7 +125,7 @@ async function runTool({ executor, toolName, ToolClass, input, executionContext,
       ? toolOutputStore.createAgentResult(storedOutput)
       : result;
 
-    await recordToolResultFrame({
+    let resultFrame = await recordToolResultFrame({
       toolName,
       ToolClass,
       input: enrichedInput,
@@ -145,7 +136,97 @@ async function runTool({ executor, toolName, ToolClass, input, executionContext,
       status: 'success',
     });
 
-    return agentResult;
+    return { agentResult, resultFrame, storedOutput };
+  };
+
+  let finishError = async (error) => {
+    await recordToolErrorFrame({
+      toolName,
+      ToolClass,
+      input: enrichedInput,
+      context: executionContext,
+      toolCallFrame,
+      toolOutputStore,
+      error,
+    });
+  };
+
+  try {
+    let executionPromise = Promise.resolve().then(() => tool.execute(enrichedInput));
+    let canBackground = ToolClass?.managesOwnAsync !== true;
+    let timeoutMs = canBackground ? executor.backgroundTimeoutMs : 0;
+    let outcome;
+    try {
+      outcome = await raceToolExecution(executionPromise, timeoutMs);
+    } catch (error) {
+      if (record.abandoned !== true)
+        await finishError(error);
+      throw error;
+    }
+
+    if (outcome.timedOut) {
+      let pendingResult = createPendingBackgroundResult({ toolName, toolCallFrame, timeoutMs });
+      // Detach the real completion: record its normal result/error frame, wake
+      // the agent with the outcome, and only then release a cross-session pin.
+      void executionPromise.then(
+        async (result) => {
+          try {
+            if (record.abandoned === true)
+              return;
+            let completed = await finishSuccess(result);
+            await scheduleToolBackgroundWake({
+              toolName,
+              input: enrichedInput,
+              context: executionContext,
+              toolCallFrame,
+              toolResultFrame: completed.resultFrame,
+              storedOutput: completed.storedOutput,
+              agentResult: completed.agentResult,
+              logger: executor.logger,
+            });
+          } catch (error) {
+            try {
+              await finishError(error);
+              await scheduleToolBackgroundWake({
+                toolName,
+                input: enrichedInput,
+                context: executionContext,
+                toolCallFrame,
+                error,
+                logger: executor.logger,
+              });
+            } catch (_error) {}
+          } finally {
+            releaseToolTargetSession(executionContext);
+          }
+        },
+        async (error) => {
+          try {
+            if (record.abandoned !== true) {
+              await finishError(error);
+              await scheduleToolBackgroundWake({
+                toolName,
+                input: enrichedInput,
+                context: executionContext,
+                toolCallFrame,
+                error,
+                logger: executor.logger,
+              });
+            }
+          } catch (_error) {} finally {
+            releaseToolTargetSession(executionContext);
+          }
+        },
+      );
+      return { result: pendingResult, deferRelease: true };
+    }
+
+    let result = outcome.value;
+    if (record.abandoned === true)
+      return { result, deferRelease: false };
+
+    let completed = await finishSuccess(result);
+    return { result: completed.agentResult, deferRelease: false };
   } finally {
     if (trackingToken != null)
       shutdownState?.untrack?.(trackingToken);
@@ -618,64 +699,6 @@ function crossSessionToolMetadata(context = {}, input = {}) {
   };
 }
 
-function sanitizeVisibleToolInput(input) {
-  return truncateDeep(stripInternalKeys(input), 4000);
-}
-
-function stripInternalKeys(value) {
-  if (Array.isArray(value))
-    return value.map((item) => stripInternalKeys(item));
-
-  if (!value || typeof value !== 'object')
-    return value;
-
-  let output = {};
-  for (let [key, item] of Object.entries(value)) {
-    if (key.startsWith('_'))
-      continue;
-
-    if (isSensitiveKey(key)) {
-      output[key] = '[redacted]';
-      continue;
-    }
-
-    output[key] = stripInternalKeys(item);
-  }
-
-  return output;
-}
-
-function truncateDeep(value, maxChars) {
-  let text;
-  try {
-    text = JSON.stringify(value);
-  } catch (_error) {
-    text = String(value);
-  }
-
-  if (text.length <= maxChars)
-    return value;
-
-  // Keep small top-level scalars (path, query, url, command, session_id, title,
-  // ...) so summaries and details still identify the target even when a large
-  // payload (e.g. write-file content) is truncated away.
-  let retained = {};
-  if (value && typeof value === 'object' && !Array.isArray(value)) {
-    for (let [key, item] of Object.entries(value)) {
-      if (typeof item === 'string' && item.length <= 1000)
-        retained[key] = item;
-      else if (typeof item === 'number' || typeof item === 'boolean' || item === null)
-        retained[key] = item;
-    }
-  }
-
-  return {
-    ...retained,
-    truncated: true,
-    preview: `${text.slice(0, maxChars)}...`,
-  };
-}
-
 function serializeToolError(error) {
   return {
     name: error?.name || 'Error',
@@ -702,10 +725,6 @@ function truncate(value, maxLength) {
     return text;
 
   return `${text.slice(0, maxLength)}...`;
-}
-
-function isSensitiveKey(key) {
-  return /secret|token|password|api[-_]?key|credential/i.test(key);
 }
 
 function normalizeNonNegativeInteger(value, fallback) {

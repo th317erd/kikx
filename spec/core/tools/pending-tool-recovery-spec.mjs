@@ -114,3 +114,109 @@ test('a pending call with truncated input is failed without replay', async () =>
   assert.equal(resultFrame.content.status, 'error');
   assert.match(resultFrame.content.message, /stored input was truncated/);
 });
+
+test('pending tool recovery pages all sessions and releases idle runtimes', async () => {
+  let sessions = [];
+  for (let index = 0; index < 501; index++) {
+    let id = `ses_${String(index).padStart(4, '0')}`;
+    sessions.push({ id, title: `Session ${id}` });
+  }
+  let target = sessions.at(-1);
+  let targetEngine = new FrameEngine({ clock: () => 1000 });
+  targetEngine.merge([ {
+    id: 'call_last',
+    type: 'EchoToolFrame',
+    sessionID: target.id,
+    interactionID: 'int_last',
+    authorType: 'agent',
+    authorID: 'agent_1',
+    createdAt: 500,
+    updatedAt: 500,
+    startedProcessingAt: null,
+    finishedProcessingAt: null,
+    content: {
+      toolName: 'echo',
+      phase: 'call',
+      toolCallID: 'tool_last',
+      status: 'running',
+      input: { text: 'last' },
+    },
+  } ]);
+  let offsets = [];
+  let evicted = [];
+  let scheduled = [];
+  let frameRuntime = {
+    listSessions: async ({ limit, offset }) => {
+      offsets.push(offset);
+      return sessions.slice(offset, offset + limit);
+    },
+    ensureSessionEntry: async (sessionID) => {
+      let session = sessions.find((item) => item.id === sessionID);
+      let frameEngine = sessionID === target.id ? targetEngine : new FrameEngine({ clock: () => 1000 });
+      return { session, frameEngine, activeRuns: 0 };
+    },
+    evictSession: (sessionID) => evicted.push(sessionID),
+    frameStore: { flush: async () => {} },
+    clock: () => 1000,
+    idGenerator: () => 'wake_last',
+    scheduledFrames: { trackFrames: (frames) => scheduled.push(...frames) },
+  };
+  let result = await processPendingToolCalls({
+    frameRuntime,
+    toolExecutor: new ToolExecutionService(),
+    pluginRegistry: { getTool: () => EchoTool },
+    agentManager: { getAgent: async () => ({ id: 'agent_1' }) },
+    services: { frameRuntime },
+    logger: { warn() {}, error() {} },
+  });
+
+  assert.equal(result.processed, 1);
+  assert.equal(result.wakes, 1);
+  assert.deepEqual(offsets, [ 0, 200, 400 ]);
+  assert.equal(evicted.length, 501);
+  assert.equal(evicted.at(-1), target.id);
+  assert.equal(scheduled.length, 1);
+});
+
+
+test('pending tool recovery continues past one failing session', async () => {
+  let sessions = [ { id: 'ses_bad' }, { id: 'ses_good' } ];
+  let targetEngine = new FrameEngine({ clock: () => 1000 });
+  targetEngine.merge([ {
+    id: 'call_good',
+    type: 'EchoToolFrame',
+    sessionID: 'ses_good',
+    authorType: 'agent',
+    authorID: 'agent_1',
+    createdAt: 500,
+    updatedAt: 500,
+    startedProcessingAt: null,
+    finishedProcessingAt: null,
+    content: { toolName: 'echo', phase: 'call', toolCallID: 'tool_good', status: 'running', input: { text: 'ok' } },
+  } ]);
+  let evicted = [];
+  let frameRuntime = {
+    listSessions: async ({ limit, offset }) => sessions.slice(offset, offset + limit),
+    ensureSessionEntry: async (sessionID) => {
+      if (sessionID === 'ses_bad')
+        throw new Error('corrupt session');
+      return { session: sessions[1], frameEngine: targetEngine, activeRuns: 0 };
+    },
+    evictSession: (id) => evicted.push(id),
+    frameStore: { flush: async () => {} },
+    clock: () => 1000,
+    idGenerator: () => 'wake_good',
+    scheduledFrames: { trackFrames: () => {} },
+  };
+  let result = await processPendingToolCalls({
+    frameRuntime,
+    toolExecutor: new ToolExecutionService(),
+    pluginRegistry: { getTool: () => EchoTool },
+    agentManager: { getAgent: async () => ({ id: 'agent_1' }) },
+    services: { frameRuntime },
+    logger: { warn() {}, error() {} },
+  });
+  assert.equal(result.failedSessions, 1);
+  assert.equal(result.processed, 1);
+  assert.deepEqual(evicted, [ 'ses_good' ]);
+});

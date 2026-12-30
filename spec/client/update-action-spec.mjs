@@ -7,7 +7,7 @@
 // quoted-message feature with the same origin override.
 
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { after } from 'node:test';
 import { register } from 'node:module';
 
 import { installDom } from './support/mini-dom.mjs';
@@ -30,6 +30,19 @@ function createStorage() {
     clear() { values.clear(); },
   };
 }
+
+const createdApps = [];
+
+after(() => {
+  for (const app of createdApps) {
+    const timers = app._readDeadlineTimers;
+    if (!(timers instanceof Map))
+      continue;
+    for (const timer of timers.values())
+      clearTimeout(timer);
+    timers.clear();
+  }
+});
 
 function createApp() {
   let textarea = document.createElement('textarea');
@@ -62,6 +75,7 @@ function createApp() {
   let controller = getComposerDraftController(app, 'ses_origin');
   controller.text = '';
   controller.savedText = '';
+  createdApps.push(app);
   return { app, textarea };
 }
 

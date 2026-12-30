@@ -25,6 +25,7 @@ import {
   toggleFilter,
 } from '../lib/frame-filters.mjs';
 import { applyInboxPreset, noteSearchCleared } from '../lib/filter-presets.mjs';
+import { clearParticipantFilters } from '../state/participant-filters.mjs';
 import {
   applySessionViewScope,
   captureSessionViewScope,
@@ -314,6 +315,7 @@ export function clearFrameFilters(app) {
   let next = allFilters(normalizeFrameFilters(app._state.frameFilters), true);
   next[DELETED_ROW.key] = false;
   app._state.sessionSearch = '';
+  clearParticipantFilters(app);
   syncSessionSearchField(app, '');
   paintSearchClear(app);
   setFrameFilters(app, next, { pinBottom: true });

@@ -24,8 +24,8 @@ import {
   buildLoopDoneContent,
   captureProviderDoneUsage,
   createLoopState,
+  finalizeFrameType,
   handleLoopControl,
-  isInternalStreamingOutput,
   mergeFinalizedProviderFrame,
 } from './agent-loop-state.mjs';
 import {
@@ -168,9 +168,11 @@ export class AgentInterface extends PluginInterface {
 
       if (step.type === 'finalize') {
         state.finalized = true;
+        state.finalizedByTool = true;
+        let content = normalizeToolResponseContent(step.content);
         state.finalFrame = {
-          type: 'AgentMessage',
-          content: normalizeToolResponseContent(step.content),
+          type: finalizeFrameType(content),
+          content,
         };
         break;
       }
@@ -218,14 +220,18 @@ export class AgentInterface extends PluginInterface {
       // emitted this turn (and the placeholder must not dangle).
       if (state.suppressFinalFrame) {
         yield { type: 'SuppressFinalFrame' };
-      } else if (state.finalFrame && !state.yieldedAgentMessage) {
+      } else if (state.finalFrame) {
         state.finalFrame = await stampCoordinatorRoutedFrame(context, state.finalFrame);
         yield state.finalFrame;
-        // The consumer commits the yielded AgentMessage before asking for the
-        // next output, so the coordinator's notice does not race the visible
-        // end-turn report. Best-effort: a failed notice must never fail the turn.
-        await dispatchEndTurnNotice(state, context);
       }
+
+      // Dispatch the coordinator notice after the visible frame (when any) is
+      // yielded and committed. Hoisted out of the finalFrame branch so a
+      // permitted reason-only end-turn (which sets endTurnNotice with no report
+      // text), a suppressed deferral draft, or a previously yielded phantom
+      // AgentMessage still notifies the coordinator. Best-effort: a failed notice
+      // must never fail the turn.
+      await dispatchEndTurnNotice(state, context);
 
       yield {
         type: 'Done',
@@ -341,9 +347,6 @@ export class AgentInterface extends PluginInterface {
       }
 
       yieldedOutput = true;
-      if (output?.type === 'AgentMessage')
-        state.yieldedAgentMessage = true;
-
       yield output;
     }
 

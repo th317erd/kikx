@@ -55,3 +55,25 @@ test('unloaded or single pages are left alone', () => {
     { loaded: false, items: [] },
   ]), []);
 });
+
+test('a completed EndTurnToolFrame report created before its tools is moved to the last page', () => {
+  let end = {
+    key: 'end',
+    frame: {
+      id: 'end',
+      type: 'EndTurnToolFrame',
+      commitOrder: 16582,
+      content: { status: 'complete', turnReport: true },
+      state: { lifecycle: { status: 'closed' } },
+    },
+  };
+  let pages = [
+    { loaded: true, items: [ end ] },
+    { loaded: true, items: [ item('tool-a', 'ShellToolFrame', 16570) ] },
+    { loaded: true, items: [ item('tool-b', 'ShellToolFrame', 16579) ] },
+  ];
+
+  let updates = promoteTailResponse(pages);
+  assert.deepEqual(updates.map((update) => update.pageIndex), [ 0, 2 ]);
+  assert.deepEqual(updates[1].items.map((entry) => entry.frame.id), [ 'tool-b', 'end' ]);
+});

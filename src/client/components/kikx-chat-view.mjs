@@ -158,6 +158,14 @@ export class KikxChatView extends HTMLElement {
     this._render();
   }
 
+  applyParticipantFilters(appState = this._appState) {
+    if (appState)
+      this._appState = appState;
+    for (let item of this.querySelectorAll?.('kikx-frame-item') || [])
+      item.applyParticipantFilters?.(this._appState);
+    this._scrollview?.applyParticipantFilters?.(this._appState);
+  }
+
   appendLiveFrame(frame) {
     return this._scrollview?.appendFrame?.(frame) === true;
   }

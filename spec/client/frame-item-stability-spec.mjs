@@ -413,6 +413,7 @@ test('identical markdown keeps its rendered children while changed text rebuilds
 test('every frame carries an invisible hover target and the quote quick action', () => {
   let item = frameItem();
   item.updateFrame({ id: 'quote-frame', type: 'UserMessage', content: { text: 'quote me' } }, {});
+  item.dispatchEvent(new Event('mouseenter'));
 
   assert.ok(item.querySelector('.kikx-frame__hover-target'));
   let quote = item.querySelector('.kikx-frame__quick-action--quote');

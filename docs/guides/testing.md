@@ -1,8 +1,8 @@
 # Testing guide
 
-> **Current documentation — Kikx v3 (unreleased).** Last verified 2026-10-30 against `package.json` and the complete `spec/` tree.
+> **Current documentation — Kikx v3 (unreleased).** Last verified 2026-12-29 against `package.json` and the complete `spec/` tree.
 
-Kikx uses Node's built-in test runner for all lanes. As of the verification date, the main `*-spec.mjs` suite contains 328 files. The UI lanes hold 12 Playwright, 13 Puppeteer, and 26 Stagehand files.
+Kikx uses Node's built-in test runner for all lanes. As of the verification date, the main `*-spec.mjs` suite contains 560 files. The UI lanes hold 25 Playwright, 58 Puppeteer, and 23 Stagehand files (all four counts measured 2026-12-29).
 
 ## Run every lane
 
@@ -53,7 +53,7 @@ The suite includes unit, integration, lifecycle, concurrency, recovery, routing,
 
 ## Disposable PostgreSQL warning
 
-The PostgreSQL driver/search specs probe `KIKX_TEST_PG_URL`. If reachable, they create/use the `documents` table and delete test prefixes between cases. Their fallback is a private loopback test cluster.
+The PostgreSQL driver/search specs probe `KIKX_TEST_PG_URL` in six files. If reachable, 4 of the 6 write: `postgresql-search-spec.mjs` and `postgresql-connection-spec.mjs` delete and insert test rows per case, `list-pushdown-spec.mjs` seeds rows through the driver's `put` (no cleanup hook, so the rows persist), and `plugin-index-parity-spec.mjs` creates an expression index it never drops; the other two only probe `SELECT 1` before booting a server against the same DSN. The fallback is not a dedicated test cluster: all six default to the dev cluster at `[::1]:55432` when `KIKX_TEST_PG_URL` is unset (`.codex/DETAILS.md:190-191`), so leaving the variable unset targets development the moment it is running.
 
 Never point `KIKX_TEST_PG_URL` at development, dogfood, production, or any database whose contents matter. Use a disposable cluster dedicated to tests. A missing test cluster causes the PostgreSQL-specific cases to skip; it does not prove the PostgreSQL contract passes.
 
@@ -107,7 +107,7 @@ browser lanes per spawn (plugin signature verification needs it), sweeps
 stale `/tmp` scratch dirs, and caps `ui:stagehand` concurrency at 4 because
 all tests share one model endpoint.
 
-Chrome is located by `findChromeExecutable()` in `spec/ui/stagehand/stagehand-test-utils.mjs`, which checks `KIKX_STAGEHAND_CHROME_PATH`, then `CHROME_PATH`, then `/opt/google/chrome/chrome`, `/usr/bin/google-chrome`, `/usr/bin/chromium`, and `/usr/bin/chromium-browser`. It does **not** read `CHROME_BIN`; setting that variable has no effect on these specs. When no candidate exists the browser specs report as skipped, not failed — a skip here means the browser contract was never exercised.
+Chrome is located by `findChromeExecutable()` in `spec/ui/stagehand/stagehand-test-utils.mjs`, which checks `KIKX_STAGEHAND_CHROME_PATH`, then `CHROME_PATH`, then `/opt/google/chrome/chrome`, `/usr/bin/google-chrome`, `/usr/bin/chromium`, and `/usr/bin/chromium-browser`, then scans the Puppeteer and Playwright caches under `~/.cache/puppeteer/chrome/` and `~/.cache/ms-playwright/` (chrome-linux64/chrome, chrome-linux/chrome, chrome-linux/headless_shell), newest version first. It does **not** read `CHROME_BIN`; setting that variable has no effect on these specs. When no candidate exists the browser specs report as skipped, not failed — a skip here means the browser contract was never exercised.
 
 ## Choosing coverage
 

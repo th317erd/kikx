@@ -256,8 +256,8 @@ test('the card preview has NO hover response, and the measurement is sensitive t
       'no frame inside a card preview may match :hover');
 
     // 3) The hover rails stay exactly as they are at rest.
-    assert.equal(hovering.quickActions.opacity, '0',
-      'quick actions must not fade in over a card preview');
+    assert.ok(hovering.quickActions === null || hovering.quickActions.opacity === '0',
+      'quick actions must not fade in over a card preview (lazy rail is absent until hover)');
     assert.equal(hovering.timestamp.opacity, atRest.timestamp.opacity,
       'the timestamp must not brighten on hover inside a card');
 

@@ -109,3 +109,36 @@ test('a subscriber that cannot be written to is dropped and told to close', asyn
   assert.equal(good.length, 2, 'a dropped subscriber does not stop the others');
   gateway.close();
 });
+
+test('phantom frames use the slower aggregation window while regular events flush on the fast cadence', async () => {
+  let runtime = new EventEmitter();
+  let gateway = new RuntimeEventGateway({
+    frameRuntime: runtime,
+    batchIntervalMs: 5,
+    phantomIntervalMs: 60,
+  });
+  let batches = [];
+  gateway.subscribe({ onBatch: (events) => batches.push(...events) });
+
+  runtime.emit('event', frameEvent('thinking', 'AgentThinking', 'old'));
+  runtime.emit('event', frameEvent('thinking', 'AgentThinking', 'new'));
+  runtime.emit('event', { type: 'frame.added', sessionID: 's1', frame: { id: 'msg', type: 'AgentMessage' } });
+  await wait(20);
+
+  assert.equal(batches.length, 1, 'regular event flushes immediately; phantom update waits');
+  assert.equal(batches[0].type, 'frame.added');
+
+  await wait(60);
+  assert.equal(batches.length, 2, 'phantom window flushes once as a burst');
+  assert.equal(batches[1].type, 'frame.phantom');
+  assert.equal(batches[1].frame.content.thinking.text, 'new', 'only the latest phantom update is sent');
+  gateway.close();
+});
+
+test('production default holds phantom frames for a full second', () => {
+  let runtime = new EventEmitter();
+  let gateway = new RuntimeEventGateway({ frameRuntime: runtime });
+  assert.equal(gateway.batchIntervalMs, 500);
+  assert.equal(gateway.phantomIntervalMs, 1000);
+  gateway.close();
+});
