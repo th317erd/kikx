@@ -53,7 +53,7 @@ The suite includes unit, integration, lifecycle, concurrency, recovery, routing,
 
 ## Disposable PostgreSQL warning
 
-The PostgreSQL driver/search specs probe `KIKX_TEST_PG_URL`. If reachable, the writing specs (2 of the 6 readers: `postgresql-search-spec.mjs` and `postgresql-connection-spec.mjs`) create/use the `documents` table and delete their test prefixes between cases; the other four readers never mutate the table. Their fallback is a private loopback test cluster.
+The PostgreSQL driver/search specs probe `KIKX_TEST_PG_URL` in six files. If reachable, 4 of the 6 write: `postgresql-search-spec.mjs` and `postgresql-connection-spec.mjs` delete and insert test rows per case, `list-pushdown-spec.mjs` seeds rows through the driver's `put` (no cleanup hook, so the rows persist), and `plugin-index-parity-spec.mjs` creates an expression index it never drops; the other two only probe `SELECT 1` before booting a server against the same DSN. The fallback is not a dedicated test cluster: all six default to the dev cluster at `[::1]:55432` when `KIKX_TEST_PG_URL` is unset (`.codex/DETAILS.md:190-191`), so leaving the variable unset targets development the moment it is running.
 
 Never point `KIKX_TEST_PG_URL` at development, dogfood, production, or any database whose contents matter. Use a disposable cluster dedicated to tests. A missing test cluster causes the PostgreSQL-specific cases to skip; it does not prove the PostgreSQL contract passes.
 
