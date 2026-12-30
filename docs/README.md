@@ -291,3 +291,4 @@ Historical, evidence, and superseded plans:
 - [Rule 3 browser coverage gap, 2026-12-09](./reports/rule-3-browser-coverage-gap-2026-12-09.md)
 - [SSE frame management → WebWorker issue (UI-thread hold-up), 2026-12-30](./reports/sse-frame-webworker-2026-12-30.md)
 - [Agent-update tool frames show raw agent UUIDs instead of names, 2026-12-30](./reports/agent-update-ids-in-tool-frames-2026-12-30.md)
+- [Scroll down-and-lock floating button → visible-when-unlocked (Signal/Discord-style), 2026-12-30](./reports/scroll-lock-conditional-visibility-2026-12-30.md)
