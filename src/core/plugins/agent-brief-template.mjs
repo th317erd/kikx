@@ -31,6 +31,7 @@ import { BEHAVIOR_SCRIPT_FIELD, BEHAVIOR_SCRIPT_IR_FIELD, BEHAVIOR_SCRIPT_PC_FIE
 import { AGIS_EXECUTOR_PREAMBLE } from '../scripts/executor-preamble.mjs';
 import { logScriptExec } from '../scripts/script-logger.mjs';
 import { resolveBriefVision } from '../agents/project-vision.mjs';
+import { buildSocialRolePromptLines } from './social-role-prompt.mjs';
 
 // P8.3: language that nudges a model to hurry or act out of fear of missing
 // out. The two-tier briefs must never reintroduce it; the brief spec greps both
@@ -234,6 +235,12 @@ export function buildStartBrief(context = {}) {
     // role block (workers do the work themselves; coordinators coordinate).
     lines.push('');
     lines.push(...WORKER_PREAMBLE_LINES);
+  }
+
+  let socialRoleLines = buildSocialRolePromptLines(context);
+  if (socialRoleLines.length > 0) {
+    lines.push('');
+    lines.push(...socialRoleLines);
   }
 
   return { text: lines.join('\n') };
