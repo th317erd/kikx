@@ -1,6 +1,16 @@
 # UserMessage delivery status — neutral → success
 
-Status: **active plan only.** Nothing implemented. Implementation requires explicit owner authorization.
+Status: **SUPERSEDED — shipped.** Implemented at `0e44653a` (2026-11-01,
+`feat(client): user-message delivery status (neutral -> received)`), the same
+day this plan was written: the shipped key is `content.delivery` with the
+plan’s own §4 vocabulary `neutral`/`received` (not the "success" in the title),
+defaulted in `src/core/runtime/frame-runtime.mjs:51`, stamped `received` by the
+single writer `src/core/runtime/frame-runtime-prompts.mjs:101,112-113`,
+displayed by `applyFrameDelivery`
+(`src/client/components/frame-delivery-status.mjs:66`, called at
+`kikx-frame-item.mjs:434`), and pinned by
+`spec/core/runtime/user-message-delivery-spec.mjs`. Sections §1–§11 are design
+rationale for the landed code; nothing remains to implement.
 
 Date: 2026-11-01
 Baseline commit: `7106d306` (`docs(report): re-certify frame-window at 0bc14bf0 …`), tree clean.

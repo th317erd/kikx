@@ -45,6 +45,30 @@ investigation.
 
 Analysis complete, durable evidence exists, hand it to an implementation bot.
 
+- **Twelve documented defaults are correct today but UNPINNED — free to drift
+  silently.** The 2026-12-29 docs/reference currency audit (todo `65b05468`)
+  verified 14 numeric/config claims against source at HEAD with zero
+  mismatches, but only D1–D3 are gate-pinned; these 12 have no test: 2.5s
+  grace (`tools.md:29,57` vs `process-manager-constants.mjs:10`), search limit
+  20 (`tools.md:59` vs `database-tools.mjs:8` + a second site
+  `postgresql-search.mjs:19`), host/port defaults (`configuration.md:26-27` vs
+  `server/index.mjs:46-47`), window 128000 four sites
+  (`configuration.md:53,55`), reserve 8000 (`:56`), ratio 0.3 three sites
+  (`:57`), updates batch ≤25 (`plugins.md:213` vs `plugin-routes.mjs:240`),
+  signature default `required` two sites (`plugins.md:246` vs
+  `plugin-loader.mjs:103,133`), verify-before-import fail-closed
+  (`plugins.md:225-226`), /health 200 (`http-api.md:29` vs
+  `infra-routes.mjs:77`), properties trio 256/64KB/aes-256-gcm
+  (`properties.md:44,48`), loop-control list reverse direction (`tools.md:122`
+  vs `agent-loop-tools.mjs:183,209`). *Work required:* an implementer adds
+  gate invariants to `spec/architecture/documentation-spec.mjs` per the
+  candidate-assertion table in todo `0a7a1e9c` (difficulty: EASY ×9, MEDIUM ×2
+  — plugin-loader two-site and infra-routes three-site refactor-fragile,
+  NOT-PINNABLE ×1 — verify-before-import ordering needs a behavioural spec,
+  not a grep). *Evidence:* todo `65b05468` verdict table + todo `0a7a1e9c`
+  12-row invariant table (both stamped 2026-12-29, HEAD spans recorded).
+  *Gate:* **[OWNER: approval required]** before any spec edit.
+
 - **A pending tool call whose persisted input was truncated can never be
   replayed after a restart — it is failed unconditionally.** The call frame
   stores `sanitizeVisibleToolInput(input)` (`tool-execution-service.mjs:470` and
@@ -124,7 +148,7 @@ Analysis complete, durable evidence exists, hand it to an implementation bot.
   *Gate:* **[OWNER: approval required]** before any src/spec edit — this team
   describes and plans; it does not implement.
 
-- **Defect set S1–S10 / T1–T7 / D1–D4 / R1–R11 / C1–C5 (37 rows)** — the
+- **Defect set S1–S10 / T1–T7 / D1–D5 / R1–R11 / C1–C5 (38 rows)** — the
   consolidated defect estate. Each row carries `file:line`, severity, status and
   fix direction.
   *Evidence:* `docs/debug-findings-index.md` (committed; index md5 `7e071a01` at
@@ -154,12 +178,25 @@ Analysis complete, durable evidence exists, hand it to an implementation bot.
   **WARNING ROW:** the investigation's "replace and omit" arm is a
   **prompt-injection primitive** — do not ship any prompt clause that lets an
   external guide override the conversation record.
-- **Coordination-wake card residues — three unfixed items:**
+- **Coordination-wake card residues — two unfixed items (a third is fixed):**
   (a) a coordination wake is persisted as a `UserMessage`, which is *why* the
   shell must keep re-asserting "not chat" with a modifier and a two-class
   specificity override (architectural smell, not a styling bug);
   (b) the card is double-labelled — eyebrow "System handoff" plus a headline
   drawn from `AUTHOR_LABEL`;
+  *Why (b) is costlier than it looks:* the eyebrow/headline are spec-pinned as
+  intended — `spec/client/coordination-frame-spec.mjs:50,53,114` and
+  `spec/ui/puppeteer/coordination-wake-puppeteer.mjs:177,179` assert both
+  labels, so rewording moves three spec files and the replacement wording is a
+  product decision. *Anchors for (a):* writer
+  `src/core/runtime/frame-runtime-sessions.mjs:417,424,429-431`
+  (`wakeAgentInSession`), classifier
+  `src/shared/coordination-visibility.mjs:121`, reader
+  `src/client/components/kikx-frame-item-helpers.mjs:126`, modifier
+  `src/client/components/kikx-frame-item.mjs:403`, style override
+  `src/client/styles/coordination-frame.css:97`.
+  *Gate:* **[OWNER: approval required]** before any src/spec/client edit —
+  rewording the card is an owner wording/architecture decision.
   (c) `src/client/index.html` hard-codes a constant cache-buster
   (`?v=20261028-1`) instead of a content hash, so a stale cached stylesheet
   survives a reload even on a fixed tree.
@@ -170,8 +207,8 @@ Analysis complete, durable evidence exists, hand it to an implementation bot.
   `?v=` cache-busters from `src/client/index.html`; serve-time asset stamping
   supplies the content hash (`spec/server/asset-stamping-spec.mjs` 13/13,
   `npm run test:unit` isolated worktree -> 4751 pass / 0 fail / 34 skipped).
-  (a) and (b) remain open; questions appended for Wyatt (see
-  `/tmp/pi-bg/kanban-worker-questions.md`).
+  (a) and (b) remain open; each needs an owner wording/architecture ruling
+  before any client/spec edit — see the *Gate* line above.
 
 ## 2. BLOCKED — OWNER DECISION (Wyatt)
 
@@ -429,7 +466,8 @@ Proof-linked and done. Nothing here needs picking up.
   Wider role-model redesign (R1-R5, R7-R11) remains separate. AGIS
   beginning/end passes recorded in `a22fc59a`.
 
-- **UI-perf `_renderStats.frameItem` cap mechanism located (no literal cap).**
+- **UI-perf mounted `<kikx-frame-item>` DOM-count mechanism located (no
+  literal cap; the old `_renderStats.frameItem` label was wrong).**
   The measured 100/400/1200 frames → 100/400/480 count is vendor page
   arithmetic: `PAGE_SIZE = 120`
   (`src/client/components/kikx-page-context.mjs:12`) × the tail prefetch band
@@ -438,6 +476,10 @@ Proof-linked and done. Nothing here needs picking up.
   `index ± 1..3` (`:1399-1406`) → 4 tail pages (fewer when totalPages < 4).
   1200 frames = pages 6-9 = 480; 400 = pages 0-3 = 400; 100 = page 0 = 100.
   `_enforceLoadedPageBudget` (U1 fix) keeps the same radius+1 tail band.
+  *Label correction (2026-12-29):* the 100/400/1200 → 100/400/480 figures are
+  DOM `domItems` counts, not `_renderStats.frameItem` — that counter is a
+  monotonic rebuild tally (`src/client/components/render-stats.mjs:21-25`)
+  with no cap by construction, and no probe in the lane ever read it.
   *Evidence:* dated "Mechanism located" addendum in
   `docs/reports/2026-12-27-ui-perf-measurements.md`; vendor source lines read
   at `/home/wyatt/Projects/aeor-web-components/components/aeor-scrollview.js`;
