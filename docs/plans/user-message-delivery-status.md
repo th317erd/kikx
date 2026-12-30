@@ -116,7 +116,7 @@ Do **not** build this feature on `recordModelPrompt`.
 
 | Stage | File:line | Reads/writes the status? |
 |---|---|---|
-| User sends message | `frame-runtime.mjs:499` `appendUserMessage` → `#appendFrame` | writes it (new) |
+| User sends message | `frame-runtime.mjs:499` (at `8b4e5b35`; call site now `frame-runtime.mjs:430`) `appendUserMessage` → `#appendFrame` | writes it (new) |
 | Durable store | `frame-store-serialization.mjs:3` spread | persists it (no change) |
 | Engine normalizer | `frame-engine.mjs:627` `normalizeLifecycleState` | **must not** see it as terminal |
 | Router | `frame-router.mjs:41,56,171` | ignores it (silent semantics unchanged) |
@@ -221,7 +221,7 @@ Open for the owner (only real authority questions):
 
 **P1 — server writes `neutral` at creation.**
 - Owned file: `src/core/runtime/frame-runtime.mjs` (`#appendUserMessage` / `buildUserMessageContent`
-  call site at `:499`).
+  call site at `:499` (now `frame-runtime.mjs:430`)).
 - Change: stamp `delivery: 'neutral'` on user-authored message content at creation.
 - Done: a new user message stores `content.delivery === 'neutral'`.
 - Revert: single file, single hunk.
