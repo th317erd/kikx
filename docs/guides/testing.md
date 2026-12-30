@@ -53,7 +53,7 @@ The suite includes unit, integration, lifecycle, concurrency, recovery, routing,
 
 ## Disposable PostgreSQL warning
 
-The PostgreSQL driver/search specs probe `KIKX_TEST_PG_URL`. If reachable, they create/use the `documents` table and delete test prefixes between cases. Their fallback is a private loopback test cluster.
+The PostgreSQL driver/search specs probe `KIKX_TEST_PG_URL`. If reachable, the writing specs (2 of the 6 readers: `postgresql-search-spec.mjs` and `postgresql-connection-spec.mjs`) create/use the `documents` table and delete their test prefixes between cases; the other four readers never mutate the table. Their fallback is a private loopback test cluster.
 
 Never point `KIKX_TEST_PG_URL` at development, dogfood, production, or any database whose contents matter. Use a disposable cluster dedicated to tests. A missing test cluster causes the PostgreSQL-specific cases to skip; it does not prove the PostgreSQL contract passes.
 
@@ -107,7 +107,7 @@ browser lanes per spawn (plugin signature verification needs it), sweeps
 stale `/tmp` scratch dirs, and caps `ui:stagehand` concurrency at 4 because
 all tests share one model endpoint.
 
-Chrome is located by `findChromeExecutable()` in `spec/ui/stagehand/stagehand-test-utils.mjs`, which checks `KIKX_STAGEHAND_CHROME_PATH`, then `CHROME_PATH`, then `/opt/google/chrome/chrome`, `/usr/bin/google-chrome`, `/usr/bin/chromium`, and `/usr/bin/chromium-browser`. It does **not** read `CHROME_BIN`; setting that variable has no effect on these specs. When no candidate exists the browser specs report as skipped, not failed — a skip here means the browser contract was never exercised.
+Chrome is located by `findChromeExecutable()` in `spec/ui/stagehand/stagehand-test-utils.mjs`, which checks `KIKX_STAGEHAND_CHROME_PATH`, then `CHROME_PATH`, then `/opt/google/chrome/chrome`, `/usr/bin/google-chrome`, `/usr/bin/chromium`, and `/usr/bin/chromium-browser`, then scans the Puppeteer and Playwright caches under `~/.cache/puppeteer/chrome/` and `~/.cache/ms-playwright/` (chrome-linux64/chrome, chrome-linux/chrome, chrome-linux/headless_shell), newest version first. It does **not** read `CHROME_BIN`; setting that variable has no effect on these specs. When no candidate exists the browser specs report as skipped, not failed — a skip here means the browser contract was never exercised.
 
 ## Choosing coverage
 
