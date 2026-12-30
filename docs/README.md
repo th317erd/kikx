@@ -289,3 +289,4 @@ Historical, evidence, and superseded plans:
 - [Question rework — final record, 2026-12-08](./reports/question-rework-final-2026-12-08.md)
 - [Startup follow-mode race, 2026-12-09](./reports/startup-follow-mode-race-2026-12-09.md)
 - [Rule 3 browser coverage gap, 2026-12-09](./reports/rule-3-browser-coverage-gap-2026-12-09.md)
+- [SSE frame management → WebWorker issue (UI-thread hold-up), 2026-12-30](./reports/sse-frame-webworker-2026-12-30.md)
