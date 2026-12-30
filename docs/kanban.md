@@ -45,6 +45,92 @@ investigation.
 
 Analysis complete, durable evidence exists, hand it to an implementation bot.
 
+- **Queued `/compact` silently drops its user guide, and manual
+  compactions leave no persistence/audit trail.** When a compaction pass is
+  already in flight, a second `/compact` call returns the running pass's
+  promise instead of queueing its own prompt — its user guide is discarded
+  (`src/core/compaction/compaction-service.mjs:345-349` `manualInFlight`
+  early-return, "Hand back the pass already running"); the companion gap is
+  that persisted compaction records render neither `manual` nor
+  `requestedByFrameID`, so an audit cannot tell who requested a pass.
+  *Work required:* an implementer decides the queued-call contract (queue the
+  second guide vs reject with a visible message), records manual/authorship
+  fields on the persisted record, and pins both with a behavioural spec.
+  *Evidence:*
+  `docs/reports/2026-12-29-guided-compaction-investigation.md:96-97,203,326`
+  (named residuals (a)+(b)); source read 2026-12-30 at HEAD.
+  *Gate:* **[OWNER: approval required]** before any src/spec edit.
+
+- **`session-search` returns its own request frame as a hit, so a never-written
+  phrase reports hits.** The tool's call frame is persisted before the search
+  runs and nothing excludes it: a phrase invented at search time landed in 3
+  stored documents including the tool's own `SessionSearchToolFrame` record
+  (reproduced 2026-12-29); `src/core/tools/session-tools.mjs:573-600` builds the
+  request with no self-frame exclusion, and the only spec mention
+  (`spec/core/web-tools-spec.mjs:119`) asserts registration only. *Work
+  required:* an implementer excludes the in-flight request frame from results
+  and pins it with a failing-first spec. *Evidence:* /feedback `2ad0e626`
+  (mis-dated in the gap audit as 2026-10; own front matter says 2026-12-08).
+  *Gate:* **[OWNER: approval required]** before any src/spec edit.
+
+- **`schedule_recurring` rejects `{type:'every'}` with no anchor while its own
+  schema promises "Defaults to now".** `normalizeRecurringRule` returns null
+  for n=1/5/15 minute `every` rules without an anchor
+  (`src/core/scheduling/recurring-rule.mjs:96,102-103`) → `invalid-rule`, but
+  `src/core/scheduling/schedule-tools.mjs:45` documents `anchor_at` as
+  "Defaults to now" and its help (`:115`) advertises the every-N-minutes form;
+  `spec/core/scheduling/recurring-timer-spec.mjs:57` deliberately pins the
+  refusal, so the spec and code agree and the schema text is the lie. *Work
+  required:* owner-decide code (default anchor to now) or schema (document the
+  requirement), then make the doc match. *Evidence:* /feedback `1b4a20c4`;
+  probe 2026-12-29 (3× null, controls OK). *Gate:* **[OWNER: approval
+  required]** — either direction changes advertised behaviour.
+
+- **One bad `chmod` on the temp dir still bricks every command path — the
+  portability fix did not fix the hazard.** The `/tmp` hardcoding was replaced
+  by `os.tmpdir()` (`src/core/tools/process-manager-constants.mjs:6`,
+  `src/core/tools/script-workspace.mjs:39`), but `os.tmpdir()` resolves to
+  `/tmp` here (measured 2026-12-29) and neither file checks or repairs the
+  directory mode (chmod/0o700/mode grep = 0); no spec pins self-repair. *Work
+  required:* an implementer adds a mode check + self-repair (or a clear fatal
+  diagnostic) and pins it. *Evidence:* /feedback `0f5a6cdc`, `c111f956`
+  (gap-audit verdict corrected FIXED → STILL LIVE in todo `86e0b43d`). *Gate:*
+  **[OWNER: approval required]** before any src/spec edit.
+
+- **`question-get` returns an identical "Question not found" for a genuine miss
+  and a truncated UUID prefix.**
+  `src/core/questions/questions-store.mjs:192-206` throws one
+  `notFound('Question not found: …')` at `:205` with no prefix
+  detection, so a frame-UUID prefix reads exactly like an absent question —
+  this trap nearly marked a correct frame citation unverifiable (coordinator,
+  2026-12-29 20:28). *Work required:* an implementer distinguishes
+  wrong-id-type/prefix from absent (distinct message or prefix resolution) and
+  pins both paths. *Evidence:* /feedback `1b75a573`. *Gate:* **[OWNER: approval
+  required]** before any src/spec edit.
+
+- **`question-list status=open` and `question-get` disagree on the same
+  question store.** One read returns `total: 0` (empty `openDigest`) while the
+  other reports the same question `open` — two reads of one store
+  disagreeing, so a pending owner decision can be invisible to the exact tool
+  meant to list it. *Work required:* an implementer finds the view/filter
+  divergence and pins list-vs-get agreement behaviourally (same store, same
+  filter, same verdict). *Evidence:* /feedback `ba016f0f` (:46 quote; repro
+  :51-55); tree-wide re-measure 2026-12-29 = 0 open, digest `e3b0c442…`
+  (sha256 of empty). *Gate:* **[OWNER: approval required]** before any
+  src/spec edit.
+
+- **`spec/server/memory-endpoint-spec.mjs:29` fails whenever
+  `KIKX_MONITORING_MEMORY_ENABLED=true` is ambient — the disabled-default
+  assertion never pins its env.** Four-way control (2026-12-29): var unset or
+  `false` → 2/2 pass; inherited `true` (`.env.dev:29` sets it) → 1 fail at
+  `:38` (`actual true, expected false`); `spec/support/test-env.mjs` pins
+  only `KIKX_PLUGIN_SIGNATURE_MODE` and this spec does not import it. The
+  earlier "fails at HEAD" record was an environment artifact, not a source
+  defect. *Work required:* pin/scrub the var in the spec (import `test-env`
+  or assert the configured default) so the suite is env-independent.
+  *Evidence:* Pulse todo `a9a17e51` 4-run control; Zav 2-run re-verification
+  21:04-07:00. *Gate:* **[OWNER: approval required]** before any spec edit.
+
 - **Server secrets are readable by any local process via
   `/proc/<pid>/environ`.** `AEORDB_ROOT_KEY` and
   `ORG_AEOR_KIKX_DATABASE_URL` (Postgres password) sit in the running
@@ -107,17 +193,17 @@ Analysis complete, durable evidence exists, hand it to an implementation bot.
   `src/core/tools/read-file-tool.mjs:60-63`. *Gate:* **[OWNER: approval
   required]** — semantics may be deliberate.
 - **The end-turn done-gate stale-snapshot fix is unpinned — free to
-  regress again.** Eight reports hit `end-turn(task-complete)` refused while
-  `todo-get` showed 0 open: the gate tallied a turn-start snapshot
-  (`agent-loop-tools.mjs:76-95`); the fix mutates that snapshot in place
-  (`todo-tools.mjs:78-96` `rememberTodoState()`, landed `f3891ac0`), but
-  `spec/core/agents/turn-completion-spec.mjs` has 21 tests and ZERO mentions
-  of todoState/snapshot/stale — nothing pins the fix. *Work required:* an
-  implementer adds the mid-turn-completion regression spec. *Evidence:*
-  /feedback `ba016f0f`, `e3a73693`, `32edd0b6`, `e3e12cbd`, `d1450b32`,
-  `09338b00`, `7b153ebc`, `3875c798`; mechanism + fix measured in your gap
-  audit (todo `e1c1b837` proof). *Gate:* **[OWNER: approval required]**
-  before any spec edit.
+  regress again.** Six of eight reports hit `end-turn(task-complete)`
+  refused while `todo-get` showed 0 open: the gate tallied a turn-start
+  snapshot (`src/core/plugins/agent-loop-tools.mjs`); the fix mutates that
+  snapshot in place (`todo-tools.mjs:78-96` `rememberTodoState()`, landed
+  `f3891ac0`), but `spec/core/agents/turn-completion-spec.mjs` has 22 tests
+  and its one snapshot-adjacent hit (:173) asserts only the refusal message
+  text — nothing pins the fix. *Work required:* an implementer adds the
+  mid-turn-completion regression spec. *Evidence:* /feedback `32edd0b6`,
+  `e3e12cbd`, `d1450b32`, `09338b00`, `7b153ebc`, `3875c798`; mechanism +
+  fix measured in your gap audit (todo `e1c1b837` proof). *Gate:*
+  **[OWNER: approval required]** before any spec edit.
 
 - **Twelve documented defaults are correct today but UNPINNED — free to drift
   silently.** The 2026-12-29 docs/reference currency audit (todo `65b05468`)
@@ -215,7 +301,9 @@ Analysis complete, durable evidence exists, hand it to an implementation bot.
   compaction, please strictly follow these guidelines from the user: …"*), and
   that assertion is the sole remaining compaction-spec failure.
   *Work required:* an implementer updates `:518` to pin the mandate-first
-  wording (owner ruling frame `6935e5b5`, answered 2026-12-29), OR the owner
+  wording (owner ruling recorded in the "Owner ruling (2026-12-29)" section of
+  `docs/reports/2026-12-29-guided-compaction-investigation.md`, answered
+  2026-12-29), OR the owner
   elects to revert the prompt restructure instead — alternative rejected by the
   owner 2026-12-29 in favour of documenting the work here.
   *Evidence:* `src/core/compaction/compaction-service.mjs` `composeInstructions`;
@@ -262,7 +350,7 @@ Analysis complete, durable evidence exists, hand it to an implementation bot.
   (b) the card is double-labelled — eyebrow "System handoff" plus a headline
   drawn from `AUTHOR_LABEL`;
   *Why (b) is costlier than it looks:* the eyebrow/headline are spec-pinned as
-  intended — `spec/client/coordination-frame-spec.mjs:50,53,114` and
+  intended — `spec/client/coordination-frame-spec.mjs:51,53,114` and
   `spec/ui/puppeteer/coordination-wake-puppeteer.mjs:177,179` assert both
   labels, so rewording moves three spec files and the replacement wording is a
   product decision. *Anchors for (a):* writer
@@ -561,8 +649,13 @@ Proof-linked and done. Nothing here needs picking up.
   with no cap by construction, and no probe in the lane ever read it.
   *Evidence:* dated "Mechanism located" addendum in
   `docs/reports/2026-12-27-ui-perf-measurements.md`; vendor source lines read
-  at `/home/wyatt/Projects/aeor-web-components/components/aeor-scrollview.js`;
+  at `/home/wyatt/Projects/aeor-web-components/components/aeor-scrollview.js`
+  (vendor `aeor-web-components` at commit `b70dd54d`, file md5
+  `afe1e8a9cf9045c6e85d4a19cd4c0571`);
   node arithmetic reproducer printed 480/400/100 for 1200/400/100 frames.
+  Live-DOM re-measurement 2026-12-30 confirms all three boots (100/400/480):
+  only N=1200 was measured in the 2026-12-27 report — 100/400 were its
+  predictions, now first measured live (Rook 5778e2e4).
   No code change required; R3/R4 are not invalidated by a phantom cap.
 
 - **S6 — plugin-registry refactored under the 800-line hard cap.**
