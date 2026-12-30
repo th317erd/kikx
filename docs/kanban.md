@@ -246,7 +246,7 @@ Proof-linked and done. Nothing here needs picking up.
   `FrameContextBuilder` to pin both boundaries and checks the doc text.
   *Evidence:* commit `418792c5`; `node --test
   spec/core/compaction/trigger-crossover-spec.mjs
-  spec/architecture/documentation-spec.mjs` -> 9 pass / 0 fail; `npm run
+  spec/architecture/documentation-spec.mjs` -> 11 pass / 0 fail; `npm run
   test:unit` in isolated worktree -> 4717 pass / 0 fail / 34 skipped (RC=0).
 
 - **T1 — end-turn coordinator notice dispatched on every finalized exit.**
@@ -260,7 +260,7 @@ Proof-linked and done. Nothing here needs picking up.
   failed-notice warning stays best-effort.
   *Evidence:* commit `0a35a401`; failing-first suppressed-deferral notice test
   failed before the fix and passes after; `node --test
-  spec/core/agent-interface-spec.mjs` 39/39 plus five adjacent agent/loop specs
+  spec/core/agent-interface-spec.mjs` 41/41 plus five adjacent agent/loop specs
   -> 91 pass / 0 fail; `npm run test:unit` in isolated worktree at `832d8e91`
   -> 4720 pass / 0 fail / 34 skipped (RC=0). Card evidence nuance: reason-only
   `{reason:'blocked'}` already posted via `handleLoopControl`'s synthetic empty
