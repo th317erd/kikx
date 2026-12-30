@@ -147,7 +147,8 @@ asynchronous path completed**, or asserted a value the product no longer produce
 
 ## 5. `commit-runtime-event`: a product-honest explanation
 
-`onFrameListScroll()` (`src/client/components/kikx-frame-scroll.mjs:789-791`):
+`onFrameListScroll()` (`src/client/components/kikx-frame-scroll.mjs:595-596`;
+cited here as `:789-791` — at `7106c306` that line was `:798`):
 
 ```js
 let programmatic = Date.now() < (app._ignoreFrameScrollUntil || 0);

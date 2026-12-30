@@ -45,6 +45,80 @@ investigation.
 
 Analysis complete, durable evidence exists, hand it to an implementation bot.
 
+- **Server secrets are readable by any local process via
+  `/proc/<pid>/environ`.** `AEORDB_ROOT_KEY` and
+  `ORG_AEOR_KIKX_DATABASE_URL` (Postgres password) sit in the running
+  server's environment; `tr '\0' '\n' < /proc/<pid>/environ | grep -i aeor`
+  returned both (reproduced 2026-12-29). *Work required:* move credentials
+  out of the process environment (0600 file / secret store; scrub env for
+  child spawns). *Evidence:* /feedback `d769999d` (reproduction in-body).
+  *Gate:* **[OWNER: approval required]** before any src edit.
+- **Inbox shows no pending question until the user navigates and reloads.**
+  A new question does not appear in the Question/Inbox view until full
+  navigation + reload; the 2026-12-29 spec question sat untriaged in the
+  owner's view ~50 min. `kikx-inbox-view.mjs` has no in-place refresh path.
+  *Work required:* render incoming/pending questions without a full
+  navigation. *Evidence:* /feedback `88c52941` (owner-confirmed). *Gate:*
+  **[OWNER: approval required]** before any client/spec edit.
+- **Child-session questions never reach the user's Inbox unless
+  escalated.** The store deliberately hides `pending` questions from the
+  user's Inbox — `question-doc.mjs:104-106` states the Inbox hides `pending`
+  questions until escalated, so an un-escalated child-session question is
+  invisible to Wyatt. *Work required:* owner-decide routing (auto-escalate vs
+  surface pending child questions) and pin it. *Evidence:* /feedback
+  `3fdca127`; `src/core/…/question-doc.mjs:104-106`. *Gate:* **[OWNER:
+  approval required]** — routing is an owner decision.
+- **Tool-dispatch/routing outages (3 turns, 7 consecutive rejected calls).**
+  2026-12-28 dispatch/routing failures killed three turns with seven
+  consecutive rejected calls; no spec pins dispatch/routing availability, so
+  the failure mode is invisible to every gate. *Work required:* an
+  implementer adds a failing-first regression spec around the dispatch/
+  routing path, then hardens it. *Evidence:* /feedback `5a2ecfdb`,
+  `a83aae66`, `06f23dc9`. *Gate:* **[OWNER: approval required]** before any
+  src/spec edit.
+- **Recurring timers fire 5×/~66 min and re-arm sub-second (µs clock).**
+  Measured: recurring schedule timers fired five times per ~66 min and
+  re-armed with sub-second (microsecond) intervals; `schedule-tools.mjs:121`
+  already carries a microsecond-hazard comment, but no spec pins cadence or
+  minimum re-arm. *Work required:* an implementer pins timer cadence +
+  minimum re-arm behaviourally and fixes the µs conversion. *Evidence:*
+  /feedback `8dcac6e3`, `85b66aa3`, `5d5ca3a6`, `a4f3e860`;
+  `src/core/scheduling/schedule-tools.mjs:121`. *Gate:* **[OWNER: approval
+  required]** before any src/spec edit.
+- **Empty completions from `mimo-v2.6-flash` kill coordinator turns — no
+  retry, no logging.** The provider occasionally returns an empty completion;
+  the loop treats it as the final response and ends the turn silently, with
+  no retry and no log line. *Work required:* retry-on-empty + a log record,
+  pinned by a spec. *Evidence:* /feedback `99061061`. *Gate:* **[OWNER:
+  approval required]** before any src/spec edit.
+- **Stored process-complete output does not match its recorded command.**
+  An async exec task's persisted completion output can belong to a different
+  command than the task records, so any consumer trusting the
+  `exec-status`/`exec-read` pairing can mis-attribute results. *Work
+  required:* pin output↔command identity in a spec; fix the store/lookup
+  path. *Evidence:* /feedback `12b14b0c`. *Gate:* **[OWNER: approval
+  required]** before any src/spec edit.
+- **A ranged read's whole-file hash authorises a full overwrite.**
+  `read-file-tool.mjs:60-63` documents the whole-file `contentHash` as the
+  write token, so a caller who only performed a *range* read still holds
+  write authority over the entire file. *Work required:* owner-decide the
+  semantics (range reads must not mint a whole-file token, or the token must
+  be range-scoped), then pin it. *Evidence:* /feedback `7271a5f3`;
+  `src/core/tools/read-file-tool.mjs:60-63`. *Gate:* **[OWNER: approval
+  required]** — semantics may be deliberate.
+- **The end-turn done-gate stale-snapshot fix is unpinned — free to
+  regress again.** Eight reports hit `end-turn(task-complete)` refused while
+  `todo-get` showed 0 open: the gate tallied a turn-start snapshot
+  (`agent-loop-tools.mjs:76-95`); the fix mutates that snapshot in place
+  (`todo-tools.mjs:78-96` `rememberTodoState()`, landed `f3891ac0`), but
+  `spec/core/agents/turn-completion-spec.mjs` has 21 tests and ZERO mentions
+  of todoState/snapshot/stale — nothing pins the fix. *Work required:* an
+  implementer adds the mid-turn-completion regression spec. *Evidence:*
+  /feedback `ba016f0f`, `e3a73693`, `32edd0b6`, `e3e12cbd`, `d1450b32`,
+  `09338b00`, `7b153ebc`, `3875c798`; mechanism + fix measured in your gap
+  audit (todo `e1c1b837` proof). *Gate:* **[OWNER: approval required]**
+  before any spec edit.
+
 - **Twelve documented defaults are correct today but UNPINNED — free to drift
   silently.** The 2026-12-29 docs/reference currency audit (todo `65b05468`)
   verified 14 numeric/config claims against source at HEAD with zero
@@ -79,6 +153,9 @@ Analysis complete, durable evidence exists, hand it to an implementation bot.
   `RESUME_INPUT_TRUNCATED_MESSAGE` (`:7`) — "Please reissue it with the full
   input" — while never echoing the input, so the agent cannot comply without
   reconstructing its arguments from the transcript.
+  A distinct sibling defect is not covered by this row's fix: a restart
+  can also re-deliver *completed* briefs as stale replays with no
+  completion guard (`620ad388`).
   *Consequence:* `write-file` content, `feedback-report` bodies,
   `session-message` text and `todo-*` items with long proofs are exactly the
   calls most likely to exceed 4000 chars, so they are the least replayable and
@@ -224,7 +301,9 @@ Nothing in this column moves until Wyatt answers.
   *Evidence:* screenshot-triage proof, todo `d75baeb6`.
   **[OWNER]**
 - **Two-dev-server consolidation (ops) plus resource-audit residuals:** both dev
-  servers still listening; `pg_stat_statements` absent; `recoverStaleRuntimeFrames()`
+  servers still listening; no session lease, so two dev servers on one
+  checkout can drive one session — coordinator turns die or duplicate
+  (`56dbb9e1`); `pg_stat_statements` absent; `recoverStaleRuntimeFrames()`
   takes no `sessionLimit`; and the unused-indexes question is an owner choice.
   *Evidence:* the §7 exclusion bullet in `docs/debug-findings-index.md` (at
   `c1e4efcb`), `MEMORY-2026-12-28.md`, and Kestrel's verdict proof (todo

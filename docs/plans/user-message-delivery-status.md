@@ -40,9 +40,9 @@ message is "fed to the AI", at which point an update event is sent.
 - `src/client/components/kikx-frame-item.mjs:116` maps `UserMessage` → `kikx-user-message-frame`.
 
 ### 1.2 Where the "grey" comes from
-- The bubble has **no background of its own**. `.kikx-frame` (`app.css:881-918`) sets
+- The bubble has **no background of its own**. `.kikx-frame` (pre-split `app.css:881-918`; after the `8be6c75d` sheet split `app.css` is a 15-line `@import` stub — range retired, selector not re-located) sets
   `border: 1px solid #303941; background: #171b1f;`. `.kikx-frame--UserMessage`
-  (`app.css:678-680`) only sets `margin`; the second rule (`app.css:922-926`) only sets
+  (pre-split `app.css:678-680`) only sets `margin`; the second rule (pre-split `app.css:922-926`; same `8be6c75d` split as above) only sets
   `justify-self: end`. That shared grey shell is the "grey" in the request.
 
 ### 1.3 Existing status machinery (and why it cannot be reused as-is)
@@ -98,7 +98,7 @@ Do **not** build this feature on `recordModelPrompt`.
 ### 1.8 Transport reaches the browser
 - `frame-runtime-prompts.mjs:55-59` commits with `silent: true`; `silent` is read **only** by
   `src/core/routing/frame-router.mjs:41,56,171` to suppress *routing*, not publication.
-- `frame-runtime.mjs:706-716` emits `frame.updated` for any commit whose change operation is
+- `frame-runtime.mjs:706-716` (at `284c8fac`; the file is now 654 lines and the emitter moved) → `frame.updated` is now constructed at `src/core/runtime/frame-runtime-lifecycle.mjs:97`, which emits for any commit whose change operation is
   `'update'`; `src/server/events.mjs:156` and `runtime-event-gateway.mjs:122` coalesce/publish it;
   `src/client/components/kikx-runtime-events.mjs:117` consumes `frame.updated` →
   `queueFrameRuntimeEvent` → `kikx-frame-item.updateFrame()` → `_reconcile()`
@@ -121,7 +121,7 @@ Do **not** build this feature on `recordModelPrompt`.
 | Engine normalizer | `frame-engine.mjs:627` `normalizeLifecycleState` | **must not** see it as terminal |
 | Router | `frame-router.mjs:41,56,171` | ignores it (silent semantics unchanged) |
 | Turn begins | `agent-route-frame-plugin.mjs:334` | **writes `success`** (new) |
-| Publication | `frame-runtime.mjs:706` → `events.mjs:156` | publishes `frame.updated` |
+| Publication | `frame-runtime.mjs:706` (at `284c8fac`) → `frame-runtime-lifecycle.mjs:97` → `events.mjs:156` | publishes `frame.updated` |
 | Client reduce | `kikx-runtime-events.mjs:117` | unchanged |
 | Frame item | `kikx-frame-item.mjs:421-451` | **must tint UserMessage** (new) |
 | Bubble | `kikx-user-message-frame.mjs` | renders in place (new) |

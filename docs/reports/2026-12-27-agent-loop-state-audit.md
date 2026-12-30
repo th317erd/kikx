@@ -25,7 +25,7 @@
 | T1 | Medium (high impact) | silent notification loss | A permitted scripted end-turn (`reason: blocked` / `error`) queues a coordinator notice that is **never dispatched**, because dispatch sits inside the `finalFrame` branch | `src/core/plugins/agent-interface.mjs:221-228` + `src/core/agents/turn-completion.mjs:93,129` |
 | T2 | Medium | frame-type contract | The script `finalize` step hardcodes `type: 'AgentMessage'`, so a scripted finalize carrying `turnReport: true` does not commit as `EndTurnToolFrame` and never reaches the client Update card | `src/core/plugins/agent-interface.mjs:169-176` vs `:172`, `agent-loop-state.mjs:141-143` |
 | T3 | Low (latent) | unreachable guard | `!state.yieldedAgentMessage` guards the final-frame emit, but the only writer of that flag is on the path that already prevented finalization; the guard is inert for every reachable input today | `src/core/plugins/agent-interface.mjs:221,345` |
-| T4 | Low | dead code | `isInternalStreamingOutput` is exported, imported into the loop host, and never called; its only call site was deleted in `0976ffe8` | `agent-loop-state.mjs:289-299`, import at `agent-interface.mjs:28` |
+| T4 | Low | dead code | `isInternalStreamingOutput` is exported, imported into the loop host, and never called; its only call site was deleted in `0976ffe8`; the export and import themselves were later deleted in `78817105` (T4 closed by that commit) | `agent-loop-state.mjs:289-299` (export deleted in `78817105` — repo-wide symbol grep = 0) |
 | T5 | — | **cleared** | The provider wait heartbeat cannot suppress an end-turn report: it emits `AgentThinking`, never `AgentMessage` | `src/core/agents/provider-wait-heartbeat.mjs:40` |
 | T6 | — | **cleared** | end-turn + a later provider `AgentMessage` correctly keeps `EndTurnToolFrame` (the `f90789d9` fix holds on the provider path) | `agent-loop-state.mjs:218-235` |
 | T7 | — | **cleared** | A provider stream ending with no output leaves no dangling placeholder in the loop; the route finalizes it as an error | `agent-route-frame-plugin.mjs:487-500` |
@@ -223,7 +223,7 @@ or log when it suppresses a final frame, so the loss is visible if a producer ev
 
 **Severity:** Low.
 
-`agent-loop-state.mjs:289-299` exports it; `agent-interface.mjs:28` imports it; **no call site
+`agent-loop-state.mjs:289-299` exported it and `agent-interface.mjs:28` imported it (both deleted in `78817105`); **no call site
 exists anywhere**:
 
 ```

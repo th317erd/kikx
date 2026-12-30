@@ -103,7 +103,7 @@ appeared inside a session.
 **Cause.** `.kikx-thread` had **four** grid tracks for **three** children, so the dock got an
 auto-placed row under the composer and the composer covered it.
 **Fix** (`topbar-unified.css:427-429`): `.kikx-thread { grid-template-rows: minmax(0,1fr) auto auto }`.
-`app.css:435-437` is **untouched** — it still owns the shared 4-track rule used by
+`app.css:435-437` (pre-split) is **untouched** — after the `8be6c75d` sheet split the same 4-track rule lives at `app-base-shell.css:592`, still used by
 `.kikx-workspace`. Cascade verified by load order: all three declarations tie at specificity
 `(0,1,0)`; the `topbar-unified.css` one wins by being last in `index.html`.
 **Proof** (`.gate/reverify-e2e-item4-measure.log`, 12/12, two viewports):
