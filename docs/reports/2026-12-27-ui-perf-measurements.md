@@ -97,7 +97,7 @@ The bound that is supposed to govern this path:
 So the intended steady-state ceiling is roughly `(prefetchPages*2 + 1) × PAGE_SIZE` =
 7 × 120 = **840 items**, and the DOM should stay near that while you move around.
 
-**Measured (`N = 1200`, 10 pages).** One fixture, one browser, real wheel gestures
+**Measured (`N = 1200`, 10 pages).** The 100- and 400-frame boots below were arithmetic predictions at authoring; both were first measured live on 2026-12-30 (100→100, 400→400). One fixture, one browser, real wheel gestures
 (`page.mouse.wheel`), settling gated on the vendor's own in-flight bookkeeping
 (`_loading.size === 0 && _pendingPage === null`) plus count/scrollTop/scrollHeight stability, the
 same predicate as `settledSnapshot` in the spec:
@@ -604,3 +604,16 @@ main().catch((e) => { console.log('FATAL', e?.stack || String(e)); process.exitC
 ---
 
 *Read-only audit. Commit and push are the coordinator's: this file is the only path this lane wrote.*
+
+## Addendum 2026-12-30 — first live measurement of the predicted boots
+
+A live-DOM re-run of the N=100/400/1200 boot arm at HEAD (read-only, real
+Chrome, the report's own hermetic fixture server) measured domItems 100, 400
+and 480 respectively — all three MATCH the arithmetic predictions at :35-37
+and the N=1200 figure at :100. The N=100 and N=400 boots had never been
+measured before this run. totalNodes at N=1200 measured 12,697 vs 17,495 on
+2026-12-27 (content/paint-dependent; node totals were not the claim under
+test). The live _renderStats.frameItem counter read 100/400/480 at boot —
+equal to domItems only at boot; it diverges cumulatively on re-mount and is
+uncappable by construction (module probe: 1200→1680→1780, bare `+= 1`).
+Source: Rook's completed leg 5778e2e4 + b44dd7e9 (module probe LIVE-CONFIRMED).
