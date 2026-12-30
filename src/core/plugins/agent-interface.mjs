@@ -19,6 +19,7 @@ import {
   normalizeParticipantAgents,
 } from './agent-participants.mjs';
 import { stampCoordinatorRoutedFrame } from '../agents/coordinator-update-routing.mjs';
+import { isCoordinatorRoleAgent, resolveSocialRoleService } from '../agents/social-role-resolution.mjs';
 import {
   applyAvoidableDeferralGuard,
   buildLoopDoneContent,
@@ -252,6 +253,7 @@ export class AgentInterface extends PluginInterface {
       ? params.coordinatorAgentID.trim()
       : null;
     let agentID = params.agent?.id || null;
+    let roleService = resolveSocialRoleService(params);
     return {
       ...params,
       participantAgentIDs,
@@ -260,10 +262,17 @@ export class AgentInterface extends PluginInterface {
         participantAgentIDs,
         coordinatorAgentID,
         selfAgentID: agentID,
+        roleService,
+        sessionID: params.session?.id || null,
       }),
       isCoordinator: params.isCoordinator ?? (coordinatorAgentID
         ? agentID === coordinatorAgentID
-        : params.agent?.isCoordinator === true),
+        : isCoordinatorRoleAgent({
+          agent: params.agent,
+          agentID,
+          sessionID: params.session?.id || null,
+          roleService,
+        })),
       suspensionWarning: params.suspensionWarning || null,
     };
   }

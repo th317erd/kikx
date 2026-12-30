@@ -8,6 +8,7 @@
 
 import { resolveService } from '../agents/agent-route/normalize.mjs';
 import { resolveSessionCoordinatorFor } from '../agents/coordinator-resolution.mjs';
+import { resolveAgentRole, resolveSocialRoleService } from '../agents/social-role-resolution.mjs';
 import { resolveSessionWindows } from './effective-windows.mjs';
 import { selectCompactor } from './select-compactor.mjs';
 
@@ -40,6 +41,24 @@ export async function resolveCompactionAgent({
 
   let frameRuntime = input?.frameRuntime || resolveService(input?.services, 'frameRuntime');
   let getSession = resolveSessionLookup(input, session);
+  let roleService = resolveSocialRoleService(input, input.services, frameRuntime, input.routerContext);
+  let explicitRoleByID = new Map();
+  if (roleService) {
+    for (let participant of participantAgentsWithMeta) {
+      let id = normalizeOptionalString(participant?.id) || normalizeOptionalString(participant?.agent?.id);
+      if (!id)
+        continue;
+      let agent = participant.agent || participant;
+      let resolved = resolveAgentRole({
+        agent,
+        agentID: id,
+        sessionID: session?.id || null,
+        roleService,
+      });
+      if (resolved.explicit)
+        explicitRoleByID.set(id, resolved);
+    }
+  }
   let coordinatorAgentID = null;
   try {
     let resolved = await resolveSessionCoordinatorFor({
@@ -48,6 +67,7 @@ export async function resolveCompactionAgent({
       runtime: frameRuntime,
       agentManager,
       getSession,
+      roleService,
     });
     coordinatorAgentID = resolved?.coordinatorAgentID || null;
   } catch (_error) {
@@ -62,6 +82,8 @@ export async function resolveCompactionAgent({
     catalog,
     coordinatorAgentID,
     getSession,
+    explicitRoleByID,
+    roleService,
   });
 
   if (!selection.agentID) {

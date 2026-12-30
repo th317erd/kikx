@@ -7,6 +7,7 @@ import {
 } from '../../mentions/index.mjs';
 import { normalizeProviderUsage } from '../../tokens/index.mjs';
 import { logScriptExec } from '../../scripts/script-logger.mjs';
+import { isCoordinatorRoleAgent, resolveSocialRoleService } from '../social-role-resolution.mjs';
 
 import {
   delayMsToClockUnits,
@@ -331,9 +332,17 @@ export class AgentRouteFramePluginBase extends BaseFramePlugin {
 
   async forwardFrame({ frame, targets = [], remove = [], message = '', services = {}, agent = null }) {
     let participantAgentIDs = normalizeStringArray(this.context.session?.participantAgentIDs);
-    // Owner Vision 2026-12-21 (§3.1.2): coordination is an agent-level role —
-    // any coordinator-flagged participant may route frames.
-    if (!agent?.id || agent.isCoordinator !== true)
+    let sessionID = this.context.session?.id || frame?.sessionID || null;
+    // Coordination is a role: the resolved per-session coordinator role (or a
+    // custom role carrying the `route` authority) may route frames, even when
+    // the legacy agent flag is not set.
+    let roleService = resolveSocialRoleService(this.context, services, this.context?.services);
+    if (!agent?.id || !isCoordinatorRoleAgent({
+      agent,
+      agentID: agent.id,
+      sessionID,
+      roleService,
+    }))
       throw new Error('Only a coordinator agent can route frames');
 
     let targetMentions = await resolveMentionActors(targets, {

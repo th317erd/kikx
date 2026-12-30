@@ -1,35 +1,13 @@
 'use strict';
 
-// Optional bridge to the bundled social-roles plugin's service. The core brief
+import { resolveSocialRoleService } from '../agents/social-role-resolution.mjs';
+
+export { resolveSocialRoleService };
+
+// Optional core bridge to the bundled social-roles plugin's service. The brief
 // template does not import the plugin directly: if the public `socialRoles`
 // service is registered, the resolved role's briefBlock is appended to Brief A.
 // If the plugin is absent or fails, the legacy brief is unchanged.
-
-export function resolveSocialRoleService(context = {}) {
-  let services = context?.services || null;
-  let direct = context?.socialRoles || services?.socialRoles || null;
-  if (direct)
-    return direct;
-
-  for (let container of [ services?.context, context?.context, services ]) {
-    if (!container)
-      continue;
-    if (typeof container.has === 'function' && typeof container.require === 'function') {
-      try {
-        if (container.has('socialRoles'))
-          return container.require('socialRoles');
-      } catch {}
-    }
-    if (typeof container.get === 'function') {
-      try {
-        let value = container.get('socialRoles');
-        if (value)
-          return value;
-      } catch {}
-    }
-  }
-  return null;
-}
 
 export function buildSocialRolePromptLines(context = {}) {
   let service = resolveSocialRoleService(context);

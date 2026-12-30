@@ -269,7 +269,7 @@ export function createRoleTools(PluginInterface) {
       };
       if (Array.isArray(params.agent_ids) || Array.isArray(params.agentIDs)) {
         let ids = Array.isArray(params.agent_ids) ? params.agent_ids : params.agentIDs;
-        query.agents = ids.map((id) => ({ id: normalizeString(id), name: normalizeString(id) })).filter((agent) => agent.id);
+        query.agents = ids.map(normalizeString).filter(Boolean);
       }
       let agents = await service.selectAgents(query);
       return {

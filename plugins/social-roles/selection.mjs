@@ -8,10 +8,26 @@ import {
 import { normalizeString, resolveContextService } from './context.mjs';
 
 export async function loadSelectionAgents(appContext, query = {}) {
-  if (Array.isArray(query.agents))
-    return query.agents;
   let sessionID = normalizeString(query.sessionID ?? query.session_id);
   let agentManager = resolveContextService(appContext, 'agentManager');
+  if (Array.isArray(query.agents)) {
+    let out = [];
+    for (let raw of query.agents) {
+      if (typeof raw === 'string') {
+        let agentID = normalizeString(raw);
+        let agent = null;
+        if (agentID && typeof agentManager?.getAgent === 'function') {
+          try {
+            agent = await agentManager.getAgent(agentID);
+          } catch {}
+        }
+        out.push(agent || { id: agentID, name: agentID });
+      } else {
+        out.push(raw);
+      }
+    }
+    return out;
+  }
   if (sessionID) {
     let runtime = resolveContextService(appContext, 'frameRuntime');
     let session = runtime?.getSession?.(sessionID) || null;
@@ -69,7 +85,7 @@ export async function selectAgentsByRole({ appContext, query = {}, resolveRole }
       continue;
     if (!includeInactive && agent?.enabled === false)
       continue;
-    let resolved = resolveRole({ sessionID, agentID, agent });
+    let resolved = resolveRole({ sessionID, agentID, agent, legacyFallback: query.legacyFallback });
     if (!resolved.role)
       continue;
     if (roleID && resolved.role.id !== roleID)

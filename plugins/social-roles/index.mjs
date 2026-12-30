@@ -4,7 +4,7 @@ import { createRoleTools } from './tools.mjs';
 import { SERVICE_NAME, createSocialRoleService } from './service.mjs';
 
 export { SERVICE_NAME, SocialRoleService, createSocialRoleService } from './service.mjs';
-export { DEFAULT_ROLE_ID, COORDINATOR_ROLE_ID, DRONE_ROLE_ID } from './role.mjs';
+export { DEFAULT_ROLE_ID, COORDINATOR_ROLE_ID, COMPACTION_ROLE_ID, OCR_ROLE_ID, DRONE_ROLE_ID } from './role.mjs';
 
 export const TOOL_NAMES = Object.freeze([
   'role-list',

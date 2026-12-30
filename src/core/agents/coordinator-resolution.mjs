@@ -17,6 +17,7 @@ import {
   resolveSessionCoordinator,
 } from './coordinator-scope.mjs';
 import { resolveService } from '../runtime/frame-runtime-normalize.mjs';
+import { isCoordinatorRoleAgent, resolveSocialRoleService } from './social-role-resolution.mjs';
 
 export { COORDINATOR_MAX_ANCESTOR_DEPTH };
 
@@ -151,6 +152,9 @@ export async function buildCoordinatorLookups({
   agentManager = null,
   getSession = null,
   getAgent = null,
+  roleService = null,
+  services = null,
+  context = null,
   maxDepth = undefined,
 } = {}) {
   let sessionLookup = getSession;
@@ -201,16 +205,20 @@ export async function buildCoordinatorLookups({
   }
 
   let effectiveSessionID = normalizeID(sessionID) || normalizeID(session?.id);
+  let effectiveRoleService = roleService || resolveSocialRoleService(runtime, agentManager, services, context);
   let resolution = resolveSessionCoordinator({
     sessionID: effectiveSessionID,
     getSession: sessionLookup,
     getAgent: agentLookup,
+    roleService: effectiveRoleService,
+    isCoordinatorRoleAgent,
     maxDepth,
   });
 
   return {
     getSession: sessionLookup,
     getAgent: agentLookup,
+    roleService: effectiveRoleService,
     resolution,
   };
 }
@@ -231,7 +239,7 @@ export async function hasCoordinatorAuthorityFor({
   getSession = null,
   getAgent = null,
 } = {}) {
-  let { getSession: sessionLookup, getAgent: agentLookup } = await buildCoordinatorLookups({
+  let { getSession: sessionLookup, getAgent: agentLookup, roleService } = await buildCoordinatorLookups({
     sessionID: targetSessionID,
     session,
     runtime,
@@ -245,6 +253,8 @@ export async function hasCoordinatorAuthorityFor({
     targetSessionID,
     getSession: sessionLookup,
     getAgent: agentLookup,
+    roleService,
+    isCoordinatorRoleAgent,
   });
 }
 
@@ -274,6 +284,8 @@ export async function resolveNextCoordinatorFor({
     sessionID: normalizeID(sessionID) || normalizeID(session?.id),
     getSession: lookups.getSession,
     getAgent: lookups.getAgent,
+    roleService: lookups.roleService,
+    isCoordinatorRoleAgent,
     excludeAgentID,
   });
 

@@ -4,9 +4,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  COMPACTION_ROLE_ID,
   COORDINATOR_ROLE_ID,
   DEFAULT_ROLE_ID,
   DRONE_ROLE_ID,
+  OCR_ROLE_ID,
   createSocialRoleService,
 } from '../../plugins/social-roles/index.mjs';
 import { buildStartBrief } from '../../src/core/plugins/agent-brief-template.mjs';
@@ -58,6 +60,13 @@ test('built-in roles exist with their authority and script defaults', async () =
   assert.deepEqual(drone.authority, []);
   assert.equal(drone.briefBlock, '');
   assert.equal(DEFAULT_ROLE_ID, DRONE_ROLE_ID);
+
+  let compaction = service.getRole(COMPACTION_ROLE_ID);
+  let ocr = service.getRole(OCR_ROLE_ID);
+  assert.equal(compaction.builtIn, true);
+  assert.deepEqual(compaction.authority, [ 'compaction' ]);
+  assert.equal(ocr.builtIn, true);
+  assert.deepEqual(ocr.authority, [ 'ocr' ]);
 });
 
 test('role creation derives a slug, validates fields, and refuses duplicates and built-ins', async () => {
@@ -219,6 +228,44 @@ test('provider extension can add roles synchronously and be removed', async () =
   await assert.rejects(() => service.deleteRole('farmer'), /provider-owned roles/);
   dispose();
   assert.equal(service.getRole('farmer'), null);
+});
+
+test('legacy role signals map unbound agents to the special roles; explicit bindings win', async () => {
+  let service = await serviceWith();
+  let coordinator = { id: 'c1', isCoordinator: true, tags: [] };
+  let compactor = { id: 'm1', tags: [ { name: 'compaction_score', value: 5 } ] };
+  let crownedCompactor = { id: 'm2', compactionCrownedClock: '0001-x', tags: [] };
+  let ocr = { id: 'o1', tags: [ { name: 'ocr_score', value: 10 } ] };
+  let worker = { id: 'w1', isCoordinator: false, tags: [ { name: 'ocr_score', value: 0 } ] };
+
+  assert.equal(service.resolveRole({ agent: coordinator, agentID: 'c1' }).roleID, COORDINATOR_ROLE_ID);
+  assert.equal(service.resolveRole({ agent: coordinator, agentID: 'c1' }).source, 'legacy');
+  assert.equal(service.resolveRole({ agent: compactor, agentID: 'm1' }).roleID, COMPACTION_ROLE_ID);
+  assert.equal(service.resolveRole({ agent: crownedCompactor, agentID: 'm2' }).roleID, COMPACTION_ROLE_ID);
+  assert.equal(service.resolveRole({ agent: ocr, agentID: 'o1' }).roleID, OCR_ROLE_ID);
+  assert.equal(service.resolveRole({ agent: worker, agentID: 'w1' }).roleID, DRONE_ROLE_ID);
+
+  await service.bindRole({ agentID: 'c1', roleID: DRONE_ROLE_ID });
+  assert.equal(service.resolveRole({ agent: coordinator, agentID: 'c1' }).roleID, DRONE_ROLE_ID,
+    'an explicit binding overrides the legacy coordinator flag');
+
+  let selectedCoordinator = await service.selectAgents({
+    agents: [ coordinator, compactor, crownedCompactor, ocr, worker ],
+    roleID: COORDINATOR_ROLE_ID,
+    legacyFallback: true,
+  });
+  assert.deepEqual(selectedCoordinator, [], 'c1 was explicitly rebound to drone');
+
+  let selectedCompaction = await service.selectAgents({
+    agents: [ coordinator, compactor, crownedCompactor, ocr, worker ],
+    roleID: COMPACTION_ROLE_ID,
+  });
+  assert.deepEqual(selectedCompaction.map((entry) => entry.agentID).sort(), [ 'm1', 'm2' ]);
+  let selectedOcr = await service.selectAgents({
+    agents: [ coordinator, compactor, crownedCompactor, ocr, worker ],
+    roleID: OCR_ROLE_ID,
+  });
+  assert.deepEqual(selectedOcr.map((entry) => entry.agentID), [ 'o1' ]);
 });
 
 test('selection filters by role and authority, honors session bindings, rank, and inactive flag', async () => {

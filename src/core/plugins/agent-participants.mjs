@@ -4,6 +4,7 @@ import {
   normalizeOptionalPromptString,
   normalizeStringArray,
 } from './agent-normalizers.mjs';
+import { isCoordinatorRoleAgent, resolveSocialRoleService } from '../agents/social-role-resolution.mjs';
 
 export function normalizeMentions(mentions) {
   if (!mentions || typeof mentions !== 'object' || Array.isArray(mentions))
@@ -26,6 +27,8 @@ export function normalizeParticipantAgents(participantAgents, options = {}) {
     byID.set(id, normalizeParticipantAgent(participant, {
       coordinatorAgentID,
       selfAgentID,
+      roleService: options.roleService || null,
+      sessionID: options.sessionID || null,
     }));
   }
 
@@ -38,6 +41,8 @@ export function normalizeParticipantAgents(participantAgents, options = {}) {
   return orderedIDs.map((id) => byID.get(id) || normalizeParticipantAgent({ id }, {
     coordinatorAgentID,
     selfAgentID,
+    roleService: options.roleService || null,
+    sessionID: options.sessionID || null,
   }));
 }
 
@@ -50,7 +55,12 @@ export function normalizeParticipantAgent(agent, options = {}) {
   // agent does not get the coordinator role in this session.
   let isCoordinator = options.coordinatorAgentID
     ? id === options.coordinatorAgentID
-    : agent?.isCoordinator === true;
+    : isCoordinatorRoleAgent({
+      agent,
+      agentID: id,
+      sessionID: options.sessionID || null,
+      roleService: options.roleService || null,
+    });
   let item = {
     id,
     type: 'agent',
@@ -73,6 +83,8 @@ export function collectPartyActors(context = {}) {
     participantAgentIDs: context.participantAgentIDs || context.session?.participantAgentIDs,
     coordinatorAgentID: context.coordinatorAgentID,
     selfAgentID: context.agent?.id,
+    roleService: resolveSocialRoleService(context),
+    sessionID: context.session?.id || null,
   });
 
   let users = normalizeStringArray(context.session?.participantUserIDs);
@@ -124,6 +136,8 @@ export function resolveParticipantName(context = {}, actorID = '') {
     participantAgentIDs: context.participantAgentIDs || context.session?.participantAgentIDs,
     coordinatorAgentID: context.coordinatorAgentID,
     selfAgentID: context.agent?.id,
+    roleService: resolveSocialRoleService(context),
+    sessionID: context.session?.id || null,
   })) {
     if (agent.id === id)
       return agent.name || '';

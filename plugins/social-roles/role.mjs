@@ -12,7 +12,16 @@
 
 export const DEFAULT_ROLE_ID = 'drone';
 export const COORDINATOR_ROLE_ID = 'coordinator';
+export const COMPACTION_ROLE_ID = 'compaction';
+export const OCR_ROLE_ID = 'ocr';
 export const DRONE_ROLE_ID = 'drone';
+
+export const BUILTIN_ROLE_IDS = Object.freeze([
+  COORDINATOR_ROLE_ID,
+  COMPACTION_ROLE_ID,
+  OCR_ROLE_ID,
+  DRONE_ROLE_ID,
+]);
 
 export const ROLE_ID_PATTERN = /^[a-z][a-z0-9_-]{0,63}$/;
 export const MAX_ROLE_NAME_LENGTH = 120;
@@ -30,6 +39,9 @@ export const BUILTIN_COORDINATOR_AUTHORITY = Object.freeze([
   'role.manage',
   'mutation.descendants',
 ]);
+
+export const BUILTIN_COMPACTION_AUTHORITY = Object.freeze([ 'compaction' ]);
+export const BUILTIN_OCR_AUTHORITY = Object.freeze([ 'ocr' ]);
 
 export class RoleValidationError extends Error {
   constructor(message, status = 400) {
@@ -297,8 +309,36 @@ export function createBuiltinRoles(now = new Date().toISOString()) {
     updatedAt: now,
   }, { builtIn: true, now });
 
+  let compaction = normalizeRoleRecord({
+    id: COMPACTION_ROLE_ID,
+    name: 'Compaction',
+    description: 'Compacts session context into a continuation summary when the model window fills.',
+    script: { templateID: 'worker-default' },
+    authority: [ ...BUILTIN_COMPACTION_AUTHORITY ],
+    briefBlock: '',
+    rank: null,
+    selfAssignable: false,
+    createdAt: now,
+    updatedAt: now,
+  }, { builtIn: true, now });
+
+  let ocr = normalizeRoleRecord({
+    id: OCR_ROLE_ID,
+    name: 'OCR',
+    description: 'Reads images and PDFs through an OCR-capable provider.',
+    script: { templateID: 'worker-default' },
+    authority: [ ...BUILTIN_OCR_AUTHORITY ],
+    briefBlock: '',
+    rank: null,
+    selfAssignable: false,
+    createdAt: now,
+    updatedAt: now,
+  }, { builtIn: true, now });
+
   return {
     [COORDINATOR_ROLE_ID]: coordinator,
+    [COMPACTION_ROLE_ID]: compaction,
+    [OCR_ROLE_ID]: ocr,
     [DRONE_ROLE_ID]: drone,
   };
 }
@@ -309,7 +349,7 @@ export function normalizePersistedRole(record, options = {}) {
   let now = options.now || new Date().toISOString();
   try {
     let id = assertValidRoleID(record.id);
-    let builtIn = id === COORDINATOR_ROLE_ID || id === DRONE_ROLE_ID;
+    let builtIn = BUILTIN_ROLE_IDS.includes(id);
     return normalizeRoleRecord({ ...record, id }, {
       builtIn,
       now,

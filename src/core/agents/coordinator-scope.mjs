@@ -120,9 +120,21 @@ export const COORDINATOR_MAX_ANCESTOR_DEPTH = 64;
 // Coordinator candidates and ranking (agent-level)
 // ---------------------------------------------------------------------------
 
-/** A coordinator character: the agent-level flag (selection ignores enabled). */
-export function isCoordinatorAgent(agent) {
+function coordinatorRoleMatches(agent, agentID, sessionID, options = {}) {
+  if (typeof options?.isCoordinatorRoleAgent === 'function') {
+    return options.isCoordinatorRoleAgent({
+      agent,
+      agentID,
+      sessionID,
+      roleService: options.roleService || null,
+    });
+  }
   return agent?.isCoordinator === true;
+}
+
+/** A coordinator character: the resolved coordinator role (or legacy flag). */
+export function isCoordinatorAgent(agent, options = {}) {
+  return coordinatorRoleMatches(agent, agent?.id || options.agentID || null, options.sessionID || options.session?.id || null, options);
 }
 
 function numericTag(agent, name) {
@@ -196,15 +208,16 @@ export function compareCoordinatorCandidates(a, b) {
   return compareCreatedAt(a, b);
 }
 
-/** The coordinator-flagged participants of one session, best candidate first. */
-export function sessionCoordinatorCandidates(session, getAgent) {
+/** The coordinator-role participants of one session, best candidate first. */
+export function sessionCoordinatorCandidates(session, getAgent, options = {}) {
   let lookup = toAgentLookup(getAgent);
   let participants = participantAgentIDsOf(session);
+  let sessionID = normalizeID(session?.id);
   let candidates = [];
 
   for (let agentID of participants) {
     let agent = lookup(agentID);
-    if (isCoordinatorAgent(agent))
+    if (coordinatorRoleMatches(agent, agentID, sessionID, options))
       candidates.push(agent);
   }
 
@@ -212,9 +225,9 @@ export function sessionCoordinatorCandidates(session, getAgent) {
   return candidates;
 }
 
-/** The best coordinator-flagged participant of one session, or null. */
-export function pickSessionCoordinatorAgent(session, getAgent) {
-  return sessionCoordinatorCandidates(session, getAgent)[0] || null;
+/** The best coordinator-role participant of one session, or null. */
+export function pickSessionCoordinatorAgent(session, getAgent, options = {}) {
+  return sessionCoordinatorCandidates(session, getAgent, options)[0] || null;
 }
 
 // ---------------------------------------------------------------------------
@@ -320,7 +333,7 @@ export function resolveSessionCoordinator(options = {}) {
   for (let index = 0; index < walk.chain.length; index += 1) {
     let chainSessionID = walk.chain[index];
     let session = getSession(chainSessionID);
-    let agent = pickSessionCoordinatorAgent(session, getAgent);
+    let agent = pickSessionCoordinatorAgent(session, getAgent, options);
     if (!agent)
       continue;
 
@@ -356,7 +369,7 @@ export function resolveCoordinatorCandidatesOnChain(options = {}) {
   let chain = [];
   for (let chainSessionID of walk.chain) {
     let session = getSession(chainSessionID);
-    for (let agent of sessionCoordinatorCandidates(session, getAgent)) {
+    for (let agent of sessionCoordinatorCandidates(session, getAgent, options)) {
       let agentID = normalizeID(agent?.id);
       if (!agentID || agentID === excludeAgentID)
         continue;
@@ -398,7 +411,7 @@ export function nearestAncestorCoordinator(options = {}) {
       continue;
 
     let agent = getAgent(agentID);
-    if (isCoordinatorAgent(agent)) {
+    if (coordinatorRoleMatches(agent, agentID, ancestorID, options)) {
       return { found: true, sessionID: ancestorID, agentID, ancestors: walk };
     }
   }
@@ -444,21 +457,16 @@ export function hasCoordinatorAuthority(options = {}) {
     return { ...empty, chain: walk.chain };
 
   let actor = getAgent(actorAgentID);
-  if (!isCoordinatorAgent(actor)) {
-    return {
-      allowed: false,
-      reason: 'not-coordinator',
-      ownerSessionID: null,
-      chain: walk.chain,
-    };
-  }
 
   for (let index = 0; index < walk.chain.length; index += 1) {
     let chainSessionID = walk.chain[index];
     let session = getSession(chainSessionID);
     let participants = participantAgentIDsOf(session);
 
-    if (participants.includes(actorAgentID)) {
+    if (!participants.includes(actorAgentID))
+      continue;
+
+    if (coordinatorRoleMatches(actor, actorAgentID, chainSessionID, options)) {
       return {
         allowed: true,
         reason: index === 0 ? 'self' : 'ancestor',
@@ -484,9 +492,9 @@ export function hasCoordinatorAuthority(options = {}) {
  * The single-session rule, with no tree walk: the highest-ranked
  * coordinator-flagged participant of THIS session, or null.
  */
-export function resolveLocalCoordinatorAgentID(session, participantAgentIDs, getAgent) {
+export function resolveLocalCoordinatorAgentID(session, participantAgentIDs, getAgent, options = {}) {
   let participants = normalizeIDList(participantAgentIDs ?? session?.participantAgentIDs);
   let scoped = { ...(session || {}), participantAgentIDs: participants };
-  let agent = pickSessionCoordinatorAgent(scoped, getAgent);
+  let agent = pickSessionCoordinatorAgent(scoped, getAgent, options);
   return agent ? agent.id : null;
 }

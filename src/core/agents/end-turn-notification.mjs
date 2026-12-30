@@ -2,6 +2,7 @@
 
 import { resolveAncestorChain, resolveCoordinatorCandidatesOnChain } from './coordinator-scope.mjs';
 import { buildCoordinatorLookups } from './coordinator-resolution.mjs';
+import { isCoordinatorRoleAgent } from './social-role-resolution.mjs';
 import { postAgentSessionMessage } from '../tools/session-tool-helpers.mjs';
 
 // Build the visible message the coordinator receives. The coordinator gets the
@@ -61,6 +62,8 @@ export async function notifyCoordinatorOfEndTurn({
     sessionID,
     getSession: lookups.getSession,
     getAgent: lookups.getAgent,
+    roleService: lookups.roleService,
+    isCoordinatorRoleAgent,
     excludeAgentID: agentID,
     includeRepeatedAgents: true,
   });
@@ -189,6 +192,8 @@ export async function resolveAgentErrorNoticeTarget({
     sessionID: targetSessionID,
     getSession: lookups.getSession,
     getAgent: lookups.getAgent,
+    roleService: lookups.roleService,
+    isCoordinatorRoleAgent,
     excludeAgentID: failingAgentID,
     includeRepeatedAgents: true,
   });

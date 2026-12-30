@@ -16,12 +16,14 @@
 // move to a larger model.
 
 import { resolveLocalCoordinatorAgentID } from '../agents/coordinator-scope.mjs';
+import { isCoordinatorRoleAgent, roleHasAuthority } from '../agents/social-role-resolution.mjs';
 import { resolveEffectiveContextWindow } from './effective-windows.mjs';
 import { tagNumber } from '../tags/tag-definitions.mjs';
 
 // Reasons returned in the result, one per rung plus the empty case.
 export const COMPACTOR_REASON = {
   SESSION: 'session',
+  ROLE: 'role',
   DESIGNATED: 'designated',
   COORDINATOR: 'coordinator',
   LARGEST: 'largest',
@@ -35,21 +37,57 @@ export function selectCompactor({
   catalog,
   coordinatorAgentID = null,
   getSession = null,
+  explicitRoleByID = null,
+  roleService = null,
 } = {}) {
   let participants = normalizeParticipants(participantAgentsWithMeta, { pluginRegistry, catalog });
   if (participants.length === 0)
     return { agentID: null, reason: null };
 
   let byID = new Map(participants.map((participant) => [ participant.id, participant ]));
+  let explicitBlocksLegacy = (agentID) => {
+    if (!(explicitRoleByID instanceof Map))
+      return false;
+    let resolved = explicitRoleByID.get(agentID);
+    if (!resolved)
+      return false;
+    return !(resolved.roleID === 'compaction' || roleHasAuthority(resolved.role, 'compaction'));
+  };
 
   // 1. Session-assigned compaction bot.
   let sessionCompactionAgentID = normalizeOptionalString(session?.compactionAgentID);
   if (sessionCompactionAgentID && byID.has(sessionCompactionAgentID))
     return { agentID: sessionCompactionAgentID, reason: COMPACTOR_REASON.SESSION };
 
+  // 1b. Explicit social role: a participant bound to the `compaction` role (or
+  // any custom role carrying the `compaction` authority). Explicit bindings
+  // override legacy scores/crowns; unbound legacy bots still flow through the
+  // score/designated rungs below via the role's legacy inference.
+  if (explicitRoleByID instanceof Map) {
+    let roleCandidates = participants
+      .map((participant) => ({ ...participant, roleResolution: explicitRoleByID.get(participant.id) || null }))
+      .filter((participant) => {
+        let resolved = participant.roleResolution;
+        return resolved && (resolved.roleID === 'compaction' || roleHasAuthority(resolved.role, 'compaction'));
+      })
+      .sort((a, b) => {
+        let rankA = Number.isFinite(a.roleResolution.role?.rank) ? a.roleResolution.role.rank : -Infinity;
+        let rankB = Number.isFinite(b.roleResolution.role?.rank) ? b.roleResolution.role.rank : -Infinity;
+        if (rankA !== rankB)
+          return rankB - rankA;
+        let scoreDiff = tagNumber(agentTag(b.agent, 'compaction_score')) - tagNumber(agentTag(a.agent, 'compaction_score'));
+        if (scoreDiff !== 0)
+          return scoreDiff;
+        return a.id.localeCompare(b.id);
+      });
+    if (roleCandidates.length > 0)
+      return { agentID: roleCandidates[0].id, reason: COMPACTOR_REASON.ROLE };
+  }
+
   // 2. Typed `compaction_score` tags on participants. Higher scores win; this
   // is the generic tag layer that replaces the old role-specific list when set.
   let tagged = participants
+    .filter((participant) => !explicitBlocksLegacy(participant.id))
     .map((participant) => ({ ...participant, score: tagNumber(agentTag(participant.agent, 'compaction_score')) }))
     .filter((participant) => participant.score > 0)
     .sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
@@ -65,7 +103,7 @@ export function selectCompactor({
   if (Array.isArray(designated)) {
     for (let agent of designated) {
       let agentID = normalizeOptionalString(agent?.id);
-      if (agentID && byID.has(agentID))
+      if (agentID && byID.has(agentID) && !explicitBlocksLegacy(agentID))
         return { agentID, reason: COMPACTOR_REASON.DESIGNATED };
     }
   }
@@ -82,6 +120,7 @@ export function selectCompactor({
       { ...(session || {}), participantAgentIDs: participantIDs },
       participantIDs,
       agentMap,
+      { roleService, isCoordinatorRoleAgent },
     );
   }
   if (coordinatorID && byID.has(coordinatorID))

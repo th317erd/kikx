@@ -74,7 +74,7 @@ test('role CRUD tools create, read, update, list, and delete custom roles', asyn
 
   let list = await new (registry.state.tools.get('role-list'))(context).execute({});
   assert.ok(list.roles.some((role) => role.id === 'engineer'));
-  assert.deepEqual(list.built_in, [ 'coordinator', 'drone' ]);
+  assert.deepEqual(list.built_in, [ 'compaction', 'coordinator', 'drone', 'ocr' ]);
 
   let fetched = await new (registry.state.tools.get('role-get'))(context).execute({ role_id: 'engineer' });
   assert.equal(fetched.name, 'Engineer');
@@ -176,6 +176,34 @@ test('role-select resolves session participants through the runtime and selects 
   let result = await new select({ socialRoles: service, session: { id: 's1' } }).execute({ role_id: 'qa' });
   assert.equal(result.count, 1);
   assert.equal(result.agents[0].agentID, 'qa_1');
+});
+
+test('role-select finds legacy special-role bots by agent id', async () => {
+  let agents = [
+    { id: 'coord', name: 'Coord', isCoordinator: true, enabled: true, tags: [] },
+    { id: 'comp', name: 'Comp', isCoordinator: false, enabled: true, tags: [ { name: 'compaction_score', value: 5 } ] },
+    { id: 'ocr', name: 'Ocr', isCoordinator: false, enabled: true, tags: [ { name: 'ocr_score', value: 10 } ] },
+  ];
+  let agentManager = {
+    async getAgent(id) { return agents.find((agent) => agent.id === id) || null; },
+  };
+  let appContext = {
+    has(name) { return name === 'agentManager'; },
+    require(name) { return name === 'agentManager' ? agentManager : null; },
+  };
+  let service = createSocialRoleService({ context: appContext });
+  await service.initialize();
+  let registry = fakeRegistry();
+  setup((callback) => callback({ registry, registerService: registry.registerService }));
+  let select = registry.state.tools.get('role-select');
+  let tool = new select({ socialRoles: service });
+
+  let coordinators = await tool.execute({ role_id: 'coordinator', agent_ids: [ 'coord', 'comp', 'ocr' ] });
+  let compactors = await tool.execute({ role_id: 'compaction', agent_ids: [ 'coord', 'comp', 'ocr' ] });
+  let ocr = await tool.execute({ role_id: 'ocr', agent_ids: [ 'coord', 'comp', 'ocr' ] });
+  assert.deepEqual(coordinators.agents.map((entry) => entry.agentID), [ 'coord' ]);
+  assert.deepEqual(compactors.agents.map((entry) => entry.agentID), [ 'comp' ]);
+  assert.deepEqual(ocr.agents.map((entry) => entry.agentID), [ 'ocr' ]);
 });
 
 test('the bundled plugin loads through the real plugin loader from plugins/social-roles', async () => {

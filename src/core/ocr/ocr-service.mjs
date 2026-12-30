@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 
 import { normalizeOcrImages } from './ocr-request.mjs';
 import { OCR_PRIORITY_TAG } from '../tags/tag-definitions.mjs';
+import { isOcrRoleAgent, resolveSocialRoleService } from '../agents/social-role-resolution.mjs';
 import {
   createRegisteredToolDefinitions,
   createRegisteredToolHandlers,
@@ -21,17 +22,22 @@ export class OcrService {
     this.logger = options.logger || console;
   }
 
+  roleService() {
+    return resolveSocialRoleService(this.context, this.context?.services, this.context?.socialRoles ? { socialRoles: this.context.socialRoles } : null);
+  }
+
   async listOcrAgents(options = {}) {
     if (!this.agentManager?.listAgents)
       return [];
 
     let excluded = new Set(Array.isArray(options.excludeAgentIDs) ? options.excludeAgentIDs : []);
+    let roleService = this.roleService();
     let agents = await this.agentManager.listAgents({ limit: options.limit || 500 });
     return agents
       .filter((agent) => (
         agent?.enabled !== false
         && !excluded.has(agent.id)
-        && agentTagValue(agent, 'ocr_score') > 0
+        && isOcrRoleAgent({ agent, agentID: agent.id, roleService })
         && providerSupportsOcr(this.pluginRegistry?.getAgentProvider?.(agent.pluginID))
       ))
       .sort((a, b) => (
@@ -41,20 +47,22 @@ export class OcrService {
       ));
   }
 
-  // An agent can carry a healthy ocr_score and still never be selectable, because
-  // `listOcrAgents()` also requires `ProviderClass.supportsOcr === true`. Return
-  // those silently rejected agents so an error can name them.
+  // An agent can carry the OCR role or a healthy ocr_score and still never be
+  // selectable, because `listOcrAgents()` also requires
+  // `ProviderClass.supportsOcr === true`. Return those silently rejected agents
+  // so an error can name them.
   async listOcrScoreAgentsWithoutProviderSupport(options = {}) {
     if (!this.agentManager?.listAgents)
       return [];
 
     let excluded = new Set(Array.isArray(options.excludeAgentIDs) ? options.excludeAgentIDs : []);
+    let roleService = this.roleService();
     let agents = await this.agentManager.listAgents({ limit: options.limit || 500 });
     return agents
       .filter((agent) => (
         agent?.enabled !== false
         && !excluded.has(agent.id)
-        && agentTagValue(agent, 'ocr_score') > 0
+        && isOcrRoleAgent({ agent, agentID: agent.id, roleService })
         && !providerSupportsOcr(this.pluginRegistry?.getAgentProvider?.(agent.pluginID))
       ))
       .map((agent) => ({

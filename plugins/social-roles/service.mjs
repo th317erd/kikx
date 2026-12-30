@@ -1,7 +1,10 @@
 'use strict';
 
 import {
+  COMPACTION_ROLE_ID,
+  COORDINATOR_ROLE_ID,
   DEFAULT_ROLE_ID,
+  OCR_ROLE_ID,
   cloneRole,
   createBuiltinRoles,
   isRoleSelfAssignable,
@@ -16,6 +19,25 @@ import { SocialRoleStore } from './store.mjs';
 import { selectAgentsByRole } from './selection.mjs';
 
 export const SERVICE_NAME = 'socialRoles';
+
+function agentTagValue(agent, name) {
+  let tags = Array.isArray(agent?.tags) ? agent.tags : [];
+  let tag = tags.find((item) => item?.name === name && (!item.target_type || item.target_type === 'agent'));
+  let value = Number(tag?.value);
+  return Number.isFinite(value) ? value : 0;
+}
+
+function inferLegacySpecialRoleID(agent) {
+  if (!agent || typeof agent !== 'object')
+    return null;
+  if (agent.isCoordinator === true)
+    return COORDINATOR_ROLE_ID;
+  if (agent.compactionCrownedClock || agentTagValue(agent, 'compaction_score') > 0)
+    return COMPACTION_ROLE_ID;
+  if (agentTagValue(agent, 'ocr_score') > 0)
+    return OCR_ROLE_ID;
+  return null;
+}
 
 export class SocialRoleService {
   constructor({ properties = null, context = null, now = () => new Date().toISOString() } = {}) {
@@ -281,21 +303,41 @@ export class SocialRoleService {
     let sessionID = normalizeString(query.sessionID ?? query.session_id);
     let agentID = normalizeString(query.agentID ?? query.agent_id ?? query.agent?.id);
     let session = sessionID ? this.state.sessionBindings[sessionID] : null;
+    let agentBinding = agentID ? this.state.agentBindings[agentID] : null;
+
+    // 1. Explicit bindings win, first hit wins (session-agent > session-default >
+    // agent-default). An explicit binding to `drone` also overrides a legacy
+    // isCoordinator flag or score tag.
     let candidates = [];
     if (session?.rolesByAgentID?.[agentID])
       candidates.push([ session.rolesByAgentID[agentID], 'session-agent' ]);
     if (session?.defaultRoleID)
       candidates.push([ session.defaultRoleID, 'session-default' ]);
-    let agentBinding = agentID ? this.state.agentBindings[agentID] : null;
     if (agentBinding?.defaultRoleID)
       candidates.push([ agentBinding.defaultRoleID, 'agent-default' ]);
-    candidates.push([ DEFAULT_ROLE_ID, 'global-default' ]);
 
     for (let [ roleID, source ] of candidates) {
       let role = this._roleByID(roleID);
       if (role)
         return { roleID: role.id, role, source };
     }
+
+    // 2. Legacy compatibility for unbound agents: existing coordinator flags,
+    // compaction scores/crowns, and OCR scores map to the special roles until
+    // the fleet is explicitly bound. Explicit bindings above always win.
+    if (query.legacyFallback !== false) {
+      let legacyRoleID = inferLegacySpecialRoleID(query.agent);
+      if (legacyRoleID) {
+        let role = this._roleByID(legacyRoleID);
+        if (role)
+          return { roleID: role.id, role, source: 'legacy' };
+      }
+    }
+
+    // 3. Global default.
+    let defaultRole = this._roleByID(DEFAULT_ROLE_ID);
+    if (defaultRole)
+      return { roleID: defaultRole.id, role: defaultRole, source: 'global-default' };
     return { roleID: DEFAULT_ROLE_ID, role: null, source: 'global-default' };
   }
 

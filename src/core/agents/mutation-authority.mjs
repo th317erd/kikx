@@ -15,6 +15,7 @@ import {
   resolveAncestorChain,
 } from './coordinator-scope.mjs';
 import { buildCoordinatorLookups } from './coordinator-resolution.mjs';
+import { isCoordinatorRoleAgent } from './social-role-resolution.mjs';
 
 export function checkAgentMutationAllowed(options = {}) {
   let actorAgentID = normalizeID(options.actorAgentID);
@@ -37,6 +38,8 @@ export function checkAgentMutationAllowed(options = {}) {
     targetSessionID: currentSessionID,
     getSession,
     getAgent,
+    roleService: options.roleService || null,
+    isCoordinatorRoleAgent,
   });
 
   if (!authority.allowed)
@@ -62,7 +65,12 @@ export function checkAgentMutationAllowed(options = {}) {
       continue;
 
     let targetAgent = typeof getAgent === 'function' ? getAgent(targetAgentID) : null;
-    if (targetAgent?.isCoordinator === true)
+    if (isCoordinatorRoleAgent({
+      agent: targetAgent,
+      agentID: targetAgentID,
+      sessionID: walk.chain[index],
+      roleService: options.roleService || null,
+    }))
       return { allowed: false, reason: 'upstream-coordinator' };
   }
 
@@ -100,6 +108,7 @@ export async function checkAgentMutationAllowedForSession(options = {}) {
     currentSessionID: normalizeID(session?.id),
     getSession: lookups.getSession,
     getAgent: lookups.getAgent,
+    roleService: lookups.roleService,
   });
 }
 

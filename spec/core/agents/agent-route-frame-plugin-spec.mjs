@@ -9,6 +9,7 @@ import { CommandRegistry } from '../../../src/core/commands/index.mjs';
 import { AgentInterface, PluginRegistry } from '../../../src/core/plugins/index.mjs';
 import { FrameRouter } from '../../../src/core/routing/index.mjs';
 import { FrameRuntime } from '../../../src/core/runtime/frame-runtime.mjs';
+import { createSocialRoleService } from '../../../plugins/social-roles/index.mjs';
 import {
   MAX_AUTONOMOUS_CHAIN_STEPS,
   AUTONOMOUS_PAUSE_NOTICE_TEXT,
@@ -2824,4 +2825,65 @@ test('P5(b): end-turn (finalized) still stops even with a script set', async () 
   let frames = await runtime.listFrames('ses_1');
   let continuationFrame = frames.find((frame) => frame.authorID === 'internal:agent-continuation');
   assert.equal(continuationFrame, undefined, 'an explicit end-turn exit must not be re-woken');
+});
+
+test('a role-bound coordinator without the legacy flag is routed and may use the route tool', async () => {
+  let roleService = createSocialRoleService();
+  await roleService.initialize();
+  await roleService.bindRole({ agentID: 'agent_1', roleID: 'coordinator' });
+
+  let runtime = createRuntime({
+    agents: new Map([
+      [ 'agent_1', {
+        id: 'agent_1',
+        name: 'Role Coordinator',
+        pluginID: 'forwarding-agent',
+        config: {},
+        secrets: {},
+        enabled: true,
+        isCoordinator: false,
+      } ],
+      [ 'agent_2', {
+        id: 'agent_2',
+        name: 'Worker A',
+        pluginID: 'streaming-agent',
+        config: {},
+        secrets: { apiKey: 'sk-two' },
+        enabled: true,
+      } ],
+      [ 'agent_3', {
+        id: 'agent_3',
+        name: 'Worker B',
+        pluginID: 'streaming-agent',
+        config: {},
+        secrets: { apiKey: 'sk-three' },
+        enabled: true,
+      } ],
+    ]),
+    services: { socialRoles: roleService },
+  });
+
+  // No coordinatorAgentID / isCoordinator flag: the social role alone selects
+  // the coordinator and grants the route tool.
+  await runtime.createSession({
+    title: 'Role coordinated',
+    participantAgentIDs: [ 'agent_1', 'agent_2', 'agent_3' ],
+  });
+  await runtime.appendUserMessage('ses_1', { text: 'please coordinate this', userID: 'usr_1' });
+
+  let calls = runtime.services.calls
+    .filter((call) => (call.method === 'ask' || call.method === 'run') && call.frameType === 'UserMessage');
+  assert.deepEqual(calls.map((call) => `${call.method}:${call.agentID}`), [
+    'ask:agent_1',
+    'run:agent_2',
+    'run:agent_3',
+  ]);
+  assert.equal(calls[0].isCoordinator, true);
+  assert.deepEqual(calls.slice(1).map((call) => call.coordinated), [ true, true ]);
+
+  let userFrame = (await runtime.listFrames('ses_1')).find((frame) => frame.type === 'UserMessage');
+  assert.equal(userFrame.coordinated, true);
+  assert.deepEqual(userFrame.recipients.sort(), [ 'agent_2', 'agent_3' ]);
+  let coordinatorFrame = (await runtime.listFrames('ses_1')).find((frame) => frame.authorID === 'agent_1');
+  assert.equal(coordinatorFrame.deleted, true, 'route wins over speak for the role-bound coordinator');
 });

@@ -16,9 +16,18 @@ owns:
 - `script` — optional default behavior script (`{ templateID }` or compiled);
 - `rank` — optional precedence when selecting an agent for a role.
 
-Built-ins are `coordinator` and `drone`. Their `briefBlock` is empty while core
-still emits the legacy coordinator/worker preambles; binding a custom role with a
-non-empty `briefBlock` adds the role block to the start brief.
+Built-ins are `coordinator`, `compaction`, `ocr`, and `drone` (the global
+fallback). `coordinator` carries routing/session/question/role/mutation
+authority; `compaction` carries `compaction`; `ocr` carries `ocr`. Their
+`briefBlock` is empty while core still emits the legacy coordinator/worker
+preambles; binding a custom role with a non-empty `briefBlock` adds the role
+block to the start brief.
+
+Unbound agents keep backward compatibility through legacy signals:
+`isCoordinator` maps to `coordinator`, a positive `compaction_score` or
+crowned compaction bot maps to `compaction`, and a positive `ocr_score` maps
+to `ocr`. Explicit bindings always win, including binding a formerly flagged
+agent to `drone`.
 
 ## Bindings and resolution
 
@@ -36,6 +45,24 @@ drone in session B.
 Self-binding to an authority-free role is allowed. Assuming an authority-bearing
 role requires the actor's current resolved role to hold `role.manage` (or an
 explicitly authorized/user path).
+
+## Core integration
+
+Core consumes the `socialRoles` service through
+`src/core/agents/social-role-resolution.mjs`:
+
+- **coordinator** — session coordinator resolution, coordinator authority,
+  message routing and the route tool, brief preambles, and upstream mutation
+  protection all read the resolved role. A bot bound to `coordinator` (or any
+  role carrying `route` authority) coordinates even without the legacy flag.
+- **compaction** — compactor selection prefers a participant explicitly bound
+  to `compaction` (or a custom role with `compaction` authority) over legacy
+  scores; explicit non-compaction bindings suppress legacy score/crown rungs.
+- **ocr** — the OCR roster selects agents resolved to `ocr` (or a custom role
+  with `ocr` authority) while still requiring a provider with `supportsOcr`.
+
+When the plugin is absent or an agent is unbound, core keeps the legacy flag
+and score fallbacks so existing data and tests remain compatible.
 
 ## Tools
 
