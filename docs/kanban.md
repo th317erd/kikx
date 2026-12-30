@@ -755,6 +755,6 @@ Retained for provenance only. No action.
   `5c0c5d3b`).
 - Marie's role audit — coordinator flag verified `false`, worker script
   confirmed.
-- Guided-compaction docs correction — landed (`5f80d035`, `83465100`).
+- Guided-compaction docs correction — landed (todos `5f80d035`, `83465100`).
 - Pulse's coordinator role — measured coordinator of no other session and
   demoted to worker; harness defect filed as feedback `2eb4749b`.
