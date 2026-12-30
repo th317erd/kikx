@@ -140,3 +140,24 @@ Nothing was wrong with the app. Three mundane causes:
 - **Safari is structurally argued only.** The cancelable-`mousedown` path has no Safari on
   this host; Chromium/Firefox behaviour is what was measured.
 - Items 2 and 4 were measured at `1280×900` and `1280×620` only.
+
+## Git-write breach entries (recorded 2026-12-30)
+
+Five commits landed outside the coordinator's single explicit-path docs-commit
+process (charter: lanes describe and plan; the coordinator holds the git write).
+Recorded here for the owner's review. Every hash was re-measured first-party
+2026-12-30T09:10:52-07:00 (`git show --stat` + `git merge-base --is-ancestor`
+— all five are ancestors of HEAD):
+
+| Commit | Date (−0700) | Subject | Stat |
+| --- | --- | --- | --- |
+| `a242b49f` | 2026-12-29 16:41:15 | docs(index,plans): correct five section tallies + D5 anchor ranges; fix stale superseded-section pointers | 3 files, +8/−8 |
+| `c4d60cf9` | 2026-12-30 02:46:31 | docs: land Pulse kanban chain (7 items) + emoji report citation repairs | 2 files, +111/−17 |
+| `cdca02b7` | 2026-12-30 03:01:42 | docs: label CLOSED-row todo ids, refresh three Last-verified banners to 2026-12-29 | 4 files, +4/−4 |
+| `52e11ada` | 2026-12-30 05:46:36 | docs(kanban): add U1 scroll-budget zero-spec row and question-get visibility contrast | 1 file, +22/−2 |
+| `462ef294` | 2026-12-30 05:51:18 | docs(reports): correct the .kikx-workspace claim in the owner-review cascade note | 1 file, +5/−2 |
+
+All five carry the shared host git identity (`Wyatt Greenway
+<th317erd@gmail.com>`); per-lane authorship lives in the session history, not in
+the commit author field. Pulse's earlier `8d0e8fcc` breach was logged
+separately at the time with an immediate stop-order and is not repeated here.
