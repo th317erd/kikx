@@ -45,6 +45,23 @@ investigation.
 
 Analysis complete, durable evidence exists, hand it to an implementation bot.
 
+- **The U1 scroll-budget enforcement has zero spec coverage —
+  it can be deleted silently.** Live proof it is load-bearing: the ui-perf
+  report's own no-query N=1200 gesture now settles at 840 items / 7-of-10 pages
+  (the 7×`PAGE_SIZE` ceiling) instead of holding 1,200, with 328/328
+  `_enforceLoadedPageBudget` calls carrying a centre argument and 21 real page
+  evictions, idle control 0 (measured 2026-12-30; call sites
+  `kikx-chat-scrollview.mjs:237,441,570` + `scroll-view-performance.mjs:26`) —
+  but `grep -rl _enforceLoadedPageBudget spec/` = 0 files (likewise
+  `installScrollBudgetListener`, `scroll-view-performance`), so any edit could
+  remove enforcement with every gate green; U2, by contrast, is pinned by
+  `frame-search-observer-puppeteer.mjs:73,97-98`. *Work required:* an
+  implementer adds a failing-first behavioural spec pinning enforcement on every
+  centre-page change (scroll, page-jump, clear) with an idle negative control.
+  *Evidence:* Rook leg `dab5b809` (`/tmp/rook-perf/DAB5B809-VERDICTS.md`, probe
+  `u1-scroll-bound.mjs` rc 0). *Gate:* **[OWNER: approval required]** before any
+  spec edit.
+
 - **Queued `/compact` silently drops its user guide, and manual
   compactions leave no persistence/audit trail.** When a compaction pass is
   already in flight, a second `/compact` call returns the running pass's
@@ -105,8 +122,11 @@ Analysis complete, durable evidence exists, hand it to an implementation bot.
   this trap nearly marked a correct frame citation unverifiable (coordinator,
   2026-12-29 20:28). *Work required:* an implementer distinguishes
   wrong-id-type/prefix from absent (distinct message or prefix resolution) and
-  pins both paths. *Evidence:* /feedback `1b75a573`. *Gate:* **[OWNER: approval
-  required]** before any src/spec edit.
+  pins both paths. *Evidence:* /feedback `1b75a573`; live contrast 2026-12-30:
+  tree-scoped `question-list` showed 0 open (empty digest `e3b0c442…`) while
+  store-wide psql showed 6 open incl. the escalated Clip-4 question
+  `538fef78` — the same trap hiding a live Inbox item. *Gate:*
+  **[OWNER: approval required]** before any src/spec edit.
 
 - **`question-list status=open` and `question-get` disagree on the same
   question store.** One read returns `total: 0` (empty `openDigest`) while the
