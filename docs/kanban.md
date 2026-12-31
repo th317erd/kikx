@@ -418,6 +418,26 @@ Analysis complete, durable evidence exists, hand it to an implementation bot.
   (a) and (b) remain open; each needs an owner wording/architecture ruling
   before any client/spec edit — see the *Gate* line above.
 
+- **The right-aligning margin pair, not `justify-self`, pins every UserMessage
+  frame to the right edge — so the coordination card's right-alignment is NOT
+  fixed by `01e4d821`, contra the residues row's "already fixed" claim.**
+  Measured: `src/client/styles/app-composer.css:161`
+  `.kikx-frame { margin: 0 auto 10px 0; }` (auto RIGHT margin → frames push
+  left) and `:165` `.kikx-frame--UserMessage { margin: 0 0 10px auto; }`
+  (auto LEFT margin → user messages push right). The coordination card
+  carries the `kikx-frame--UserMessage` class, so this auto margin keeps it
+  at the right edge regardless of `coordination-frame.css:97`
+  `justify-self: start`: Rook's live-DOM case-B inversion measured the card's
+  left gap going 860.31px → 0px the moment that left margin is neutralized.
+  *Work required:* an implementer scopes the auto-margin right-alignment to
+  human-authored user messages (or adds a coordination modifier resetting
+  `margin-left`), then re-measures the card rect on :3002 — ordinary user
+  messages must stay right-aligned. *Evidence:* margin pair read first-party
+  2026-12-30 (file md5 `b80cdd80`); Rook's probe, todo `54eb7d93` (case-B
+  inversion quoted in its proof); the standing coordination-card styling row
+  cites `01e4d821`. *Gate:* **[OWNER: approval required]** before any
+  client/CSS edit — which message types right-align is a product rule.
+
 ## 2. BLOCKED — OWNER DECISION (Wyatt)
 
 Nothing in this column moves until Wyatt answers.
