@@ -73,6 +73,16 @@ export function evaluateBranchPredicate(predicate, context = {}) {
   }
 }
 
+// True when the phase carries at least one runtime-evaluable (@predicate)
+// branch arm. A prose-only phase has no machine-checkable branch, so automatic
+// todo-complete advancement would blindly take document order and drift the
+// cursor away from what the model is actually doing; callers use this to leave
+// free-text movement to an explicit next-step/goto.
+export function phaseHasStructuredBranch(phase) {
+  let arms = Array.isArray(phase?.branch) ? phase.branch : [];
+  return arms.some((arm) => arm && normalizeBranchPredicate(arm.predicate) !== null);
+}
+
 // First matching structured arm of the current phase, or null to fall back to
 // document order. A matched arm with a goto moves there; a matched arm with
 // `continue` (or no goto) keeps the current phase.

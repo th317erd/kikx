@@ -23,6 +23,20 @@ export const REWAKE_NEXT_ACTION =
   + 'at your current phase and proceed. If you have questions, ask the user '
   + 'with question-create, then continue.';
 
+// A re-wake exists to pull a silent turn back into the loop, not to starve the
+// session's serial chain. A zero-delay continuation re-grabs the slot tens of
+// milliseconds after end-turn and blocks queued SystemHandoff wakes behind it;
+// back off by chain depth (capped) so other work can run and runaway chains are
+// visible in time rather than spinning at full speed.
+export const REWAKE_BASE_DELAY_MS = 1000;
+export const REWAKE_MAX_DELAY_MS = 15000;
+
+export function reWakeDelayMs(chainDepth = 1) {
+  let depth = Math.max(1, Math.trunc(Number(chainDepth) || 1));
+  let exponent = Math.min(depth - 1, 4);
+  return Math.min(REWAKE_BASE_DELAY_MS * (2 ** exponent), REWAKE_MAX_DELAY_MS);
+}
+
 // Counts for the evidence gates: accept the gate's own {open,total} tally or
 // a raw todo store state ({items}) — callers hand us either shape.
 export function normalizeTodoCounts(value) {
@@ -52,7 +66,7 @@ export function normalizeTodoCounts(value) {
   return tally(value.items);
 }
 
-export function resolveTurnCompletionContinuation({ agent, continuation, finalized, todos = null } = {}) {
+export function resolveTurnCompletionContinuation({ agent, continuation, finalized, todos = null, chainDepth = 1 } = {}) {
   if (continuation)
     return continuation;
   if (finalized)
@@ -71,7 +85,7 @@ export function resolveTurnCompletionContinuation({ agent, continuation, finaliz
       });
       return {
         continuationPrompt: `Your turn ended while todos remain open (${counts.open} open). Continue now: take the next unblocked todo and proceed, or give the user a real answer. Do not stop while work remains.`,
-        delayMs: 0,
+        delayMs: reWakeDelayMs(chainDepth),
       };
     }
     return null;
@@ -80,7 +94,7 @@ export function resolveTurnCompletionContinuation({ agent, continuation, finaliz
     agent: typeof agent?.id === 'string' ? agent.id : null,
     finalized: finalized === true,
   });
-  return { continuationPrompt: REWAKE_NEXT_ACTION, delayMs: 0 };
+  return { continuationPrompt: REWAKE_NEXT_ACTION, delayMs: reWakeDelayMs(chainDepth) };
 }
 
 // P5(c) — end-turn gate (plan §12.1, §12.2(8)). Returns the refusal

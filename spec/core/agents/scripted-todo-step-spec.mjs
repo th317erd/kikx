@@ -61,7 +61,13 @@ function createStore() {
 const SCRIPTED_AGENT = {
   id: 'agent_1',
   behaviorScript: 'SCRIPT worker_default\n\nphase 1_p {\n  >>>x<<<\n  branch { "go" -> goto 1_p }\n}\nEND\n',
-  behaviorScriptIR: { version: 1, phases: [ { id: '1_p' }, { id: '2_w' } ] },
+  behaviorScriptIR: {
+    version: 1,
+    phases: [
+      { id: '1_p', branch: [ { when: '@focus.complete', predicate: { type: 'focus.complete' }, then: [ { goto: '2_w' } ] } ] },
+      { id: '2_w' },
+    ],
+  },
   behaviorScriptPC: { phase: '1_p', lap: 1 },
 };
 

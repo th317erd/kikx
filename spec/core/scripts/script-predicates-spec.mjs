@@ -230,6 +230,48 @@ test('plan-compiler emits a structured focus.complete branch for each generated 
   assert.equal(validateScriptIR(compiled.ir).ok, true);
 });
 
+test('todo-complete does not auto-advance a prose-only branch phase (no structured predicate)', async () => {
+  let { agentManager } = createDbBackedManager();
+  let agent = await agentManager.createAgent({ name: 'Worker', pluginID: 'predicate-agent' });
+  let todoStore = createTodoStore();
+  let source = [
+    'SCRIPT prose_only_drift',
+    '',
+    'phase p1_manage {',
+    '  >>>Manage.<<<',
+    '  branch {',
+    '    "work is handled" -> goto p2_verify',
+    '  }',
+    '}',
+    '',
+    'phase p2_verify {',
+    '  >>>Verify.<<<',
+    '  branch {',
+    '    "verified" -> goto p1_manage',
+    '  }',
+    '}',
+    '',
+  ].join('\n');
+  await agentManager.updateAgentScript(agent.id, source, { ir: compileScriptSource(source) });
+  let added = await todoStore.addItem(agent.id, 'root', { title: 'A task', focus: true });
+  await agentManager.updateAgent(agent.id, { chainDepthReset: false });
+  let record = await agentManager.getAgent(agent.id);
+  let context = {
+    agent: record,
+    session: { id: 'root' },
+    agentManager,
+    agentTodoStore: todoStore,
+    services: { agentManager, agentTodoStore: todoStore },
+    frameRuntime: null,
+  };
+  let completed = await new TodoCompleteTool(context).execute({ id: added.items[0].id });
+
+  assert.equal(completed.items[0].status, 'complete');
+  let after = await agentManager.getAgent(agent.id);
+  assert.equal(after.behaviorScriptPC.phase, 'p1_manage', 'free-text scripts must not drift by document order on todo completion');
+  assert.equal(after.chainDepthReset, false, 'no PC advance happened, so no chain refresh was armed');
+});
+
 test('todo-complete auto-advance selects a structured branch instead of document order', async () => {
   let { agentManager } = createDbBackedManager();
   let agent = await agentManager.createAgent({ name: 'Worker', pluginID: 'predicate-agent' });

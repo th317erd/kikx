@@ -133,6 +133,35 @@ test('scheduled continuation restarts depth at 1 when the reset is armed, even p
   assert.equal(agentObj[CHAIN_DEPTH_RESET_FIELD], false, 'the reset flag is consumed');
 });
 
+test('the reset flag is consumed through services.context when services.agentManager is not a direct property', async () => {
+  let agentObj = { id: 'a1', name: 'Coord', behaviorScript: 'SCRIPT x', [CHAIN_DEPTH_RESET_FIELD]: true };
+  let frames = new Map();
+  frames.set('resp1', { id: 'resp1', content: { text: 'x' } });
+  let { plugin, pauses, services } = createPluginHarness(agentObj, { frames });
+  let manager = services.agentManager;
+  delete services.agentManager;
+  services.context = {
+    has: (name) => name === 'agentManager',
+    require: (name) => {
+      if (name === 'agentManager')
+        return manager;
+      throw new Error(`missing service ${name}`);
+    },
+  };
+
+  let created = await plugin.scheduleAgentContinuation({
+    agent: agentObj,
+    frame: { id: 'f0', sessionID: 's1', continuationDepth: 64 },
+    responseFrameID: 'resp1',
+    continuation: { delayMs: 0, continuationPrompt: 'next' },
+    services,
+  });
+
+  assert.ok(created, 'an advancing chain must NOT pause at the cap');
+  assert.equal(pauses.length, 0);
+  assert.equal(agentObj[CHAIN_DEPTH_RESET_FIELD], false, 'the reset flag must be persisted as consumed through resolveService');
+});
+
 test('without the reset flag the cap still pauses (parity with existing behavior)', async () => {
   let agentObj = { id: 'a1', name: 'Coord' };
   let frames = new Map();

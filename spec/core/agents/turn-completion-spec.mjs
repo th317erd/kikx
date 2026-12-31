@@ -27,7 +27,19 @@ test('scripted agent going silent gets a re-wake continuation', () => {
   assert.ok(continuation, 'expected a re-wake continuation, got null');
   assert.equal(typeof continuation.continuationPrompt, 'string');
   assert.ok(continuation.continuationPrompt.length > 0);
-  assert.equal(continuation.delayMs, 0);
+  assert.ok(continuation.delayMs > 0, 'a re-wake must never be scheduled at zero delay (slot starvation)');
+});
+
+test('re-wake delay backs off as the autonomous chain grows', () => {
+  let first = resolveTurnCompletionContinuation({
+    agent: SCRIPTED, continuation: null, finalized: false, chainDepth: 1,
+  });
+  let later = resolveTurnCompletionContinuation({
+    agent: SCRIPTED, continuation: null, finalized: false, chainDepth: 4,
+  });
+  assert.ok(first.delayMs >= 1000);
+  assert.ok(later.delayMs > first.delayMs, 'deeper chains must wait longer before re-taking the session slot');
+  assert.ok(later.delayMs <= 15000, 'backoff must be capped');
 });
 
 test('unscripted agents keep the legacy silent end', () => {
@@ -94,7 +106,7 @@ test('X2: an unscripted agent with open todos gets a re-wake on a silent turn en
   assert.match(continuation.continuationPrompt, /todo/i);
   assert.match(continuation.continuationPrompt, /3 open|3 todo/i);
   assert.doesNotMatch(continuation.continuationPrompt, /behaviorScript/);
-  assert.equal(continuation.delayMs, 0);
+  assert.ok(continuation.delayMs > 0, 'open-todo re-wake must also yield the session slot');
   // Explicit exits still outrank the re-wake.
   assert.equal(resolveTurnCompletionContinuation({
     agent: UNSCRIPTED, continuation: null, finalized: true, todos: { open: 3, total: 5 },

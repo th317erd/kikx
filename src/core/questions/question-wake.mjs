@@ -409,7 +409,11 @@ export class QuestionAnswerService {
         createdAt: now,
       },
       timestamp: now,
-      flushRouter: input.flushRouter !== false,
+      // appendUserMessage's default flushRouter waits on the full router barrier
+      // (including agent turns). deliverAnswer owns the explicit background:false
+      // flush below; letting the append wait too made question-answer outlive its
+      // 2.5s tool grace and hang forever while the asking agent was mid-turn.
+      flushRouter: false,
     });
 
     // Stored answer must be durable before we report success: otherwise a crash

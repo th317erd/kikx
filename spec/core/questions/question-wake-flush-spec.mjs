@@ -43,6 +43,18 @@ test('delivery awaits the runtime flush barrier before reporting success', async
   assert.equal(result.frameID, runtime.appended[0].frame.id);
 });
 
+test('the wake append opts out of its own default background flush', async () => {
+  let { service, runtime } = await setup();
+
+  await service.submitAnswer('q_1', { answer: 'Postgres.', userID: 'user_1' });
+
+  assert.equal(
+    runtime.appended[0]?.input?.flushRouter,
+    false,
+    'deliverAnswer owns the background:false barrier; appendUserMessage must not also await the full default router flush',
+  );
+});
+
 test('the barrier does not wait for the agent turn the wake starts', async () => {
   let { service, runtime } = await setup();
 

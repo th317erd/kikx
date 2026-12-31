@@ -99,6 +99,29 @@ test('an agent message still dispatches exactly once', () => {
   assert.equal(classes.filter((Class) => Class === AgentRouteFramePlugin).length, 1);
 });
 
+test('a visible SystemHandoff wake frame is dispatched to the agent router exactly once', () => {
+  let router = captureRouter();
+  registerAgentRouting(router);
+
+  let classes = router.dispatch({
+    id: 'frame_handoff',
+    type: 'SystemHandoff',
+    authorType: 'system',
+    authorID: 'internal:session-message',
+    targetAgentID: 'agent_9',
+    hidden: false,
+    deleted: false,
+    scheduledStatus: 'firing',
+    content: { text: '@agent_9 do the work', status: 'scheduled' },
+  });
+
+  assert.equal(
+    classes.filter((Class) => Class === AgentRouteFramePlugin).length,
+    1,
+    'a fired SystemHandoff wake must reach AgentRouteFramePlugin, otherwise its target is never woken',
+  );
+});
+
 test('a plugin frame without agentOnly is not routed', () => {
   // The matcher must key on `agentOnly`, which is stamped only from a
   // registered frame-type class and so cannot be forged by a caller. A plugin

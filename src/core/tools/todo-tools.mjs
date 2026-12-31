@@ -3,6 +3,7 @@
 import { PluginInterface } from '../plugins/index.mjs';
 import { checkAgentMutationAllowedForSession } from '../agents/mutation-authority.mjs';
 import { notifyCoordinatorOfTodoComplete } from '../agents/todo-complete-notification.mjs';
+import { phaseHasStructuredBranch } from '../scripts/script-predicates.mjs';
 import { builtInToolComponent } from './tool-client-components.mjs';
 
 class TodoTool extends PluginInterface {
@@ -444,6 +445,15 @@ async function advanceScriptStepIfScripted(tool, agentID, scriptedRecord = null,
     return null;
   if (!record.behaviorScriptIR)
     return null; // legacy text-only script has no compiled phase to step
+  let phaseID = record.behaviorScriptPC?.phase;
+  let phase = Array.isArray(record.behaviorScriptIR.phases)
+    ? record.behaviorScriptIR.phases.find((entry) => entry?.id === phaseID) || null
+    : null;
+  // Only machine-evaluable branch phases auto-advance on todo completion. A
+  // prose-only coordinator/worker script would otherwise walk document order
+  // on every completion and desynchronize the cursor from the model's work.
+  if (!phaseHasStructuredBranch(phase))
+    return null;
   let agentManager = tool.agentManager();
   if (typeof agentManager?.advanceAgentScriptPC !== 'function')
     return null;

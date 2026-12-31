@@ -30,6 +30,7 @@ import { withProviderWaitHeartbeat } from './provider-wait-heartbeat.mjs';
 import { framePriority } from '../../shared/frame-priority.mjs';
 import { resolveTurnCompletionContinuation } from './turn-completion.mjs';
 import { notifyParentOfAgentError } from './end-turn-notification.mjs';
+import { nextChainDepth } from '../runtime/autonomous-chain.mjs';
 
 export class AgentRouteFramePlugin extends AgentRouteFramePluginBase {
   static pluginID = 'internal:agent-router';
@@ -486,6 +487,7 @@ export class AgentRouteFramePlugin extends AgentRouteFramePluginBase {
         continuation,
         finalized: finalizedByTool,
         todos: todoState,
+        chainDepth: nextChainDepth(frame),
       });
 
       if (continuation && responseFrameID)
@@ -561,6 +563,11 @@ export function registerAgentRouting(frameRouter) {
 
   frameRouter.registerSelector('Type:UserMessage', AgentRouteFramePlugin, AgentRouteFramePlugin.pluginID);
   frameRouter.registerSelector('Type:AgentMessage', AgentRouteFramePlugin, AgentRouteFramePlugin.pluginID);
+  // Coordination wakes are first-class visible SystemHandoff frames now; they
+  // are not hidden UserMessages and not agentOnly, so without this selector
+  // a fired wake persisted and showed scheduledStatus:'fired' while never
+  // reaching AgentRouteFramePlugin — the wake→turn conversion failure.
+  frameRouter.registerSelector('Type:SystemHandoff', AgentRouteFramePlugin, AgentRouteFramePlugin.pluginID);
 
   // A transport frame type is routed, or nothing a plugin writes can wake an agent.
   //

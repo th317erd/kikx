@@ -468,7 +468,12 @@ export class AgentRouteFramePluginBase extends BaseFramePlugin {
         depth: 1,
       });
       try {
-        await services?.agentManager?.updateAgent?.(agent.id, { [CHAIN_DEPTH_RESET_FIELD]: false });
+        let agentManager = resolveService(services, 'agentManager');
+        if (typeof agentManager?.updateAgent === 'function') {
+          await agentManager.updateAgent(agent.id, { [CHAIN_DEPTH_RESET_FIELD]: false });
+          if (agent && typeof agent === 'object')
+            agent[CHAIN_DEPTH_RESET_FIELD] = false;
+        }
       } catch (_error) {
         // Advisory: a failed flag clear must not block scheduling.
       }
