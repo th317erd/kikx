@@ -17,6 +17,7 @@ import {
   COMPACTION_FRAME_TYPE,
 } from './agent-compaction-template.mjs';
 import { buildCompactionSummaryJSON } from './compaction-summary.mjs';
+import { normalizeCompactionGuide } from './compaction-instructions.mjs';
 
 export function buildCompactionFrame({
   id,
@@ -30,6 +31,7 @@ export function buildCompactionFrame({
   hidden = false,
   manual = false,
   requestedByFrameID = null,
+  instructions = null,
   message = '',
   warnings = [],
   errors = [],
@@ -42,6 +44,7 @@ export function buildCompactionFrame({
   let sections = summaryJSON || (hasSummary ? buildCompactionSummaryJSON(summary) : null);
   let normalizedWarnings = normalizeIssues(warnings, now);
   let normalizedErrors = normalizeIssues(errors, now);
+  let normalizedInstructions = normalizeCompactionGuide(instructions);
 
   return {
     id,
@@ -62,6 +65,7 @@ export function buildCompactionFrame({
       status,
       manual,
       requestedByFrameID,
+      instructions: normalizedInstructions,
       compactorAgentID: compactorAgent?.id || null,
       compactorAgentName: compactorAgent?.name || compactorAgent?.id || null,
       frameCount: frameIDs.length,
@@ -85,6 +89,7 @@ export function buildCompactionFrame({
       errors: normalizedErrors,
       manual,
       requestedByFrameID,
+      instructions: normalizedInstructions,
       ...(merge ? { merge } : {}),
       compactorAgentID: compactorAgent?.id || null,
       frameCount: frameIDs.length,
@@ -105,10 +110,14 @@ export function buildCompactionFrameUpdate({
   summaryJSON,
   message,
   compactorAgent,
+  instructions,
   warnings,
   errors,
 }) {
   let frameIDs = compactionWindow.frames.map((frame) => frame.id);
+  let normalizedInstructions = instructions === undefined
+    ? (existing.compaction?.instructions ?? existing.content?.instructions ?? null)
+    : normalizeCompactionGuide(instructions);
   // A string summary (including '') is authoritative and clears/replaces memory;
   // `undefined`/`null` keeps the existing summary (back-compat).
   let summaryProvided = typeof summary === 'string';
@@ -128,6 +137,7 @@ export function buildCompactionFrameUpdate({
       status,
       compactorAgentID: compactorAgent?.id || existing.compaction?.compactorAgentID || null,
       compactorAgentName: compactorAgent?.name || compactorAgent?.id || existing.compaction?.compactorAgentName || null,
+      instructions: normalizedInstructions,
       frameCount: frameIDs.length,
       frameIDs,
       startFrameID: compactionWindow.startFrameID,
@@ -147,6 +157,7 @@ export function buildCompactionFrameUpdate({
       summaryJSON: sections,
       warnings: warningsValue,
       errors: errorsValue,
+      instructions: normalizedInstructions,
       compactorAgentID: compactorAgent?.id || existing.content?.compactorAgentID || null,
       frameCount: frameIDs.length,
       startFrameID: compactionWindow.startFrameID,

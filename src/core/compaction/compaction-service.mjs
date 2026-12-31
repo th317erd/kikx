@@ -10,6 +10,8 @@ import {
 } from './agent-compaction-template.mjs';
 import { buildCompactionFrame, buildCompactionFrameUpdate } from './compaction-frame.mjs';
 import { buildCompactionSummaryJSON } from './compaction-summary.mjs';
+import { composeCompactionInstructions, normalizeCompactionGuide } from './compaction-instructions.mjs';
+import { ManualCompactionQueue } from './manual-compaction-queue.mjs';
 import {
   DEFAULT_COMPACTION_OUTPUT_RESERVE_TOKENS,
   DEFAULT_COMPACTION_WINDOW_SAFETY_RATIO,
@@ -19,12 +21,12 @@ import {
 } from './compaction-budget.mjs';
 import { runChunkedCompaction } from './chunked-compaction.mjs';
 import { resolveCompactionAgent as resolveCompactionAgentForSession } from './compactor-resolver.mjs';
+import { retryCompaction } from './compaction-recovery.mjs';
 import { resolveSessionWindows } from './effective-windows.mjs';
 import {
   FrameContextBuilder,
   serializeFramesForCompaction,
 } from './frame-context-builder.mjs';
-import { buildRetryWindow, readCompactionMetadata } from './retry-window.mjs';
 import { projectFrameMessages } from '../../shared/frame-manager/frame-manager.mjs';
 
 const DEFAULT_CONTEXT_WINDOW_TOKENS = 128000;
@@ -76,6 +78,7 @@ export class CompactionService {
     // arrive and the key changes on almost every turn of a busy session. One pass
     // per session is the real invariant.
     this.pendingSessionCompactions = new Map();
+    this.manualCompactionQueue = new ManualCompactionQueue();
   }
 
   async prepareAgentContext(input = {}) {
@@ -220,6 +223,7 @@ export class CompactionService {
         summary: '',
         status: 'running',
         hidden: false,
+        instructions: normalizeCompactionGuide(input.instructions),
         message: 'Context compaction is underway; older memories are being summarized.',
       });
       let merged = input.frameEngine.merge([ runningFrame ], {
@@ -289,49 +293,8 @@ export class CompactionService {
     return promise;
   }
 
-  // P8 (ruling Q3): re-run compaction for the SAME boundary a prior frame used.
-  // Frames are immutable history — the stored `frameIDs` still exist, so the
-  // window is rebuilt from the frame's metadata, not re-selected. The compactor
-  // and its window are recomputed from the CURRENT session (a newly joined
-  // smaller bot must change the effective window). The result overwrites the
-  // SAME frame id via `runCompaction`/`writeTrimmedBoundary`; it is never a bare
-  // null and the original boundary metadata is restored on the overwritten frame.
-  async retryCompaction({ session, frameEngine, compactionFrameID, services, ...input } = {}) {
-    if (!compactionFrameID || typeof frameEngine?.get !== 'function')
-      throw new Error('Retry compaction requires a compaction frame id and frame engine');
-
-    let existing = frameEngine.get(compactionFrameID);
-    if (!existing)
-      throw new Error(`Unknown compaction frame: ${compactionFrameID}`);
-
-    let compactionWindow = buildRetryWindow(existing, frameEngine);
-    if (!compactionWindow) {
-      // Memory keeps only the latest compaction boundary + following frames;
-      // retrying an older boundary re-reads its window from durable storage by
-      // the frame IDs recorded on the compaction frame.
-      let metadata = readCompactionMetadata(existing);
-      let store = services?.frameRuntime?.frameStore
-        || input.frameStore
-        || this.frameRuntime?.frameStore
-        || null;
-      if (store?.loadFramesByIDs && metadata.frameIDs.length > 0) {
-        let frames = await store.loadFramesByIDs(session?.id || existing.sessionID, metadata.frameIDs);
-        compactionWindow = buildRetryWindow(existing, frames);
-      }
-    }
-    if (!compactionWindow)
-      return existing;
-
-    let retryInput = {
-      ...input,
-      session,
-      frameEngine,
-      compactionWindow,
-      compactionFrameID,
-      services: services || input.services || {},
-    };
-
-    return await this.startCompaction(retryInput);
+  async retryCompaction(input = {}) {
+    return await retryCompaction(this, input);
   }
 
   startManualCompaction(input = {}) {
@@ -340,12 +303,17 @@ export class CompactionService {
     if (!session?.id || !frameEngine)
       throw new Error('Manual compaction requires a session and frame engine');
 
+    let guide = normalizeCompactionGuide(input.instructions);
     // A manual compaction during an automatic one doubled up: this path never
     // touched `pendingCompactions` at all, so it always issued a second
     // summariser call over the same history. Hand back the pass already running.
+    // A guided request cannot alter that pass's prompt, so queue it to run after.
     let manualInFlight = this.pendingSessionCompactions.get(session.id);
-    if (manualInFlight)
-      return manualInFlight.promise;
+    if (manualInFlight) {
+      if (!guide)
+        return manualInFlight.promise;
+      return this.manualCompactionQueue.enqueue(session.id, manualInFlight.promise, () => this.startManualCompaction({ ...input }));
+    }
 
     let frames = projectFrameMessages(typeof frameEngine.toArray === 'function' ? frameEngine.toArray() : input.frames || []);
     let context = this.contextBuilder.build(frames, {
@@ -366,6 +334,7 @@ export class CompactionService {
       hidden: false,
       manual: true,
       requestedByFrameID: input.triggerFrame?.id || null,
+      instructions: guide,
       message: compactionWindow.frames.length > 0
         ? 'Compacting session context...'
         : 'Nothing to compact.',
@@ -440,8 +409,20 @@ export class CompactionService {
           manual: true,
         });
         return failedFrame;
+      })
+      .finally(() => {
+        let sessionEntry = this.pendingSessionCompactions.get(session.id);
+        if (!sessionEntry || sessionEntry.promise === promise)
+          this.pendingSessionCompactions.delete(session.id);
       });
 
+    this.pendingSessionCompactions.set(session.id, {
+      promise,
+      sessionID: session.id,
+      boundaryFrameID: compactionWindow.boundaryFrameID,
+      compactionFrameID: visibleFrame.id,
+      manual: true,
+    });
     return promise;
   }
 
@@ -530,6 +511,7 @@ export class CompactionService {
         summaryJSON,
         message: 'Compaction complete.',
         compactorAgent,
+        instructions: input.instructions,
         warnings: [],
         errors: [],
       })
@@ -539,6 +521,7 @@ export class CompactionService {
         compactionWindow,
         summary,
         summaryJSON,
+        instructions: input.instructions,
       });
 
     if (input.compactionFrameID) {
@@ -563,7 +546,7 @@ export class CompactionService {
     });
   }
 
-  updateCompactionFrame({ frameEngine, frameID, compactionWindow, status, summary, summaryJSON, message, compactorAgent, warnings, errors }) {
+  updateCompactionFrame({ frameEngine, frameID, compactionWindow, status, summary, summaryJSON, message, compactorAgent, instructions, warnings, errors }) {
     let existing = frameEngine.get(frameID);
     if (!existing)
       throw new Error(`Unknown compaction frame: ${frameID}`);
@@ -577,6 +560,7 @@ export class CompactionService {
       summaryJSON,
       message,
       compactorAgent,
+      instructions,
       warnings,
       errors,
     });
@@ -606,6 +590,7 @@ export class CompactionService {
       compactionWindow,
       status: 'trimmed',
       summary: '',
+      instructions: input.instructions,
       message: 'Context was trimmed to proceed.',
       warnings: [ 'Compaction failed; context was trimmed to proceed.' ],
       errors: [ { message, kind: 'compaction' } ],
@@ -645,18 +630,10 @@ export class CompactionService {
   }
 
   // Owner ask (2026-12-19): `/compact <instructions>` lets the user talk to the
-  // compaction bot. The trailing text is appended to the standard compaction
-  // instructions for that pass, quoted verbatim in the user's own words.
+  // compaction bot. Owner ruling (2026-12-29): the guide is a mandate and wins,
+  // so it leads the prompt before the default instructions.
   composeInstructions(userInstructions = '') {
-    let extra = typeof userInstructions === 'string' ? userInstructions.trim() : '';
-    if (!extra)
-      return this.instructions;
-
-    return [
-      this.instructions,
-      '',
-      `During compaction, please strictly follow these guidelines from the user: ${extra}`,
-    ].join('\n');
+    return composeCompactionInstructions(this.instructions, userInstructions);
   }
 
   countInstructionTokens(userInstructions = '') {

@@ -92,6 +92,11 @@ export function compactionErrors(content = {}) {
   return normalizeCompactionIssues(content.errors);
 }
 
+export function compactionInstructions(content = {}, frame = {}) {
+  let value = content?.instructions ?? frame?.compaction?.instructions ?? '';
+  return typeof value === 'string' ? value.trim() : '';
+}
+
 // Retry is offered on any degraded boundary: a failure (error) or a trim.
 export function compactionRetryable(status) {
   let normalized = normalizeCompactionStatus(status);

@@ -219,6 +219,17 @@
   color: #fca5a5;
 }
 
+.kikx-compaction-card__guide {
+  display: grid;
+  gap: 4px;
+}
+
+.kikx-compaction-card__guide-label {
+  color: #cbd5e1;
+  font-size: calc(12px * 1.25);
+  font-weight: 600;
+}
+
 .kikx-compaction-card__actions {
   display: flex;
   align-items: center;

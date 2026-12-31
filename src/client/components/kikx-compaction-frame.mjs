@@ -5,6 +5,7 @@ import { postJSON } from './kikx-data.mjs';
 import {
   compactionCardClass,
   compactionErrors,
+  compactionInstructions,
   compactionRetryable,
   compactionRetryURL,
   compactionStatusClass,
@@ -65,9 +66,10 @@ export class KikxCompactionFrame extends HTMLElement {
     let status = normalizeCompactionStatus(rawStatus);
     let frameCount = Number(content.frameCount || frame.compaction?.frameCount || 0);
     let summaryText = content.summary || '';
+    let instructions = compactionInstructions(content, frame);
     let warnings = compactionWarnings(content);
     let errors = compactionErrors(content);
-    let hasDetails = summaryText !== '' || warnings.length > 0 || errors.length > 0;
+    let hasDetails = summaryText !== '' || instructions !== '' || warnings.length > 0 || errors.length > 0;
 
     $(this).empty();
     this.className = compactionCardClass(rawStatus);
@@ -104,6 +106,12 @@ export class KikxCompactionFrame extends HTMLElement {
           errors.length > 0
             ? ul.class('kikx-compaction-card__issues kikx-compaction-card__issues--error')(
               ...errors.map((error) => li(error.message)),
+            )
+            : null,
+          instructions
+            ? div.class('kikx-compaction-card__guide')(
+              span.class('kikx-compaction-card__guide-label')('Guide'),
+              pre.class('kikx-tool-card__pre')(instructions),
             )
             : null,
           summaryText ? pre.class('kikx-tool-card__pre')(summaryText) : null,

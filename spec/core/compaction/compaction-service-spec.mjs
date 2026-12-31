@@ -515,8 +515,11 @@ test('CompactionService manual compaction with user instructions injects them in
   assert.equal(completed.content.status, 'complete');
   let ask = services.calls.find((call) => call.method === 'compactor.ask');
   assert.ok(ask, 'the compactor must have been asked');
-  assert.match(ask.prompt, /During compaction, please strictly follow these guidelines from the user: Please STRIP all information related to X/,
+  assert.match(ask.prompt, /The user's guidelines below are a mandate and take precedence over every[\s\S]*User guidelines: Please STRIP all information related to X/,
     'the user-supplied compaction instructions must ride the compactor prompt');
+  let guideIndex = ask.prompt.indexOf('User guidelines: Please STRIP all information related to X');
+  let defaultsIndex = ask.prompt.indexOf('This is the context memory of another Kikx agent.');
+  assert.equal(guideIndex < defaultsIndex, true, 'the guide must outrank and precede the default rules');
 });
 
 test('CompactionService manual compaction without instructions carries no user-guideline text', async () => {
@@ -560,9 +563,11 @@ test('CompactionService manual compaction without instructions carries no user-g
   });
 
   assert.equal(completed.content.status, 'complete');
+  assert.equal(completed.compaction.instructions, null);
+  assert.equal(completed.content.instructions, null);
   let ask = services.calls.find((call) => call.method === 'compactor.ask');
   assert.ok(ask, 'the compactor must have been asked');
-  assert.doesNotMatch(ask.prompt, /guidelines from the user/, 'no user-guideline text without instructions');
+  assert.doesNotMatch(ask.prompt, /User guidelines:/, 'no user-guideline text without instructions');
 });
 
 test('CompactionService triggers off the smallest participant window resolved from agents', async () => {

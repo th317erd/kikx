@@ -6,6 +6,7 @@ import test from 'node:test';
 import {
   compactionCardClass,
   compactionErrors,
+  compactionInstructions,
   compactionRetryURL,
   compactionRetryable,
   compactionStatusClass,
@@ -71,6 +72,13 @@ test('warning and error selectors read the structured content lists', () => {
   assert.deepEqual(compactionWarnings(content), [ { message: 'context trimmed', kind: 'trim' } ]);
   assert.deepEqual(compactionErrors(content), [ { message: 'provider exploded', kind: 'compaction' } ]);
   assert.deepEqual(compactionWarnings({}), []);
+});
+
+test('compaction instructions select and trim the persisted guide', () => {
+  assert.equal(compactionInstructions({ instructions: '  Please STRIP X  ' }), 'Please STRIP X');
+  assert.equal(compactionInstructions({}, { compaction: { instructions: 'fallback guide' } }), 'fallback guide');
+  assert.equal(compactionInstructions({}, {}), '');
+  assert.equal(compactionInstructions({ instructions: null }), '');
 });
 
 test('retry is offered only for degraded boundaries', () => {
