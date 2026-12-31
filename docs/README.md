@@ -207,6 +207,7 @@ architecture. Their own authority banners govern how they may be used.
 - [Timezone for bots — resolving the speaker's zone, not the runner's (plan; framing superseded by the owner decision of 2026-12-29)](./plans/timezone-for-bots.md)
 - [Timezone handling in Kikx — handoff to implementation (owner decision 2026-12-29: two-tier selector design)](./plans/timezone-handoff.md)
 - [Kikx magic-link email via Zoho SMTP — walkthrough, 2026-12-31](./plans/kikx-zoho-smtp-walkthrough.md)
+- [Agent wake→turn conversion failure — fired SystemHandoff dispatches never start a worker turn, 2026-12-31](./reports/2026-12-31-agent-wake-turn-conversion-failure.md)
 - [Timezone for bots — implementation handoff, ready for implementation against the owner-ruled 2026-12-29 two-tier selector design](./timezone-for-bots-handoff.md)
 - [Composer emoji typeahead, 2026-10-30](./reports/emoji-typeahead-2026-10-30.md)
 - [Browser-lane control, 2026-10-30](./reports/browser-lane-control-2026-10-30.md)
