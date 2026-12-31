@@ -317,58 +317,6 @@ Analysis complete, durable evidence exists, hand it to an implementation bot.
   shipped in `ca885f84`, S4 cleaned (ignored artifact deleted), R6 shipped in
   `a22fc59a`, UI-perf frameItem cap mechanism located, S6 shipped in `ecc8cd2b`
   (see SHIPPED); the index still lists the remaining rows.
-- **Coordination-wake card residues — two unfixed items (a third is fixed):**
-  (a) a coordination wake is persisted as a `UserMessage`, which is *why* the
-  shell must keep re-asserting "not chat" with a modifier and a two-class
-  specificity override (architectural smell, not a styling bug);
-  (b) the card is double-labelled — eyebrow "System handoff" plus a headline
-  drawn from `AUTHOR_LABEL`;
-  *Why (b) is costlier than it looks:* the eyebrow/headline are spec-pinned as
-  intended — `spec/client/coordination-frame-spec.mjs:51,53,114` and
-  `spec/ui/puppeteer/coordination-wake-puppeteer.mjs:177,179` assert both
-  labels, so rewording moves three spec files and the replacement wording is a
-  product decision. *Anchors for (a):* writer
-  `src/core/runtime/frame-runtime-sessions.mjs:417,424,429-431`
-  (`wakeAgentInSession`), classifier
-  `src/shared/coordination-visibility.mjs:121`, reader
-  `src/client/components/kikx-frame-item-helpers.mjs:126`, modifier
-  `src/client/components/kikx-frame-item.mjs:403`, style override
-  `src/client/styles/coordination-frame.css:97`.
-  *Gate:* **[OWNER: approval required]** before any src/spec/client edit —
-  rewording the card is an owner wording/architecture decision.
-  (c) `src/client/index.html` hard-codes a constant cache-buster
-  (`?v=20261028-1`) instead of a content hash, so a stale cached stylesheet
-  survives a reload even on a fixed tree.
-  *Evidence:* screenshot-triage proof, todo `d75baeb6` (session transcript).
-  *Not a defect:* the card's right-alignment itself is **already fixed** by
-  commit `01e4d821`; these three are the residues.
-  *Update 2026-12-29:* (c) fixed in `8f0bda2c` — stripped the seven literal
-  `?v=` cache-busters from `src/client/index.html`; serve-time asset stamping
-  supplies the content hash (`spec/server/asset-stamping-spec.mjs` 13/13,
-  `npm run test:unit` isolated worktree -> 4751 pass / 0 fail / 34 skipped).
-  (a) and (b) remain open; each needs an owner wording/architecture ruling
-  before any client/spec edit — see the *Gate* line above.
-
-- **The right-aligning margin pair, not `justify-self`, pins every UserMessage
-  frame to the right edge — so the coordination card's right-alignment is NOT
-  fixed by `01e4d821`, contra the residues row's "already fixed" claim.**
-  Measured: `src/client/styles/app-composer.css:161`
-  `.kikx-frame { margin: 0 auto 10px 0; }` (auto RIGHT margin → frames push
-  left) and `:165` `.kikx-frame--UserMessage { margin: 0 0 10px auto; }`
-  (auto LEFT margin → user messages push right). The coordination card
-  carries the `kikx-frame--UserMessage` class, so this auto margin keeps it
-  at the right edge regardless of `coordination-frame.css:97`
-  `justify-self: start`: Rook's live-DOM case-B inversion measured the card's
-  left gap going 860.31px → 0px the moment that left margin is neutralized.
-  *Work required:* an implementer scopes the auto-margin right-alignment to
-  human-authored user messages (or adds a coordination modifier resetting
-  `margin-left`), then re-measures the card rect on :3002 — ordinary user
-  messages must stay right-aligned. *Evidence:* margin pair read first-party
-  2026-12-30 (file md5 `b80cdd80`); Rook's probe, todo `54eb7d93` (case-B
-  inversion quoted in its proof); the standing coordination-card styling row
-  cites `01e4d821`. *Gate:* **[OWNER: approval required]** before any
-  client/CSS edit — which message types right-align is a product rule.
-
 ## 2. BLOCKED — OWNER DECISION (Wyatt)
 
 Nothing in this column moves until Wyatt answers.
@@ -426,6 +374,10 @@ Proof-linked and done. Nothing here needs picking up.
   beginning/end passes recorded in commit `5c5342ce` and
   `/tmp/pi-bg/agis-guided-compaction.md`; owner answer Q1 in
   `/tmp/pi-bg/kanban-worker-answers.md`.
+
+- **Coordination-wake migration to `SystemHandoff` + card labels + alignment (Q2 / residues (a)/(b), alignment row).**
+  Owner answer Q2 (2026-12-29) approved replacing the hidden-UserMessage carrier and its special-case visibility/CSS overrides with dedicated system frame types. Added `src/shared/frame-type-policies.mjs`, `FrameTypeSystem` + `FrameTypeSystemHandoff` (registered in frame-type map/registry), with class-owned thread/preview/model/compaction/routing/presentation policy. `wakeAgentInSession` now writes visible `SystemHandoff` frames (`hidden:false`, structured `handoffKind`, `inviterName`, `sessionTitle`, `instruction`); invite and session-message callers pass structured labels; legacy persisted hidden UserMessage wakes retain a narrow compatibility predicate/parser/render path. Routing, compaction/model filters, window categories, priority and client dispatch/CSS use type/policy rather than `hidden` overload; the card no longer carries `kikx-frame--UserMessage`, so the auto-margin right-alignment no longer applies (ordinary UserMessages stay right-aligned), and the headline names inviter+action (`Zav invited Kikx-Node-Eng`, `Zav messaged Kikx-Node-Eng`, fallback `System handoff → Kikx-Node-Eng`) instead of hardcoded `Kikx session invite`.
+  *Evidence:* commit `fe88e57a`; new `spec/core/frames/system-handoff-spec.mjs` + updated pinned specs (16 specs, 164 pass / 0 fail); isolated worktree at HEAD `357e0df2` with only these files copied: `AEOR_WEB_COMPONENTS_DIR=/home/wyatt/Projects/aeor-web-components npm run test:unit` -> 4809 pass / 0 fail / 34 skipped (RC=0, 13.8s). AGIS beginning/end passes recorded in `fe88e57a` + `/tmp/pi-bg/agis-coordination-handoff.md`; owner answer Q2 in `/tmp/pi-bg/kanban-worker-answers.md`.
 
 - **Stamp-HTML walk memoized and GET / static path pinned.** `StampedHTMLCache` (`src/server/stamped-html-cache.mjs`) caches stamped HTML by document path+mtime+size+text digest+static root, validating every stylesheet/font dependency stat recorded during stamping before reuse; any CSS/font/HTML edit or missing dependency invalidates and restamps, and `clearAssetVersionCache()` clears the document cache. `asset-stamping.mjs` tracks dependency fingerprints through `renderSheet`/`stampCSSUrls`/`stampHTMLAssetsWithDependencies` (public `stampHTMLAssets` API unchanged; extracted cache keeps `asset-stamping.mjs` at 485 lines <500 soft cap). `spec/server/static-files-spec.mjs` now pins GET / content (versioned links, `no-cache`, Content-Length, HEAD) and zero linked-CSS re-reads on repeated GET/HEAD; `spec/server/asset-stamping-spec.mjs` pins reuse + invalidation on imported CSS, font and HTML edits + deterministic clear/recompute.
   *Evidence:* commit `beeef77e`; failing-first against old HEAD `6568c590` in temp worktree with only the new static-files spec copied -> failed `HEAD must reuse the stamped document cache` (70 CSS reads vs expected 35); targeted `node --test spec/server/static-files-spec.mjs spec/server/asset-stamping-spec.mjs` -> 21 pass / 0 fail; isolated worktree at `6568c590` with only these files copied: `AEOR_WEB_COMPONENTS_DIR=/home/wyatt/Projects/aeor-web-components npm run test:unit` -> 4803 pass / 0 fail / 34 skipped (RC=0, 16.0s). Live read-only :3002 probe during independent server PID rotation: /health 0.011-0.017 s vs GET / 0.51-0.74 s (2,718 B, stamped `app.css?v=10565dfd7b62`), down from card's 20.6-21.2 s. AGIS beginning/end passes recorded in `beeef77e` + `/tmp/pi-bg/agis-stamp-html.md`.
