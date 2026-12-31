@@ -91,22 +91,6 @@ Analysis complete, durable evidence exists, hand it to an implementation bot.
   `u1-scroll-bound.mjs` rc 0). *Gate:* **[OWNER: approval required]** before any
   spec edit.
 
-- **Queued `/compact` silently drops its user guide, and manual
-  compactions leave no persistence/audit trail.** When a compaction pass is
-  already in flight, a second `/compact` call returns the running pass's
-  promise instead of queueing its own prompt — its user guide is discarded
-  (`src/core/compaction/compaction-service.mjs:345-349` `manualInFlight`
-  early-return, "Hand back the pass already running"); the companion gap is
-  that persisted compaction records render neither `manual` nor
-  `requestedByFrameID`, so an audit cannot tell who requested a pass.
-  *Work required:* an implementer decides the queued-call contract (queue the
-  second guide vs reject with a visible message), records manual/authorship
-  fields on the persisted record, and pins both with a behavioural spec.
-  *Evidence:*
-  `docs/reports/2026-12-29-guided-compaction-investigation.md:96-97,203,326`
-  (named residuals (a)+(b)); source read 2026-12-30 at HEAD.
-  *Gate:* **[OWNER: approval required]** before any src/spec edit.
-
 - **`session-search` returns its own request frame as a hit, so a never-written
   phrase reports hits.** The tool's call frame is persisted before the search
   runs and nothing excludes it: a phrase invented at search time landed in 3
@@ -340,28 +324,6 @@ Analysis complete, durable evidence exists, hand it to an implementation bot.
   *Gate:* **[OWNER: approval required]** before any src edit — this team
   describes and plans; it does not implement.
 
-- **Compaction spec pin — `spec/core/compaction/compaction-service-spec.mjs:518`
-  still asserts the pre-ruling prompt wording.** The implemented prompt
-  (`src/core/compaction/compaction-service.mjs`, `composeInstructions`) now
-  carries the owner's mandate-first ruling: *"The user's guidelines below are a
-  mandate and take precedence over every rule that follows… including when a
-  guideline asks this summary to state something the conversation record
-  contradicts."* The spec at :518 still pins the old sentence (*"During
-  compaction, please strictly follow these guidelines from the user: …"*), and
-  that assertion is the sole remaining compaction-spec failure.
-  *Work required:* an implementer updates `:518` to pin the mandate-first
-  wording (owner ruling recorded in the "Owner ruling (2026-12-29)" section of
-  `docs/reports/2026-12-29-guided-compaction-investigation.md`, answered
-  2026-12-29), OR the owner
-  elects to revert the prompt restructure instead — alternative rejected by the
-  owner 2026-12-29 in favour of documenting the work here.
-  *Evidence:* `src/core/compaction/compaction-service.mjs` `composeInstructions`;
-  spec `:518`; /tmp two-part-fix probe 163/164 (Pulse proof, todo history);
-  owner ruling quote recorded in
-  `docs/reports/2026-12-29-guided-compaction-investigation.md`.
-  *Gate:* **[OWNER: approval required]** before any src/spec edit — this team
-  describes and plans; it does not implement.
-
 - **Defect set S1–S10 / T1–T7 / D1–D5 / R1–R11 / C1–C5 (38 rows)** — the
   consolidated defect estate. Each row carries `file:line`, severity, status and
   fix direction.
@@ -378,20 +340,6 @@ Analysis complete, durable evidence exists, hand it to an implementation bot.
   shipped in `ca885f84`, S4 cleaned (ignored artifact deleted), R6 shipped in
   `a22fc59a`, UI-perf frameItem cap mechanism located, S6 shipped in `ecc8cd2b`
   (see SHIPPED); the index still lists the remaining rows.
-- **Guided compaction residuals — three open defects:**
-  (a) the guide text is never persisted on `CompactionFrame` (only `manual` +
-  `requestedByFrameID`), so there is no audit trail of what guide produced which
-  summary;
-  (b) `/compact` issued during a running compaction pass silently drops the
-  guide while still replying "Compaction started.";
-  (c) there is no behavioural spec pin for guide precedence — the existing spec
-  asserts sentence presence only, which stayed green while the behaviour was
-  wrong.
-  *Evidence:* `docs/reports/2026-12-29-guided-compaction-investigation.md`
-  (committed, `c1e4efcb`; report md5 `3b8db64d`).
-  **WARNING ROW:** the investigation's "replace and omit" arm is a
-  **prompt-injection primitive** — do not ship any prompt clause that lets an
-  external guide override the conversation record.
 - **Coordination-wake card residues — two unfixed items (a third is fixed):**
   (a) a coordination wake is persisted as a `UserMessage`, which is *why* the
   shell must keep re-asserting "not chat" with a modifier and a two-class
@@ -473,6 +421,34 @@ Owned, active, no proof landed yet.
 ## 4. SHIPPED — VERIFIED
 
 Proof-linked and done. Nothing here needs picking up.
+
+- **Guided compaction `/compact <guide>` — mandate-first prompt pinned, guide persisted and surfaced, queued during in-flight passes (residuals (a)/(b)/(c) + spec pin + duplicate queued-guide row).**
+  Owner answer Q1 (2026-12-29) authorized proceeding and superseded the older
+  prompt-injection warning for this owner-authored path: kept the mandate-first
+  composition (guide first with unconditional precedence, including
+  record-contradicting requests), updated the stale spec pin to it, and added a
+  behavioural ordering/negative-control pin. Persisted the trimmed guide as
+  `instructions` on `CompactionFrame` (`compaction` + `content`, null when
+  absent), preserved it on update and re-applied it on retry unless explicitly
+  overridden; the compaction card now renders the Guide plus the existing
+  manual/requestedByFrameID authorship metadata. Manual passes now register in
+  `pendingSessionCompactions`; a guided `/compact` arriving during any in-flight
+  automatic/manual pass queues FIFO behind it (including after a failed/trimmed
+  pass) and runs with its guide, while unguided `/compact` keeps the in-flight
+  return. Extracted `compaction-instructions.mjs`, `compaction-recovery.mjs` and
+  `manual-compaction-queue.mjs`; `compaction-service.mjs` is 772 lines (<800
+  hard cap).
+  *Evidence:* commits `5c5342ce` + `c9cefad2`; failing-first targeted run failed
+  old spec pin + new persistence/queue assertions before implementation;
+  targeted `node --test` 80 pass / 0 fail plus
+  `spec/core/compaction/guided-compaction-spec.mjs`
+  `spec/client/compaction-frame-guide-spec.mjs` 12 pass / 0 fail; isolated
+  worktree at HEAD `965ec5d8` with only these files copied:
+  `AEOR_WEB_COMPONENTS_DIR=/home/wyatt/Projects/aeor-web-components npm run
+  test:unit` -> 4800 pass / 0 fail / 34 skipped (RC=0, 14.9s). AGIS
+  beginning/end passes recorded in commit `5c5342ce` and
+  `/tmp/pi-bg/agis-guided-compaction.md`; owner answer Q1 in
+  `/tmp/pi-bg/kanban-worker-answers.md`.
 
 - **S1 — compaction crossover doc corrected to reserve-remainder formula.**
   `docs/reference/configuration.md` no longer claims 22,040; it states
