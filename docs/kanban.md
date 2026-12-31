@@ -45,6 +45,29 @@ investigation.
 
 Analysis complete, durable evidence exists, hand it to an implementation bot.
 
+- **The stamp-HTML walk is unpinned and the static document path re-runs it
+  on every request — `GET /` stalled 20.6–21.2 s on :3002.** Measured on
+  :3002 (pid 2865140, cwd …/kikx): GET / → HTTP 200, 2718 B, 20.6–21.2 s
+  (5 runs: 20.68 / 20.61 / 21.03 / 21.19 / 21.20, Rook 2026-12-30
+  05:29–05:31 −0700); /health 0.37–0.55 s; app.css 2.17 s; 404 0.37 s;
+  all 5 root responses byte-identical md5 55f8c47e (2718 B). The
+  stamp-HTML walk (static-files.mjs:132-134 → stampAssetText :67 →
+  asset-stamping.mjs:436-437) runs per-request with no render cache,
+  superseding the earlier 18.2-19.7 s window (18.71/18.22 coordinator,
+  18.4-19.7 Tempo, 19.50 Kestrel), measured pre-restart under lower load.
+  The walk is correctness-pinned (asset-stamping-spec.mjs 13/13) but its
+  per-request cost is pinned nowhere: static-files-spec.mjs passes 6/6
+  with zero content hits for `index.html`, `serveStatic`, `stampHTML` and
+  `stampAsset`, so a future edit can re-introduce document-root latency
+  with every gate green. *Work required:* an implementer memoises the
+  stamped HTML by path + mtime + size — the key shape `versionCache`
+  already uses (`asset-stamping.mjs:66-68`) — or pins the per-request
+  walk cost with a failing-first spec, then re-measures `GET /` against
+  the 0.37–0.55 s /health control. *Evidence:* Rook's bounded probe, todo
+  `96ff53a7` proof (session transcript); route
+  `src/server/static-files.mjs:132-134`, per-request stamp `:67`,
+  dispatch `src/server/asset-stamping.mjs:436-437`.
+
 - **The U1 scroll-budget enforcement has zero spec coverage —
   it can be deleted silently.** Live proof it is load-bearing: the ui-perf
   report's own no-query N=1200 gesture now settles at 840 items / 7-of-10 pages
