@@ -1,5 +1,10 @@
 'use strict';
 
+import {
+  frameTypePolicy,
+  isSystemHandoffFrame,
+} from './frame-type-policies.mjs';
+
 // Display-only visibility for coordination wakes.
 //
 // THE PROBLEM
@@ -117,8 +122,9 @@ function hasText(value) {
 }
 
 // True when the frame is a hidden, directed, prose wake from the system to one
-// agent — i.e. exactly the handoff the owner could not see.
-export function isCoordinationWakeFrame(frame) {
+// agent — the narrow compatibility path for historical persisted UserMessage
+// wakes. New writes use the SystemHandoff frame type.
+export function isLegacyCoordinationWakeFrame(frame) {
   if (!frame || typeof frame !== 'object')
     return false;
 
@@ -160,6 +166,16 @@ export function isCoordinationWakeFrame(frame) {
   return true;
 }
 
+export function isCoordinationWakeFrame(frame) {
+  if (!frame || typeof frame !== 'object' || frame.deleted === true || frame.phantom === true)
+    return false;
+
+  if (isSystemHandoffFrame(frame))
+    return hasText(frame.content?.text);
+
+  return isLegacyCoordinationWakeFrame(frame);
+}
+
 // The one question every gate asks: may a person see this frame in the thread?
 //
 // `hidden` remains authoritative for everything that is not a coordination
@@ -178,7 +194,11 @@ export function isThreadVisibleFrame(frame) {
   if (frame.agentOnly === true)
     return false;
 
-  return frame.hidden !== true || isCoordinationWakeFrame(frame);
+  let policy = frameTypePolicy(frame);
+  if (policy)
+    return policy.threadVisible && frame.deleted !== true && frame.phantom !== true;
+
+  return frame.hidden !== true || isLegacyCoordinationWakeFrame(frame);
 }
 
 // Where a surfaced wake sits in the filter popup.
@@ -210,15 +230,37 @@ export const COORDINATION_FILTER_CATEGORY = 'user';
 const INVITE_WAKE_SUFFIX = ', review the session context now';
 const INVITE_HEAD_PATTERN = /^You have been invited to "([\s\S]*)" by ([\s\S]*)$/;
 
+function firstText(...values) {
+  for (let value of values) {
+    if (typeof value === 'string' && value.trim() !== '')
+      return value.trim();
+  }
+  return '';
+}
+
+function wakeAction(frame) {
+  let kind = frame?.content?.handoffKind;
+  if (kind === 'invite' || kind === 'message')
+    return kind;
+  if (frame?.authorID === 'internal:session-invite')
+    return 'invite';
+  if (frame?.authorID === 'internal:session-message')
+    return 'message';
+  return frame?.content?.invite === true ? 'invite' : 'message';
+}
+
 export function describeCoordinationWake(frame) {
-  let text = typeof frame?.content?.text === 'string' ? frame.content.text.trim() : '';
-  let invitee = hasText(frame?.content?.agentName)
-    ? frame.content.agentName.trim()
-    : (hasText(frame?.targetAgentID) ? frame.targetAgentID : '');
+  let content = frame?.content || {};
+  let text = typeof content.text === 'string' ? content.text.trim() : '';
+  let action = wakeAction(frame);
+  let invitee = firstText(content.agentName, content.invitee, frame?.targetAgentID);
+  let inviter = firstText(content.inviterName, content.fromAgentName, content.inviter);
+  let sessionTitle = firstText(content.sessionTitle);
+  let structuredInstruction = firstText(content.instruction);
 
   // Anything that is not the generated shape shows its whole text and claims
   // nothing. A wrong inviter name is worse than no inviter name.
-  let unknown = { invitee, inviter: '', sessionTitle: '', instruction: text, text };
+  let unknown = { invitee, inviter, sessionTitle, instruction: structuredInstruction || text, text, action };
 
   let suffixAt = text.indexOf(INVITE_WAKE_SUFFIX);
   if (suffixAt === -1)
@@ -232,31 +274,33 @@ export function describeCoordinationWake(frame) {
   if (!match)
     return unknown;
 
-  let sessionTitle = match[1];
+  sessionTitle = sessionTitle || match[1];
   let rest = match[2];
 
   // `rest` is "<inviter>. <invitee>". The invitee name is known from the frame,
   // so strip that exact tail first; only then is the remaining ". " the
   // inviter/invitee boundary. `Dr. Smith` survives because the period inside it
   // is never a candidate boundary.
-  let inviter;
+  let parsedInviter;
   if (hasText(invitee) && rest.endsWith(`. ${invitee}`)) {
-    inviter = rest.slice(0, rest.length - invitee.length - 2);
+    parsedInviter = rest.slice(0, rest.length - invitee.length - 2);
   } else {
     let cut = rest.lastIndexOf('. ');
-    inviter = cut === -1 ? rest : rest.slice(0, cut);
+    parsedInviter = cut === -1 ? rest : rest.slice(0, cut);
   }
+  inviter = inviter || parsedInviter.trim();
 
   // The instruction is the generated sentence minus the greeting the header
   // already shows, i.e. from the invitee's name onward.
-  let inviteePart = rest.slice(inviter.length).replace(/^\.\s*/, '');
-  let instruction = `${inviteePart}${text.slice(suffixAt)}`.trim();
+  let inviteePart = rest.slice(parsedInviter.length).replace(/^\.\s*/, '');
+  let instruction = structuredInstruction || `${inviteePart}${text.slice(suffixAt)}`.trim();
 
   return {
     invitee,
-    inviter: inviter.trim(),
+    inviter,
     sessionTitle,
     instruction: instruction || text,
     text,
+    action,
   };
 }

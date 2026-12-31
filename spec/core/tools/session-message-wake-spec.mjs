@@ -143,9 +143,13 @@ test('session-message with wake starts the mentioned agent with that exact text'
   let entry = await runtime.ensureSessionEntry(sessionID);
   let wake = entry.frameEngine.get(result.wokeFrameIDs[0]);
   assert.ok(wake, 'the wake frame exists in the session');
+  assert.equal(wake.type, 'SystemHandoff', 'new wakes use the dedicated system frame type');
   assert.equal(wake.targetAgentID, 'worker', 'the wake is directed at the worker, not broadcast');
-  assert.equal(wake.hidden, true, 'the wake stays hidden so it does not enter model context');
+  assert.equal(wake.hidden, false, 'the new handoff is thread-visible without overloading hidden');
+  assert.equal(wake.content.handoffKind, 'message');
+  assert.equal(wake.content.inviterName, 'Zav');
   assert.equal(wake.content.text, text, 'the instruction is the text a person saw posted');
+  assert.equal(wake.content.instruction, text);
   assert.equal(result.frame.content.agentWakeHandled, true, 'the visible card is marked as wake-handled so routing does not start the target a second time');
 });
 

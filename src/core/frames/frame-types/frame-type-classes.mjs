@@ -14,6 +14,7 @@ import { FrameTypeToolCall } from './frame-type-tool-call.mjs';
 import { FrameTypeToolResult } from './frame-type-tool-result.mjs';
 import { FrameTypeAgentProgress } from './frame-type-agent-progress.mjs';
 import { FrameTypeEndTurn } from './frame-type-end-turn.mjs';
+import { FrameTypeSystemHandoff } from './frame-type-system-handoff.mjs';
 
 export const FRAME_TYPE_CLASSES = {
   UserMessage: FrameTypeUserMessage,
@@ -25,6 +26,7 @@ export const FRAME_TYPE_CLASSES = {
   ToolResult: FrameTypeToolResult,
   AgentProgress: FrameTypeAgentProgress,
   EndTurnToolFrame: FrameTypeEndTurn,
+  SystemHandoff: FrameTypeSystemHandoff,
 };
 
 // Registry keys: 'FrameType' + type, plus the default fallback key.

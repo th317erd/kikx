@@ -64,13 +64,13 @@ test('Puppeteer shows the coordination wake in the thread as a distinct, expanda
       authorID: 'user_owner',
       content: { text: 'Where did this bot come from?' },
     }),
-    frame('invite_wake', 'UserMessage', 2, {
-      // Exactly the shape wakeAgentInSession persists.
+    frame('invite_wake', 'SystemHandoff', 2, {
+      // The dedicated system handoff shape wakeAgentInSession persists.
       authorType: 'system',
       authorID: 'internal:session-invite',
-      authorDisplayName: 'Kikx session invite',
+      authorDisplayName: 'Zav',
       targetAgentID: 'agent_worker',
-      hidden: true,
+      hidden: false,
       scheduledAt: 1781035260000002,
       scheduledStatus: 'fired',
       content: {
@@ -78,7 +78,11 @@ test('Puppeteer shows the coordination wake in the thread as a distinct, expanda
         status: 'scheduled',
         agentID: 'agent_worker',
         agentName: 'Kikx-Node-Eng',
+        handoffKind: 'invite',
         invite: true,
+        inviterName: 'Zav',
+        sessionTitle: 'Bot message visibility',
+        instruction: 'Kikx-Node-Eng, review the session context now and wait for the coordinator\'s assignment before changing files.',
       },
     }),
     frame('recovery_wake', 'UserMessage', 3, {
@@ -174,7 +178,7 @@ test('Puppeteer shows the coordination wake in the thread as a distinct, expanda
     assert.equal(measured.ownerIsCard, false, 'an owner message must still render as a user message');
 
     // 5. It says who woke whom, and names itself as system coordination.
-    assert.equal(measured.headline, 'Kikx session invite woke Kikx-Node-Eng');
+    assert.equal(measured.headline, 'Zav invited Kikx-Node-Eng');
     assert.equal(measured.meta, 'from Zav · session “Bot message visibility”');
     assert.equal(measured.eyebrow, 'System handoff');
 

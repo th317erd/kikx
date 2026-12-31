@@ -23,3 +23,5 @@ export { FrameTypeToolCall } from './frame-type-tool-call.mjs';
 export { FrameTypeToolResult } from './frame-type-tool-result.mjs';
 export { FrameTypeAgentProgress } from './frame-type-agent-progress.mjs';
 export { FrameTypeEndTurn } from './frame-type-end-turn.mjs';
+export { FrameTypeSystem } from './frame-type-system.mjs';
+export { FrameTypeSystemHandoff } from './frame-type-system-handoff.mjs';

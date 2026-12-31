@@ -723,6 +723,9 @@ export class SessionMessageTool extends SessionTool {
         // itself rather than a paraphrase of it.
         authorID: WAKE_AUTHOR_ID,
         authorDisplayName: author.name || author.id || 'Kikx coordinator',
+        handoffKind: 'message',
+        inviterName: author.name || author.id || 'Kikx coordinator',
+        instruction: text,
         text,
         parentID: response?.frame?.id || null,
       });

@@ -409,25 +409,28 @@ const sessionMethods = {
     };
   },
 
-  // Wake one invited agent with a hidden, targeted, immediately-due UserMessage.
-  // The explicit targetAgentID bypasses the coordinator-targeting rule, so the
-  // invited agent runs without waiting for a separate @mention. This mirrors the
-  // durable process-wake frame shape: hidden, scheduled, and flushed before the
-  // queue can fire it.
+  // Wake one invited/targeted agent with a visible SystemHandoff frame. The
+  // explicit targetAgentID bypasses the coordinator-targeting rule, so the
+  // targeted agent runs without waiting for a separate @mention. The handoff is
+  // scheduled and flushed before the queue can fire it; legacy persisted wakes
+  // remain hidden UserMessages and are read through the compatibility path.
   async wakeAgentInSession(sessionID, input = {}) {
     let agentID = normalizeRequiredString(input.agentID || input.agent?.id, 'agentID');
     let entry = await this.ensureSessionEntry(sessionID);
     let stamp = this.nextClockStamp();
     let now = stamp.at;
+    let authorID = input.authorID || 'internal:session-invite';
+    let handoffKind = input.handoffKind
+      || (authorID === 'internal:session-invite' ? 'invite' : 'message');
     let frame = {
       id: input.id || this.idGenerator(),
-      type: 'UserMessage',
+      type: 'SystemHandoff',
       sessionID,
       interactionID: input.interactionID || this.idGenerator(),
       parentID: input.parentID || null,
       authorType: 'system',
-      authorID: input.authorID || 'internal:session-invite',
-      authorDisplayName: input.authorDisplayName || 'Kikx session invite',
+      authorID,
+      authorDisplayName: input.authorDisplayName || input.inviterName || 'System handoff',
       targetAgentID: agentID,
       timestamp: now,
       createdAt: now,
@@ -436,14 +439,18 @@ const sessionMethods = {
       updatedClock: stamp.clock,
       scheduledAt: now,
       scheduledStatus: 'pending',
-      hidden: true,
+      hidden: false,
       deleted: false,
       content: {
         text: normalizeText(input.text) || `You have been invited to session ${entry.session.title || sessionID}. Review the session context and wait for the coordinator's assignment.`,
         status: 'scheduled',
         agentID,
         agentName: input.agentName || '',
-        invite: true,
+        handoffKind,
+        invite: handoffKind === 'invite',
+        inviterName: input.inviterName || input.fromAgentName || null,
+        sessionTitle: input.sessionTitle || null,
+        instruction: input.instruction || null,
       },
     };
 

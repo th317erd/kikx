@@ -161,6 +161,31 @@ function ownerMessage(id = 'msg_owner') {
   };
 }
 
+function systemHandoffWake(id = 'wake_system') {
+  return {
+    id,
+    type: 'SystemHandoff',
+    sessionID: SESSION_ID,
+    interactionID: `int_${id}`,
+    authorType: 'system',
+    authorID: 'internal:session-message',
+    authorDisplayName: 'Zav',
+    targetAgentID: 'agent_worker',
+    hidden: false,
+    deleted: false,
+    scheduledAt: 4,
+    scheduledStatus: 'fired',
+    content: {
+      text: 'Please wire the sidebar seam.',
+      status: 'scheduled',
+      handoffKind: 'message',
+      inviterName: 'Zav',
+      agentName: 'Kikx-Node-Eng',
+      instruction: 'Please wire the sidebar seam.',
+    },
+  };
+}
+
 // Seed the store directly, the way a committed wake is persisted: through
 // FrameStore's own path helpers and serializer, so the on-disk shape under test
 // is the shipped shape.
@@ -175,7 +200,7 @@ async function seed(store) {
     updatedAt: 4,
   });
 
-  let frames = [ ownerMessage(), inviteWake(), bookkeepingWake() ];
+  let frames = [ ownerMessage(), inviteWake(), bookkeepingWake(), systemHandoffWake() ];
   for (let index = 0; index < frames.length; index++) {
     let frame = { ...frames[index], order: index + 1, createdAt: index + 1, updatedAt: index + 1 };
     let path = store.framePath(SESSION_ID, frame);
@@ -265,6 +290,25 @@ test('GET frames serves the invite wake with its instruction, and still marks it
       false,
       'a hidden non-wake frame must not be served',
     );
+  } finally {
+    await close(server);
+  }
+});
+
+test('GET frames serves the new SystemHandoff wake as visible system content', async () => {
+  let { server, baseURL } = await startServer();
+
+  try {
+    let response = await fetch(`${baseURL}/api/v1/sessions/${SESSION_ID}/frames?limit=50`);
+    assert.equal(response.status, 200);
+    let frames = (await response.json())?.data?.frames || [];
+    let served = frames.find((frame) => frame.id === 'wake_system');
+    assert.ok(served, 'the new SystemHandoff wake must be served');
+    assert.equal(served.type, 'SystemHandoff');
+    assert.equal(served.hidden, false);
+    assert.equal(served.content.handoffKind, 'message');
+    assert.equal(served.content.instruction, 'Please wire the sidebar seam.');
+    assert.equal(frames.some((frame) => frame.id === 'wake_recovery'), false);
   } finally {
     await close(server);
   }

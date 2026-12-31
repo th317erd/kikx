@@ -25,6 +25,9 @@ export function framePriority(frameOrType = {}) {
   if (type === 'UserMessage')
     return frame.authorType === 'user' ? FRAME_PRIORITY.message : FRAME_PRIORITY.command;
 
+  if (type === 'SystemHandoff')
+    return FRAME_PRIORITY.message;
+
   if (type === 'AgentMessage'
     || type === 'Question'
     || type === 'AgentError'

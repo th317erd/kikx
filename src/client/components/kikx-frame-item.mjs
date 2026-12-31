@@ -6,7 +6,7 @@ import './kikx-coordination-frame.mjs';
 // AgentProgress + end-turn frames — side-effect import, like its siblings.
 import './kikx-update-frame.mjs';
 import { MessageFrameElement, isDismissableFrameType } from './message-frame-element.mjs';
-import { isCoordinationWakeFrame } from '../../shared/coordination-visibility.mjs';
+import { isLegacyCoordinationWakeFrame } from '../../shared/coordination-visibility.mjs';
 import { buildFrameQuickActions, quickActionSpecForFrame, syncExpandCollapseButton } from './kikx-frame-quick-actions.mjs';
 import { elements, $, cleanupBindings } from '../lib/aeor-ui.mjs';
 import { guardClientOperation } from '../lib/error-boundary.mjs';
@@ -396,11 +396,9 @@ export class KikxFrameItem extends HTMLElement {
     let status = frameStatus(frame);
     let tinted = compact || isBotCommunicationFrame(frame) || frame.type === 'Question';
     let className = `kikx-frame kikx-frame--${frame.type}`;
-    // A coordination wake is persisted as a UserMessage, and `.kikx-frame--
-    // UserMessage` right-aligns the frame for owner chat (app.css:678). The wake
-    // is a system event, not a message from a person, so it carries a modifier
-    // that resets that alignment and the bubble treatment.
-    if (isCoordinationWakeFrame(frame))
+    // New handoffs use the SystemHandoff type and need no hidden/UserMessage CSS
+    // override; historical hidden UserMessage wakes keep the compatibility modifier.
+    if (isLegacyCoordinationWakeFrame(frame))
       className += ' kikx-frame--coordination';
     if (compact)
       className += ' kikx-frame--compact';

@@ -43,9 +43,32 @@ test('the card names who was woken and by whom', () => {
 
   assert.equal(
     element.querySelector('.kikx-coordination__headline').textContent,
-    'Kikx session invite woke Kikx-Node-Eng',
+    'Zav invited Kikx-Node-Eng',
   );
   assert.equal(element.querySelector('.kikx-coordination__meta').textContent, 'from Zav · session “Bot message visibility”');
+});
+
+test('a session-message handoff says messaged instead of invited', () => {
+  let element = mounted({
+    id: 'wake-msg',
+    type: 'SystemHandoff',
+    authorType: 'system',
+    authorID: 'internal:session-message',
+    targetAgentID: 'agent-worker',
+    hidden: false,
+    deleted: false,
+    content: {
+      text: 'Please wire the seam.',
+      handoffKind: 'message',
+      inviterName: 'Zav',
+      agentName: 'Kikx-Node-Eng',
+      instruction: 'Please wire the seam.',
+    },
+  });
+
+  assert.equal(element.querySelector('.kikx-coordination__headline').textContent, 'Zav messaged Kikx-Node-Eng');
+  assert.equal(element.querySelector('.kikx-coordination__eyebrow').textContent, 'System handoff');
+  assert.equal(element.querySelector('.kikx-coordination__instruction').textContent, 'Please wire the seam.');
 });
 
 test('the card says it is a system handoff, not a person speaking', () => {
@@ -111,7 +134,7 @@ test('a wake with no inviter in its text still renders, without inventing one', 
 
   assert.equal(element.querySelector('.kikx-coordination__meta').textContent, '');
   assert.equal(element.querySelector('.kikx-coordination__meta').hidden, true);
-  assert.equal(element.querySelector('.kikx-coordination__headline').textContent, 'Kikx session invite woke Kikx-Node-Eng');
+  assert.equal(element.querySelector('.kikx-coordination__headline').textContent, 'System handoff → Kikx-Node-Eng');
   assert.equal(element.querySelector('.kikx-coordination__instruction').textContent, 'Context review turn.');
 });
 

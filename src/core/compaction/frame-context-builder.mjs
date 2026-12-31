@@ -4,6 +4,10 @@ import {
   COMPACTION_FRAME_KIND,
   COMPACTION_FRAME_TYPE,
 } from './agent-compaction-template.mjs';
+import {
+  isCompactionVisibleFrame,
+  isModelContextVisibleFrame,
+} from '../../shared/frame-type-policies.mjs';
 
 const DEFAULT_CHARS_PER_TOKEN = 4;
 const DEFAULT_CONTEXT_WINDOW_TOKENS = 128000;
@@ -202,14 +206,14 @@ function buildContextFramesAfterCompaction(frames, latestCompaction) {
         .filter((frame) => frame?.id !== latestCompaction.id)
         .filter((frame) => frame?.deleted !== true)
         .filter((frame) => !isCompactionFrame(frame))
-        .filter((frame) => frame.hidden !== true)
+        .filter((frame) => isModelContextVisibleFrame(frame))
         .filter((frame) => Number(frame.order || 0) > boundaryOrder),
     ];
   }
 
   return frames
     .filter((frame) => frame?.deleted !== true)
-    .filter((frame) => frame.hidden !== true || isCompactionFrame(frame));
+    .filter((frame) => isModelContextVisibleFrame(frame) || isCompactionFrame(frame));
 }
 
 function selectCompactionWindow({ frames, latestCompaction, activeIndex, tokenBudget, estimateTokens: tokenEstimator }) {
@@ -271,7 +275,7 @@ function isCompactableFrame(frame) {
   if (frame.phantom === true)
     return false;
 
-  return frame.hidden !== true || isCompactionFrame(frame);
+  return isCompactionVisibleFrame(frame) || isCompactionFrame(frame);
 }
 
 // The latest boundary the projection must start from. P7 (ruling Q1): a

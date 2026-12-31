@@ -887,7 +887,7 @@ test('FrameRuntime invites never crown a participant (no session coordinator poi
   assert.deepEqual(second.session.participantAgentIDs, [ 'agent_1', 'agent_2' ]);
 });
 
-test('FrameRuntime wakes an invited agent with a hidden targeted scheduled frame', async () => {
+test('FrameRuntime wakes an invited agent with a visible targeted SystemHandoff frame', async () => {
   let runtime = createRuntime({ ids: [ 'ses_1', 'wake_frame', 'wake_interaction' ], now: 1000 });
   await runtime.createSession({ title: 'Scratch' });
 
@@ -897,8 +897,10 @@ test('FrameRuntime wakes an invited agent with a hidden targeted scheduled frame
     text: 'Review the context before starting.',
   });
 
-  assert.equal(frame.type, 'UserMessage');
-  assert.equal(frame.hidden, true);
+  assert.equal(frame.type, 'SystemHandoff');
+  assert.equal(frame.hidden, false);
+  assert.equal(frame.authorID, 'internal:session-invite');
+  assert.equal(frame.content.handoffKind, 'invite');
   assert.equal(frame.targetAgentID, 'agent_1');
   assert.equal(frame.scheduledStatus, 'pending');
   assert.equal(frame.content.text, 'Review the context before starting.');

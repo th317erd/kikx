@@ -1,6 +1,7 @@
 'use strict';
 
 import { isThreadVisibleFrame } from './coordination-visibility.mjs';
+import { frameTypePolicy } from './frame-type-policies.mjs';
 
 // Server-side frame-window filtering.
 //
@@ -138,6 +139,9 @@ export function frameCategoriesFromType(type) {
     keys.add('session');
   if (value === 'CompactionFrame')
     keys.add('compaction');
+  let policy = frameTypePolicy(value);
+  if (policy?.filterCategory)
+    keys.add(policy.filterCategory);
   if (isCommandFrameType(value))
     keys.add('commands');
   // EndTurnToolFrame follows the tool-frame naming convention for the path

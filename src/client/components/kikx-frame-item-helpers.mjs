@@ -4,7 +4,12 @@
 // search-highlight visibility. Kept separate so the custom-element controller
 // stays under the hard source cap.
 
-import { isCoordinationWakeFrame } from '../../shared/coordination-visibility.mjs';
+import {
+  isLegacyCoordinationWakeFrame,
+} from '../../shared/coordination-visibility.mjs';
+import {
+  isSystemHandoffFrame,
+} from '../../shared/frame-type-policies.mjs';
 import { elements } from '../lib/aeor-ui.mjs';
 import { setIcon } from '../lib/icons.mjs';
 import { resolveFrameComponentDescriptor } from './frame-component-registry.mjs';
@@ -120,10 +125,9 @@ export function frameContentDescriptor(frame, appState) {
   if (frame.type === 'AgentThinking')
     return { kind: 'thinking', tagName: null };
 
-  // A coordination wake is persisted as a UserMessage but is not chat: it is the
-  // system telling one bot what to do. It gets its own card so a person can tell
-  // "the system woke this bot" apart from "a human said this".
-  if (isCoordinationWakeFrame(frame))
+  // System handoffs have their own first-class frame type/card; legacy hidden
+  // UserMessage wakes stay readable through the narrow compatibility path.
+  if (isSystemHandoffFrame(frame) || isLegacyCoordinationWakeFrame(frame))
     return { kind: 'coordination', tagName: 'kikx-coordination-frame' };
 
   if (frame.type === 'UserMessage')

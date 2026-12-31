@@ -115,7 +115,7 @@ export class FrameTypeBase {
     if (this._isCompactionFrame())
       return this._compactionTurn(options);
 
-    if (this.hidden)
+    if (!this.isModelContextVisible())
       return null;
 
     let text = this.text;
@@ -161,6 +161,30 @@ export class FrameTypeBase {
       return true;
 
     return this.constructor?.agentOnly === true;
+  }
+
+  get presentationKind() {
+    return 'default';
+  }
+
+  isThreadVisible() {
+    return !this.hidden && this.deleted !== true && this.phantom !== true && this.agentOnly !== true;
+  }
+
+  isPreviewVisible() {
+    return this.isThreadVisible();
+  }
+
+  isModelContextVisible() {
+    return !this.hidden && this.deleted !== true;
+  }
+
+  isCompactionVisible() {
+    return !this.hidden && this.deleted !== true;
+  }
+
+  getRoutingTarget() {
+    return null;
   }
 
   isRenderable() {

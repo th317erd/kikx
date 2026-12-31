@@ -6,6 +6,7 @@ import {
   normalizeStringArray,
   uniqueStrings,
 } from './normalize.mjs';
+import { SYSTEM_HANDOFF_FRAME_TYPE } from '../../../shared/frame-type-policies.mjs';
 
 export function shouldRouteToAgents(context, frame) {
   if (!frame || frame.phantom || frame.deleted === true)
@@ -25,10 +26,27 @@ export function shouldRouteToAgents(context, frame) {
   if (frame.type === 'UserMessage')
     return shouldRouteUserMessage(context, frame);
 
+  if (frame.type === SYSTEM_HANDOFF_FRAME_TYPE)
+    return shouldRouteSystemHandoff(context, frame);
+
   if (frame.type === 'AgentMessage')
     return shouldRouteAgentMessage(context, frame);
 
   return false;
+}
+
+// System handoffs are directed instructions: route only to an explicit target,
+// on creation (or a coordinated re-drive), never as a broadcast.
+function shouldRouteSystemHandoff(context, frame) {
+  let operation = context.change?.operation || 'create';
+  if (operation !== 'create' && frame.coordinated !== true)
+    return false;
+
+  if (typeof frame.targetAgentID !== 'string' || frame.targetAgentID.trim() === '')
+    return false;
+
+  let text = frame.content?.text;
+  return typeof text === 'string' && text.trim() !== '';
 }
 
 // An agent-only frame is routed the way a user message is, because that is what

@@ -25,7 +25,6 @@ import { ExpandableFrameElement } from './expandable-frame-element.mjs';
 
 const SUMMARY_CLOSED = 'Show instruction';
 const SUMMARY_OPEN = 'Hide instruction';
-const AUTHOR_LABEL = 'Kikx session invite';
 
 export class KikxCoordinationFrame extends ExpandableFrameElement {
   constructor() {
@@ -106,11 +105,9 @@ export class KikxCoordinationFrame extends ExpandableFrameElement {
 
     this._text = text;
 
-    // "Kikx session invite woke Kikx-Node-Eng" — subject is the machine actor,
-    // object is the bot, so the pair is readable without opening anything.
-    this._headline.textContent = described.invitee
-      ? `${AUTHOR_LABEL} woke ${described.invitee}`
-      : `${AUTHOR_LABEL} woke an agent`;
+    // "Zav invited Kikx-Node-Eng" / "Zav messaged Kikx-Node-Eng" — the inviter
+    // and action are carried by the handoff frame (or parsed from legacy wakes).
+    this._headline.textContent = headlineFor(described);
 
     this._meta.textContent = metaLine(described);
     // Keep an empty meta line out of the layout rather than reserving a gap.
@@ -135,6 +132,17 @@ export class KikxCoordinationFrame extends ExpandableFrameElement {
     this._summary.textContent = this._details.open ? SUMMARY_OPEN : SUMMARY_CLOSED;
     return this._details.open;
   }
+}
+
+function headlineFor(described) {
+  let action = described.action === 'invite' ? 'invited' : 'messaged';
+  if (described.inviter && described.invitee)
+    return `${described.inviter} ${action} ${described.invitee}`;
+  if (described.inviter)
+    return `${described.inviter} ${action} an agent`;
+  if (described.invitee)
+    return `System handoff → ${described.invitee}`;
+  return 'System handoff';
 }
 
 function metaLine(described) {

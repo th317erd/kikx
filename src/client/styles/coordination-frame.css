@@ -90,10 +90,11 @@
   overflow-y: auto;
 }
 
-/* A wake is persisted as a UserMessage, so the item also carries
- * `kikx-frame--UserMessage` (right-aligned for owner chat). A system handoff
- * sits with agent output on the left; the rest of the shell is inherited. */
-.kikx-frame--UserMessage.kikx-frame--coordination {
+/* A historical hidden wake is persisted as a UserMessage, so it still carries
+ * `kikx-frame--UserMessage` (right-aligned for owner chat). New handoffs are
+ * SystemHandoff frames and left-align through their own type class. */
+.kikx-frame--UserMessage.kikx-frame--coordination,
+.kikx-frame--SystemHandoff {
   justify-self: start;
 }
 
