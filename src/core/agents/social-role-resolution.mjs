@@ -1,5 +1,11 @@
 'use strict';
 
+// TODO(owner-deferred 2026-12-30): REMOVE THE SOCIAL-ROLE LEGACY FALLBACK LATER.
+// Owner ruling: keep the legacy isCoordinator / compaction-score-or-crown /
+// ocr_score compatibility inference for now while explicit role bindings
+// migrate; revisit and delete this fallback when the owner sets migration
+// timing. Tracked in docs/kanban.md section 6 (DEFERRED — LATER).
+//
 // Core bridge to the internal social-roles plugin service.
 //
 // The role service is the source of truth when present: an explicit session or

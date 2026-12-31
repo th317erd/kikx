@@ -20,6 +20,12 @@ A row is not a report. A row is a claim that the analysis is finished, the
 evidence is durable, and an implementer can start without re-doing the
 investigation.
 
+> **DEFERRED TODO (owner ruling 2026-12-30):** keep the social-role legacy
+> fallbacks (`isCoordinator`, `compaction_score`/crown, `ocr_score`, old UI
+> flag coupling) for now. **Remove them later** once Wyatt sets the migration
+> timing — tracked as the first item in
+> [§6. DEFERRED — LATER](#6-deferred--later-owner-ruling-2026-12-30).
+
 ## How to read and move rows
 
 - **Rows move on stamped proof only**, never on a claim in a chat message.
@@ -821,3 +827,21 @@ Retained for provenance only. No action.
 - Guided-compaction docs correction — landed (todos `5f80d035`, `83465100`).
 - Pulse's coordinator role — measured coordinator of no other session and
   demoted to worker; harness defect filed as feedback `2eb4749b`.
+
+## 6. DEFERRED — LATER (owner ruling 2026-12-30)
+
+Not blockers. Owner answered "do this later" and will define "later" when the
+migration timing is decided.
+
+- [ ] **Obvious TODO — remove social-role legacy compatibility fallbacks.**
+  Owner ruling 2026-12-30 (Q1): keep the legacy `isCoordinator` flag and the
+  `compaction_score`/`compactionCrownedClock` and `ocr_score` tag fallbacks for
+  now; remove them in a later migration. Scope when picked up: delete
+  `inferLegacySpecialRole` / `legacySpecialRoleHints` in
+  `src/core/agents/social-role-resolution.mjs` and
+  `inferLegacySpecialRoleID` / `legacyFallback` handling in
+  `plugins/social-roles/{service,selection,role}.mjs`; replace old coordinator
+  UI checkbox and score/tag selection paths with explicit role bindings; migrate
+  remaining agent flags/tags and specs. *Evidence:* owner answer Q1
+  2026-12-30; integration commit `451d7c69`; source TODO markers added in
+  `social-role-resolution.mjs` and `plugins/social-roles/service.mjs`.

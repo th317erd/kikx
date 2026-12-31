@@ -27,6 +27,10 @@ function agentTagValue(agent, name) {
   return Number.isFinite(value) ? value : 0;
 }
 
+// TODO(owner-deferred 2026-12-30): REMOVE LEGACY SPECIAL-ROLE INFERENCE LATER.
+// isCoordinator / compaction_score|crown / ocr_score remain supported by owner
+// ruling while agents migrate to explicit role bindings. Tracked in
+// docs/kanban.md section 6 (DEFERRED — LATER).
 function inferLegacySpecialRoleID(agent) {
   if (!agent || typeof agent !== 'object')
     return null;
