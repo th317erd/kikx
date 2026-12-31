@@ -51,29 +51,6 @@ investigation.
 
 Analysis complete, durable evidence exists, hand it to an implementation bot.
 
-- **The stamp-HTML walk is unpinned and the static document path re-runs it
-  on every request — `GET /` stalled 20.6–21.2 s on :3002.** Measured on
-  :3002 (pid 2865140, cwd …/kikx): GET / → HTTP 200, 2718 B, 20.6–21.2 s
-  (5 runs: 20.68 / 20.61 / 21.03 / 21.19 / 21.20, Rook 2026-12-30
-  05:29–05:31 −0700); /health 0.37–0.55 s; app.css 2.17 s; 404 0.37 s;
-  all 5 root responses byte-identical md5 55f8c47e (2718 B). The
-  stamp-HTML walk (static-files.mjs:132-134 → stampAssetText :67 →
-  asset-stamping.mjs:436-437) runs per-request with no render cache,
-  superseding the earlier 18.2-19.7 s window (18.71/18.22 coordinator,
-  18.4-19.7 Tempo, 19.50 Kestrel), measured pre-restart under lower load.
-  The walk is correctness-pinned (asset-stamping-spec.mjs 13/13) but its
-  per-request cost is pinned nowhere: static-files-spec.mjs passes 6/6
-  with zero content hits for `index.html`, `serveStatic`, `stampHTML` and
-  `stampAsset`, so a future edit can re-introduce document-root latency
-  with every gate green. *Work required:* an implementer memoises the
-  stamped HTML by path + mtime + size — the key shape `versionCache`
-  already uses (`asset-stamping.mjs:66-68`) — or pins the per-request
-  walk cost with a failing-first spec, then re-measures `GET /` against
-  the 0.37–0.55 s /health control. *Evidence:* Rook's bounded probe, todo
-  `96ff53a7` proof (session transcript); route
-  `src/server/static-files.mjs:132-134`, per-request stamp `:67`,
-  dispatch `src/server/asset-stamping.mjs:436-437`.
-
 - **The U1 scroll-budget enforcement has zero spec coverage —
   it can be deleted silently.** Live proof it is load-bearing: the ui-perf
   report's own no-query N=1200 gesture now settles at 840 items / 7-of-10 pages
@@ -449,6 +426,9 @@ Proof-linked and done. Nothing here needs picking up.
   beginning/end passes recorded in commit `5c5342ce` and
   `/tmp/pi-bg/agis-guided-compaction.md`; owner answer Q1 in
   `/tmp/pi-bg/kanban-worker-answers.md`.
+
+- **Stamp-HTML walk memoized and GET / static path pinned.** `StampedHTMLCache` (`src/server/stamped-html-cache.mjs`) caches stamped HTML by document path+mtime+size+text digest+static root, validating every stylesheet/font dependency stat recorded during stamping before reuse; any CSS/font/HTML edit or missing dependency invalidates and restamps, and `clearAssetVersionCache()` clears the document cache. `asset-stamping.mjs` tracks dependency fingerprints through `renderSheet`/`stampCSSUrls`/`stampHTMLAssetsWithDependencies` (public `stampHTMLAssets` API unchanged; extracted cache keeps `asset-stamping.mjs` at 485 lines <500 soft cap). `spec/server/static-files-spec.mjs` now pins GET / content (versioned links, `no-cache`, Content-Length, HEAD) and zero linked-CSS re-reads on repeated GET/HEAD; `spec/server/asset-stamping-spec.mjs` pins reuse + invalidation on imported CSS, font and HTML edits + deterministic clear/recompute.
+  *Evidence:* commit `beeef77e`; failing-first against old HEAD `6568c590` in temp worktree with only the new static-files spec copied -> failed `HEAD must reuse the stamped document cache` (70 CSS reads vs expected 35); targeted `node --test spec/server/static-files-spec.mjs spec/server/asset-stamping-spec.mjs` -> 21 pass / 0 fail; isolated worktree at `6568c590` with only these files copied: `AEOR_WEB_COMPONENTS_DIR=/home/wyatt/Projects/aeor-web-components npm run test:unit` -> 4803 pass / 0 fail / 34 skipped (RC=0, 16.0s). Live read-only :3002 probe during independent server PID rotation: /health 0.011-0.017 s vs GET / 0.51-0.74 s (2,718 B, stamped `app.css?v=10565dfd7b62`), down from card's 20.6-21.2 s. AGIS beginning/end passes recorded in `beeef77e` + `/tmp/pi-bg/agis-stamp-html.md`.
 
 - **S1 — compaction crossover doc corrected to reserve-remainder formula.**
   `docs/reference/configuration.md` no longer claims 22,040; it states
