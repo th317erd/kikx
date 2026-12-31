@@ -296,3 +296,6 @@ Historical, evidence, and superseded plans:
 - [Scroll down-and-lock floating button → visible-when-unlocked (Signal/Discord-style), 2026-12-30](./reports/scroll-lock-conditional-visibility-2026-12-30.md)
 - [QuestionFrame answer timeout — "Can not send answer. Operation timed out.", 2026-12-31](./reports/questionframe-answer-timeout-2026-12-31.md)
 - [Client-lane audit: AEOR framework rule compliance and spec status](./reports/client-lane-aeor-audit-2026-12-31.md)
+- [Suite attribution — same-commit dirty vs clean at d838d3dc, 2026-12-31](./reports/suite-attribution-same-commit-2026-12-31.md)
+- [Suite defect A — memory-endpoint disabled-default spec fails at same commit, 2026-12-31](./reports/suite-defect-memory-endpoint-2026-12-31.md)
+- [Suite defect B — plugin-signature playwright 10 s timeout fails at same commit, 2026-12-31](./reports/suite-defect-plugin-signature-timeout-2026-12-31.md)
