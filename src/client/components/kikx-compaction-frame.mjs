@@ -67,6 +67,8 @@ export class KikxCompactionFrame extends HTMLElement {
     let frameCount = Number(content.frameCount || frame.compaction?.frameCount || 0);
     let summaryText = content.summary || '';
     let instructions = compactionInstructions(content, frame);
+    let manual = content.manual === true || frame.compaction?.manual === true;
+    let requestedByFrameID = content.requestedByFrameID || frame.compaction?.requestedByFrameID || '';
     let warnings = compactionWarnings(content);
     let errors = compactionErrors(content);
     let hasDetails = summaryText !== '' || instructions !== '' || warnings.length > 0 || errors.length > 0;
@@ -92,6 +94,8 @@ export class KikxCompactionFrame extends HTMLElement {
         div.class('kikx-tool-card__facts')(
           frameCount > 0 ? span(`${frameCount} frame${frameCount === 1 ? '' : 's'}`) : null,
           content.boundaryFrameID ? span(`Boundary ${content.boundaryFrameID}`) : null,
+          manual ? span('Manual') : null,
+          requestedByFrameID ? span(`Requested by ${requestedByFrameID}`) : null,
         ),
         status === 'error' && errors.length === 0
           ? p.class('kikx-tool-card__message kikx-tool-card__message--error')(content.text || 'Compaction failed.')

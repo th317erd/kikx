@@ -31,8 +31,19 @@ test('compaction card renders the persisted guide in its details', () => {
   assert.match(text, /Please STRIP all information related to X/);
 });
 
+test('compaction card renders manual authorship metadata when present', () => {
+  let node = renderFrame(
+    { status: 'running', manual: true, requestedByFrameID: 'compact_cmd_1' },
+    { status: 'running', manual: true, requestedByFrameID: 'compact_cmd_1' },
+  );
+  let text = node.textContent || '';
+  assert.match(text, /Manual/);
+  assert.match(text, /Requested by compact_cmd_1/);
+});
+
 test('compaction card omits the guide block when no guide was supplied', () => {
   let node = renderFrame({ instructions: null });
   let text = node.textContent || '';
   assert.doesNotMatch(text, /Guide/);
+  assert.doesNotMatch(text, /Manual/);
 });
