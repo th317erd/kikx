@@ -206,6 +206,7 @@ architecture. Their own authority banners govern how they may be used.
 - [Client AEOR audit — src/client against the AGENTS.md client pitfalls, 2026-12-28](./reports/2026-12-28-client-aeor-audit.md)
 - [Timezone for bots — resolving the speaker's zone, not the runner's (plan; framing superseded by the owner decision of 2026-12-29)](./plans/timezone-for-bots.md)
 - [Timezone handling in Kikx — handoff to implementation (owner decision 2026-12-29: two-tier selector design)](./plans/timezone-handoff.md)
+- [Kikx magic-link email via Zoho SMTP — walkthrough, 2026-12-31](./plans/kikx-zoho-smtp-walkthrough.md)
 - [Timezone for bots — implementation handoff, ready for implementation against the owner-ruled 2026-12-29 two-tier selector design](./timezone-for-bots-handoff.md)
 - [Composer emoji typeahead, 2026-10-30](./reports/emoji-typeahead-2026-10-30.md)
 - [Browser-lane control, 2026-10-30](./reports/browser-lane-control-2026-10-30.md)
@@ -292,3 +293,5 @@ Historical, evidence, and superseded plans:
 - [SSE frame management → WebWorker issue (UI-thread hold-up), 2026-12-30](./reports/sse-frame-webworker-2026-12-30.md)
 - [Agent-update tool frames show raw agent UUIDs instead of names, 2026-12-30](./reports/agent-update-ids-in-tool-frames-2026-12-30.md)
 - [Scroll down-and-lock floating button → visible-when-unlocked (Signal/Discord-style), 2026-12-30](./reports/scroll-lock-conditional-visibility-2026-12-30.md)
+- [QuestionFrame answer timeout — "Can not send answer. Operation timed out.", 2026-12-31](./reports/questionframe-answer-timeout-2026-12-31.md)
+- [Client-lane audit: AEOR framework rule compliance and spec status](./reports/client-lane-aeor-audit-2026-12-31.md)
