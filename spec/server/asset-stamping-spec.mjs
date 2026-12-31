@@ -33,6 +33,7 @@ import {
   assetVersionForFile,
   clearAssetVersionCache,
   renderedCSSVersion,
+  stampAssetText,
   stampCSSImports,
   stampHTMLAssets,
 } from '../../src/server/asset-stamping.mjs';
@@ -83,6 +84,70 @@ function stylesheetHrefs(html) {
     hrefs.push(match[1]);
   return hrefs;
 }
+
+test('stamped HTML cache reuses unchanged output and invalidates on HTML/CSS/font edits', async () => {
+  let root = await fsp.mkdtemp(path.join(os.tmpdir(), 'kikx-html-stamp-'));
+  try {
+    clearAssetVersionCache();
+    await fsp.mkdir(path.join(root, 'styles'), { recursive: true });
+    await fsp.mkdir(path.join(root, 'fonts'), { recursive: true });
+    let htmlPath = path.join(root, 'index.html');
+    let childPath = path.join(root, 'styles/child.css');
+    let appPath = path.join(root, 'styles/app.css');
+    let fontPath = path.join(root, 'fonts/a.woff2');
+    await fsp.writeFile(fontPath, Buffer.alloc(1024, 1));
+    await fsp.writeFile(childPath, '.child { color: red; }\n');
+    await fsp.writeFile(appPath, '@import url("./child.css");\n@font-face { font-family: X; src: url("../fonts/a.woff2") format("woff2"); }\n');
+    let html = [
+      '<link rel="stylesheet" href="/client/styles/app.css">',
+      '<link rel="stylesheet" href="/client/styles/child.css">',
+    ].join('\n');
+    await fsp.writeFile(htmlPath, html);
+    let roots = { clientRoot: root, aeorWebComponentsRoot: null };
+    let versionOf = (stamped, href) => {
+      let marker = `${href}?v=`;
+      let index = stamped.indexOf(marker);
+      assert.ok(index >= 0, `missing stamp for ${href}: ${stamped}`);
+      return stamped.slice(index + marker.length, index + marker.length + 12);
+    };
+
+    let first = await stampAssetText({ filePath: htmlPath, text: html, staticRoots: roots });
+    let firstApp = versionOf(first, '/client/styles/app.css');
+    let firstChild = versionOf(first, '/client/styles/child.css');
+    assert.match(firstApp, VERSION_RE);
+    assert.match(firstChild, VERSION_RE);
+
+    // Cache hit while nothing changed (returns identical bytes).
+    assert.equal(await stampAssetText({ filePath: htmlPath, text: html, staticRoots: roots }), first);
+
+    // Editing an imported child invalidates BOTH the child URL and the parent
+    // that imports it, even though index.html and app.css are untouched.
+    await fsp.writeFile(childPath, '.child { color: blue; }\n');
+    let future = new Date(Date.now() + 5000);
+    await fsp.utimes(childPath, future, future);
+    let afterChild = await stampAssetText({ filePath: htmlPath, text: html, staticRoots: roots });
+    assert.notEqual(versionOf(afterChild, '/client/styles/child.css'), firstChild);
+    assert.notEqual(versionOf(afterChild, '/client/styles/app.css'), firstApp);
+
+    // Editing a referenced font invalidates the sheet version too.
+    let appAfterChild = versionOf(afterChild, '/client/styles/app.css');
+    await fsp.writeFile(fontPath, Buffer.alloc(2048, 2));
+    let afterFont = await stampAssetText({ filePath: htmlPath, text: html, staticRoots: roots });
+    assert.notEqual(versionOf(afterFont, '/client/styles/app.css'), appAfterChild);
+
+    // Editing index.html itself yields the new HTML body.
+    let html2 = `${html}\n<!-- changed -->`;
+    await fsp.writeFile(htmlPath, html2);
+    let afterHtml = await stampAssetText({ filePath: htmlPath, text: html2, staticRoots: roots });
+    assert.match(afterHtml, /<!-- changed -->/);
+
+    clearAssetVersionCache();
+    let afterClear = await stampAssetText({ filePath: htmlPath, text: html2, staticRoots: roots });
+    assert.equal(afterClear, afterHtml, 'clearing caches must recompute the same bytes deterministically');
+  } finally {
+    await fsp.rm(root, { recursive: true, force: true });
+  }
+});
 
 test('raw index.html carries no hardcoded cache-buster query', async () => {
   let html = await fsp.readFile(path.join(CLIENT_ROOT, 'index.html'), 'utf8');

@@ -44,6 +44,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { StampedHTMLCache } from './stamped-html-cache.mjs';
 
 const DEFAULT_CLIENT_ROOT = fileURLToPath(new URL('../client/', import.meta.url));
 
@@ -70,9 +71,15 @@ let versionCache = new Map();
 // stat fingerprint of a sheet + every sheet it imports -> rendered version.
 let renderedVersionCache = new Map();
 
+// filePath+stat+roots+text digest -> { html, dependencies: Map<absPath, statFingerprint> }.
+// Dependencies cover every stylesheet/font consulted while stamping, so a CSS
+// or font edit invalidates the cached document without re-walking unchanged files.
+const stampedHTMLCache = new StampedHTMLCache();
+
 export function clearAssetVersionCache() {
   versionCache = new Map();
   renderedVersionCache = new Map();
+  stampedHTMLCache.clear();
 }
 
 function isVersionedAsset(filePath) {
@@ -232,7 +239,7 @@ function resolveSheetReference(reference, fromFile, roots) {
 // sources. Returns the rewritten text plus a fingerprint of every file that
 // contributed, so a caller can fold it into the sheet's own version and a font
 // change still moves the URL above it.
-async function stampCSSUrls(css, fromFile, roots) {
+async function stampCSSUrls(css, fromFile, roots, dependencies = null) {
   if (typeof css !== 'string' || !css.includes('url('))
     return { text: css, fingerprint: '' };
 
@@ -250,6 +257,10 @@ async function stampCSSUrls(css, fromFile, roots) {
     if (!CSS_URL_VERSIONED_EXTENSIONS.has(extension))
       return null;
 
+    let absolute = path.resolve(assetPath);
+    if (dependencies && !dependencies.has(absolute))
+      dependencies.set(absolute, null);
+
     let stats;
     try {
       stats = await fs.stat(assetPath);
@@ -263,7 +274,9 @@ async function stampCSSUrls(css, fromFile, roots) {
     if (!version)
       return null;
 
-    return { version, fingerprint: `${assetPath}\u0000${stats.mtimeMs}\u0000${stats.size}` };
+    let fingerprint = `${assetPath}\u0000${stats.mtimeMs}\u0000${stats.size}`;
+    dependencies?.set(absolute, fingerprint);
+    return { version, fingerprint };
   }));
 
   let index = 0;
@@ -285,10 +298,17 @@ async function stampCSSUrls(css, fromFile, roots) {
 // the sheet with its children's versions already inlined, plus a fingerprint of
 // every stat that contributed — so a change anywhere in the subtree produces a
 // new version, and an unchanged subtree can be answered from cache.
-async function renderSheet(filePath, roots, seen) {
+async function renderSheet(filePath, roots, seen, dependencies = null) {
   let absolute = path.resolve(filePath);
-  let stats = await fs.stat(absolute);
+  let stats;
+  try {
+    stats = await fs.stat(absolute);
+  } catch (error) {
+    dependencies?.set(absolute, null);
+    throw error;
+  }
   let own = `${absolute}\u0000${stats.mtimeMs}\u0000${stats.size}`;
+  dependencies?.set(absolute, own);
 
   // An import cycle cannot be stamped meaningfully; leave the reference bare
   // rather than recursing forever.
@@ -308,7 +328,7 @@ async function renderSheet(filePath, roots, seen) {
 
     let child;
     try {
-      child = await renderSheet(childPath, roots, nextSeen);
+      child = await renderSheet(childPath, roots, nextSeen, dependencies);
     } catch (_error) {
       return null;
     }
@@ -320,7 +340,7 @@ async function renderSheet(filePath, roots, seen) {
   // Font payloads must be stamped before the version is hashed. Otherwise a
   // changed font would keep the sheet's URL: the cached version is keyed by
   // stat fingerprint, which only tracked stylesheet stats.
-  let urls = await stampCSSUrls(rendered, absolute, roots);
+  let urls = await stampCSSUrls(rendered, absolute, roots, dependencies);
   fingerprint += urls.fingerprint;
 
   let version = crypto.createHash('sha256').update(urls.text).digest('hex').slice(0, 12);
@@ -329,13 +349,13 @@ async function renderSheet(filePath, roots, seen) {
 
 // The version that goes on the URL for this stylesheet: a hash of the sheet as
 // the browser will receive it, including every imported child's stamped form.
-export async function renderedCSSVersion(filePath, roots = {}) {
+export async function renderedCSSVersion(filePath, roots = {}, dependencies = null) {
   if (!filePath)
     return null;
 
   let result;
   try {
-    result = await renderSheet(filePath, roots, new Set());
+    result = await renderSheet(filePath, roots, new Set(), dependencies);
   } catch (_error) {
     return null;
   }
@@ -372,12 +392,14 @@ async function applyLinkVersion(tag, resolveVersion) {
   return tag.replace(LINK_HREF_RE, (_all, quote) => `href=${quote}${versioned}${quote}`);
 }
 
-export async function stampHTMLAssets(html, options = {}) {
+async function stampHTMLAssetsWithDependencies(html, options = {}, dependencies = null) {
   let resolveVersion = options.resolveVersion || (async (href) => {
     let filePath = resolveDocumentAsset(href, options);
     if (!isVersionedAsset(filePath || ''))
       return null;
-    return renderedCSSVersion(filePath, options);
+    if (filePath && dependencies)
+      dependencies.set(path.resolve(filePath), dependencies.get(path.resolve(filePath)) ?? null);
+    return renderedCSSVersion(filePath, options, dependencies);
   });
 
   let tags = [];
@@ -395,6 +417,10 @@ export async function stampHTMLAssets(html, options = {}) {
 
   let index = 0;
   return html.replace(LINK_TAG_RE, () => stamped[index++]);
+}
+
+export async function stampHTMLAssets(html, options = {}) {
+  return await stampHTMLAssetsWithDependencies(html, options);
 }
 
 export async function stampCSSImports(css, resolve) {
@@ -434,7 +460,13 @@ export async function stampAssetText({ filePath, text, staticRoots, clientRoot, 
   let extension = path.extname(filePath || '').toLowerCase();
 
   if (extension === '.html') {
-    return stampHTMLAssets(text, { ...roots });
+    let resolvedRoots = rootForRoots(roots);
+    return await stampedHTMLCache.get({
+      filePath,
+      text,
+      rootsKey: `${resolvedRoots.client}\u0000${resolvedRoots.vendor || ''}`,
+      stamp: (dependencies) => stampHTMLAssetsWithDependencies(text, { ...roots }, dependencies),
+    });
   }
 
   if (extension === '.css') {

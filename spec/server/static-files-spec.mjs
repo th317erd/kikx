@@ -7,6 +7,7 @@ import path from 'node:path';
 import test from 'node:test';
 
 import { resolveWithin } from '../../src/server/static-files.mjs';
+import { clearAssetVersionCache } from '../../src/server/asset-stamping.mjs';
 import { createServer } from '../../src/server/create-server.mjs';
 import { AppContext } from '../../src/core/app/app-context.mjs';
 import { PluginRegistry } from '../../src/core/plugins/index.mjs';
@@ -140,5 +141,48 @@ test('GET /api/v1/plugin-assets rejects traversal and unknown plugins', async ()
   } finally {
     await close(server);
     await fs.rm(pluginRoot, { recursive: true, force: true });
+  }
+});
+
+test('GET / serves stamped HTML and reuses the stamped document without re-walking CSS', async () => {
+  clearAssetVersionCache();
+  let pluginRegistry = new PluginRegistry({ logger: { warn() {} } });
+  let server = await createPluginServer(pluginRegistry);
+  let baseURL = await listen(server);
+  let originalReadFile = fs.readFile;
+  let cssReads = 0;
+  fs.readFile = async function(filePath, ...args) {
+    if (String(filePath).endsWith('.css'))
+      cssReads++;
+    return await originalReadFile.call(this, filePath, ...args);
+  };
+
+  try {
+    let first = await fetch(`${baseURL}/`);
+    assert.equal(first.status, 200);
+    let firstBody = await first.text();
+    assert.equal(first.headers.get('cache-control'), 'no-cache');
+    assert.equal(Number(first.headers.get('content-length')), Buffer.byteLength(firstBody));
+    assert.match(firstBody, /\/client\/styles\/app\.css\?v=[0-9a-f]{12}/,
+      'the document root must serve stamped stylesheet links, not raw index.html');
+    assert.match(firstBody, /\/vendor\/aeor-web-components\/styles\/tokens\.css\?v=[0-9a-f]{12}/);
+    assert.equal(cssReads > 0, true, 'the first request must walk the linked stylesheets to stamp them');
+    let firstCssReads = cssReads;
+
+    let head = await fetch(`${baseURL}/`, { method: 'HEAD' });
+    assert.equal(head.status, 200);
+    assert.equal(await head.text(), '');
+    assert.equal(Number(head.headers.get('content-length')), Buffer.byteLength(firstBody));
+    assert.equal(cssReads, firstCssReads, 'HEAD must reuse the stamped document cache');
+
+    cssReads = 0;
+    let second = await fetch(`${baseURL}/`);
+    assert.equal(second.status, 200);
+    let secondBody = await second.text();
+    assert.equal(secondBody, firstBody, 'an unchanged document must return byte-identical stamped HTML');
+    assert.equal(cssReads, 0, 'repeat GET / must not re-walk linked CSS files');
+  } finally {
+    fs.readFile = originalReadFile;
+    await close(server);
   }
 });
