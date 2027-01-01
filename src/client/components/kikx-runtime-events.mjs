@@ -14,6 +14,7 @@ import { refreshSubSessionCards } from './kikx-sub-session-frame.mjs';
 import { pruneMissingSessionsFromStack } from './kikx-navigation.mjs';
 import { CONNECTED_STATUS, evaluateHeartbeatSeq, setConnectionStatus } from './runtime-events-connection.mjs';
 import { frameMatchesWindowFilters } from '../../shared/frame-window-filters.mjs';
+import { endPerfSpan, FRAME_FLUSH_BUDGET_MS, startPerfSpan } from '../lib/perf-telemetry.mjs';
 import {
   hasPendingCoalescedRuntimeEvents,
   isCoalescedRuntimeEventType,
@@ -58,9 +59,14 @@ const INFORMATIONAL_RUNTIME_EVENTS = new Set([
 export const MAX_PENDING_FRAME_RUNTIME_EVENTS = 500;
 
 export function onRuntimeEvent(app, event) {
-  guardClientOperation('kikx-runtime-events.dispatch', () => {
-    dispatchRuntimeEvent(app, event);
-  }, { eventType: event?.type });
+  let perfSpan = startPerfSpan('runtime.dispatch');
+  try {
+    guardClientOperation('kikx-runtime-events.dispatch', () => {
+      dispatchRuntimeEvent(app, event);
+    }, { eventType: event?.type });
+  } finally {
+    endPerfSpan(perfSpan);
+  }
 }
 
 function dispatchRuntimeEvent(app, event) {
@@ -382,6 +388,7 @@ export function flushFrameRuntimeEvents(app) {
     app._frameRuntimeTypingTimer = null;
   }
 
+  let perfSpan = startPerfSpan('runtime.flush', { budgetMs: FRAME_FLUSH_BUDGET_MS });
   try {
     guardClientOperation('kikx-runtime-events.flush', () => {
       processFrameRuntimeEvents(app);
@@ -390,6 +397,7 @@ export function flushFrameRuntimeEvents(app) {
     drainFrameRuntimeRefresh(app);
     drainCoalescedRuntimeRefresh(app);
   } finally {
+    endPerfSpan(perfSpan);
     let framesPending = Array.isArray(app._pendingFrameRuntimeEvents) && app._pendingFrameRuntimeEvents.length > 0;
     if ((framesPending || hasPendingCoalescedRuntimeEvents(app)) && !app._frameRuntimeFlushScheduled)
       scheduleFrameRuntimeFlush(app);

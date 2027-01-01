@@ -2,6 +2,7 @@
 
 import { loadServerVersion } from '../state/server-version.mjs';
 import { setActiveScrollTelemetry, startScrollTelemetry } from './scroll-telemetry.mjs';
+import { setPerfInstrumentationEnabled } from './perf-telemetry.mjs';
 
 export const DEBUG_MODE_STORAGE_KEY = 'kikx.debug';
 
@@ -9,14 +10,18 @@ export function readDebugMode() {
   let override = debugQueryOverride();
   if (override != null) {
     writeDebugMode(override);
+    setPerfInstrumentationEnabled(override);
     return override;
   }
 
+  let enabled = false;
   try {
-    return globalThis.localStorage?.getItem(DEBUG_MODE_STORAGE_KEY) === '1';
+    enabled = globalThis.localStorage?.getItem(DEBUG_MODE_STORAGE_KEY) === '1';
   } catch (_error) {
-    return false;
+    enabled = false;
   }
+  setPerfInstrumentationEnabled(enabled);
+  return enabled;
 }
 
 export function writeDebugMode(enabled) {
@@ -44,6 +49,7 @@ export function setDebugMode(app, enabled) {
     startScrollTelemetry(app);
   else
     setActiveScrollTelemetry(app, false);
+  setPerfInstrumentationEnabled(next);
   return next;
 }
 

@@ -3,6 +3,7 @@
 import './kikx-frame-item.mjs';
 import { markFrameListProgrammaticWrite } from './frame-scroll-programmatic.mjs';
 import { guardClientOperation } from '../lib/error-boundary.mjs';
+import { endPerfSpan, startPerfSpan } from '../lib/perf-telemetry.mjs';
 import { miniPreviewFrames, miniScale, MINI_DESIGN_WIDTH, MINI_DESIGN_HEIGHT } from './chat-view-model.mjs';
 import { countRebuild } from './render-stats.mjs';
 import { captureFrameListAnchor, restoreFrameListAnchor } from './frame-scroll-anchor.mjs';
@@ -189,6 +190,15 @@ export class KikxChatView extends HTMLElement {
   // contract the UI tests assert. Only the active render window is materialized;
   // frames outside it stay in `_frames` and can be revealed by scrolling up.
   syncFrames(frames, appState, options = {}) {
+    let perfSpan = startPerfSpan('dom.apply');
+    try {
+      return this._syncFramesBody(frames, appState, options);
+    } finally {
+      endPerfSpan(perfSpan);
+    }
+  }
+
+  _syncFramesBody(frames, appState, options = {}) {
     if (this._canUseShared() && this._mode === 'full') {
       this._frames = Array.isArray(frames) ? frames : [];
       if (appState)

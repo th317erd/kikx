@@ -11,6 +11,7 @@
 // exactly one chunk and prevents duplicate heads at the seam.
 
 import { projectFrameMessages } from '../../shared/frame-manager/frame-manager.mjs';
+import { measurePerfSpan } from '../lib/perf-telemetry.mjs';
 import { defaultFrameWindowFilters, frameMatchesWindowFilters } from '../../shared/frame-window-filters.mjs';
 import { threadRenderFrames } from '../state/thinking-state.mjs';
 
@@ -129,7 +130,7 @@ export class KikxThreadPageSource {
     let start = page.oldestOrder != null ? Number(page.oldestOrder) : null;
     let nextStart = next?.oldestOrder != null ? Number(next.oldestOrder) : null;
     let end = page.newestOrder != null ? Number(page.newestOrder) : null;
-    let heads = projectFrameMessages(raw);
+    let heads = measurePerfSpan('page.projection', () => projectFrameMessages(raw));
     heads = heads.filter((frame) => {
       let order = frameOrder(frame);
       if (start != null && order < start)
