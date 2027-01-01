@@ -6,7 +6,7 @@ import { applyQuestionEvent, applyQuestionsFetch } from '../state/questions-stat
 import { isDeletedSession } from '../state/session-state-utils.mjs';
 import { filterScopedQuestions } from '../state/session-scope.mjs';
 import { guardClientOperation, reportClientError } from '../lib/error-boundary.mjs';
-import { scheduleAnimationFrame, parseRuntimeEventResult } from './kikx-app-helpers.mjs';
+import { scheduleAnimationFrame } from './kikx-app-helpers.mjs';
 import { refreshPluginsData } from './kikx-settings-plugins-section.mjs';
 import { addFrameToBatch, addTouchedFrameIDs, renderedFrameIDsFor } from './frame-runtime-batch.mjs';
 import { syncThinkingRack } from './kikx-frame-scroll.mjs';
@@ -16,14 +16,22 @@ import { CONNECTED_STATUS, evaluateHeartbeatSeq, setConnectionStatus } from './r
 import { frameMatchesWindowFilters } from '../../shared/frame-window-filters.mjs';
 import { endPerfSpan, FRAME_FLUSH_BUDGET_MS, startPerfSpan } from '../lib/perf-telemetry.mjs';
 import {
+  MAX_PENDING_FRAME_RUNTIME_EVENTS,
+  RUNTIME_EVENT_ROUTE,
+  classifyRuntimeEvent,
+  frameRuntimeEventKey,
   hasPendingCoalescedRuntimeEvents,
   isCoalescedRuntimeEventType,
+  parseRuntimeEventResult,
   queueCoalescedRuntimeEvent,
   takeCoalescedRuntimeRefreshFlags,
   takePendingCoalescedRuntimeEvents,
-} from './runtime-events-coalesced-queue.mjs';
+} from '../lib/runtime-event-pipeline.mjs';
 
-export { MAX_PENDING_COALESCED_RUNTIME_EVENTS } from './runtime-events-coalesced-queue.mjs';
+export {
+  MAX_PENDING_COALESCED_RUNTIME_EVENTS,
+  MAX_PENDING_FRAME_RUNTIME_EVENTS,
+} from '../lib/runtime-event-pipeline.mjs';
 
 export {
   CONNECTED_STATUS,
@@ -43,20 +51,8 @@ export {
 // emits per-frame events AND a `commit` event for every commit). These must
 // never trigger a full application re-render -- a whole-app rebuild per commit
 // is what wedged the main thread while an agent streamed many small commits.
-const INFORMATIONAL_RUNTIME_EVENTS = new Set([
-  'commit',
-  'compaction.started',
-  'compaction.completed',
-  'compaction.failed',
-  'frame.scheduled.fired',
-]);
-
-// W8: hard bound on queued frame runtime events. Coalescing keeps repeated
-// updates for one frame from consuming slots at all, so the cap only bites when
-// a session streams many DISTINCT frames faster than the drain can run (a hidden
-// or frozen tab). On overflow the oldest payloads are dropped and their sessions
-// are marked for a full re-fetch so nothing is silently lost.
-export const MAX_PENDING_FRAME_RUNTIME_EVENTS = 500;
+// The route decision and its event sets live in the shared DOM-free pipeline
+// (runtime-event-pipeline.mjs) so the future runtime worker runs the same rules.
 
 export function onRuntimeEvent(app, event) {
   let perfSpan = startPerfSpan('runtime.dispatch');
@@ -93,75 +89,50 @@ function dispatchRuntimeEvent(app, event) {
   if (data.type !== 'heartbeat')
     app._sseEventsBetweenHeartbeats = (app._sseEventsBetweenHeartbeats || 0) + 1;
 
-  if (data.type === 'connected' || data.type === 'open') {
-    setConnectionStatus(app, CONNECTED_STATUS, 'ready');
-    return;
-  }
+  switch (classifyRuntimeEvent(data)) {
+    case RUNTIME_EVENT_ROUTE.CONNECTION_READY:
+      setConnectionStatus(app, CONNECTED_STATUS, 'ready');
+      return;
 
-  // Keepalive from the server (see runtime-events-connection.mjs); liveness was
-  // already recorded by the dispatcher. The heartbeat now also carries the
-  // server's emitted-event sequence: advancing seq with zero deliveries in the
-  // window means THIS subscription died behind healthy heartbeats (owner issue
-  // #3) -> resubscribe + resync immediately.
-  if (data.type === 'heartbeat') {
-    evaluateHeartbeatSeq(app, data);
-    return;
-  }
+    // Keepalive from the server (see runtime-events-connection.mjs); liveness
+    // was already recorded by the dispatcher. Advancing seq with zero deliveries
+    // means THIS subscription died behind healthy heartbeats -> resubscribe.
+    case RUNTIME_EVENT_ROUTE.HEARTBEAT:
+      evaluateHeartbeatSeq(app, data);
+      return;
 
-  if (data.type === 'tokens.updated') {
-    setTokenUsage(data.tokenUsage || {}, data.totalTokensUsed, app._state, data.sessionTokenUsage || null);
-    return;
-  }
+    case RUNTIME_EVENT_ROUTE.TOKENS:
+      setTokenUsage(data.tokenUsage || {}, data.totalTokensUsed, app._state, data.sessionTokenUsage || null);
+      return;
 
-  // S5 realtime (plan 5-S5 + 9.1.3): any plugin admin action on ANY client
-  // lands here. Refetch BOTH — component descriptors FIRST (the 9.3.12
-  // section clamp needs a vanished plugin's section gone before its rows
-  // repaint), then the inventory — via refreshPluginsData, which is the same
-  // chain the view's own actions use (targeted store swap, no shell repaint).
-  // UNCONDITIONAL even with the settings view closed: S2's maybeLoad skips a
-  // loaded store, so a conditional refresh would open the view stale on the
-  // next visit. Own actions fetch twice (self-refresh + this event) — bounded,
-  // harmless, and the S2 visibility fallback stays untouched.
-  if (data.type === 'plugin.changed') {
-    queueCoalescedRuntimeEvent(app, data);
-    scheduleFrameRuntimeFlush(app);
-    return;
-  }
+    // S5 realtime: plugin.changed refetches BOTH component descriptors first
+    // then inventory via refreshPluginsData (unconditional even when closed).
+    // P0-A coalesces identical plugin/action signatures in the frame window.
+    case RUNTIME_EVENT_ROUTE.QUEUE_PLUGIN:
+    // session.saved carries deletedAt/restore semantics; P0-A coalesces per id.
+    case RUNTIME_EVENT_ROUTE.QUEUE_SESSION:
+    // Ask-user question.* events (plan §6.7): P0-A coalesces per question id in
+    // the same window as frame events, preserving terminal precedence.
+    case RUNTIME_EVENT_ROUTE.QUEUE_QUESTION:
+      queueCoalescedRuntimeEvent(app, data);
+      scheduleFrameRuntimeFlush(app);
+      return;
 
-  if (data.type === 'session.saved' && data.session?.id) {
-    queueCoalescedRuntimeEvent(app, data);
-    scheduleFrameRuntimeFlush(app);
-    return;
-  }
+    case RUNTIME_EVENT_ROUTE.QUEUE_FRAME:
+      queueFrameRuntimeEvent(app, data);
+      return;
 
-  if ((data.type === 'frame.added' || data.type === 'frame.updated' || data.type === 'frame.phantom') && data.sessionID && data.frame?.id) {
-    queueFrameRuntimeEvent(app, data);
-    return;
-  }
+    // Informational events reconcile on the next animation frame instead of
+    // rebuilding the app; bursts collapse to one cheap task per frame.
+    case RUNTIME_EVENT_ROUTE.RECONCILE:
+      scheduleRuntimeReconcile(app, data.sessionID);
+      return;
 
-  // Ask-user questions (plan §6.7). These arrive live when the event stream was
-  // already connected; the Inbox still fetches on connect because the server
-  // keeps no replay buffer (plan §6.6). Routing them through the questions model
-  // keeps the badge and the list consistent with one another. P0-A: question
-  // events now share the frame coalescing window so a burst updates each id
-  // once instead of invoking the shell reconcile per event.
-  if (data.type === 'question.asked' || data.type === 'question.answered' || data.type === 'question.updated') {
-    queueCoalescedRuntimeEvent(app, data);
-    scheduleFrameRuntimeFlush(app);
-    return;
+    default:
+      // Unknown event types are intentionally ignored; a blanket rebuild for an
+      // event we do not understand is never correct.
+      return;
   }
-
-  // Informational events (see INFORMATIONAL_RUNTIME_EVENTS) reconcile on the next
-  // animation frame instead of rebuilding the app. They are coalesced so a burst
-  // of commits during streaming produces at most one cheap task per frame.
-  if (INFORMATIONAL_RUNTIME_EVENTS.has(data.type)) {
-    scheduleRuntimeReconcile(app, data.sessionID);
-    return;
-  }
-
-  // Unknown event types are intentionally ignored. Re-rendering the whole app for
-  // an event we do not understand is never correct, and it is exactly the kind of
-  // blanket rebuild that can freeze the UI.
 }
 
 function applyRuntimePluginChanged(app, data) {
@@ -238,26 +209,6 @@ export function incomingFrameMatchesWindow(frame, sessionID, state = {}) {
     return true;
 
   return frameMatchesWindowFilters(frame, state?.frameFilters, state?.sessionSearch || '');
-}
-
-function frameRuntimeEventKey(data) {
-  let sessionID = typeof data?.sessionID === 'string' ? data.sessionID : '';
-  if (!sessionID)
-    return '';
-
-  let frameID = '';
-  try {
-    frameID = data?.frame?.id ?? '';
-  } catch {
-    return '';
-  }
-
-  // Include the type: BeginTyping and EndTyping intentionally share the same
-  // frame id (`<response>:typing`). Keying only by id would let a same-batch
-  // EndTyping overwrite BeginTyping and reverse their order, leaving a brain
-  // alive after the turn ends.
-  let frameType = typeof data?.frame?.type === 'string' ? data.frame.type : '';
-  return typeof frameID === 'string' && frameID ? `${sessionID}::${frameType}::${frameID}` : '';
 }
 
 function rebuildFrameRuntimeEventKeys(app, queue) {

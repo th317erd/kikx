@@ -1,27 +1,153 @@
 'use strict';
 
-// P0-A: bounded keyed coalescing for the non-frame runtime event classes that
-// used to apply once per SSE event on the main thread (question.* by question
-// id, session.saved by session id, plugin.changed by plugin/action signature).
+// P1-A: DOM-free runtime event pipeline shared by the main thread and a module
+// worker. Pure functions only (no DOM, no localStorage, no timers, no module
+// state except WeakMap-free queue data supplied by the caller):
+//   parse    -> parseRuntimeEventResult / parseRuntimeEvent
+//   route    -> classifyRuntimeEvent
+//   coalesce -> coalesced entries/keys with terminal-question precedence
+//   queue    -> bounded keyed queue over a plain store object
 //
-// Frame events already live in the keyed queue in kikx-runtime-events.mjs. This
-// module owns the analogous queue for the other three classes so the window
-// flush can apply each key once with its latest payload, in the same animation
-// frame as frame events. Queue state lives on the app instance; the module has
-// no DOM access and no timers.
+// The coalesced queue operates on a plain store object with:
+//   _pendingCoalescedRuntimeEvents, _pendingCoalescedRuntimeEventKeys,
+//   _coalescedRuntimeQuestionsRefresh/SessionsRefresh/PluginsRefresh
+// which the main-thread app carries today; a worker harness can pass any plain
+// object with the same field names.
 
 import { isTerminalQuestion } from '../state/questions-state.mjs';
 
+// Bound on the payload excerpt carried as diagnostic context. A malformed
+// event must not be able to stuff an unbounded string into the error ring.
+export const PARSE_PREVIEW_LIMIT = 200;
+
+export const MAX_PENDING_FRAME_RUNTIME_EVENTS = 500;
 export const MAX_PENDING_COALESCED_RUNTIME_EVENTS = 500;
 
-const QUESTION_EVENT_TYPES = new Set([
+export const INFORMATIONAL_RUNTIME_EVENT_TYPES = new Set([
+  'commit',
+  'compaction.started',
+  'compaction.completed',
+  'compaction.failed',
+  'frame.scheduled.fired',
+]);
+
+export const FRAME_RUNTIME_EVENT_TYPES = new Set([
+  'frame.added',
+  'frame.updated',
+  'frame.phantom',
+]);
+
+export const QUESTION_RUNTIME_EVENT_TYPES = new Set([
   'question.asked',
   'question.answered',
   'question.updated',
 ]);
 
+export const RUNTIME_EVENT_ROUTE = Object.freeze({
+  CONNECTION_READY: 'connection.ready',
+  HEARTBEAT: 'connection.heartbeat',
+  TOKENS: 'state.tokens',
+  QUEUE_PLUGIN: 'queue.plugin',
+  QUEUE_SESSION: 'queue.session',
+  QUEUE_FRAME: 'queue.frame',
+  QUEUE_QUESTION: 'queue.question',
+  RECONCILE: 'reconcile.informational',
+  IGNORE: 'ignore',
+});
+
+function boundedPreview(raw) {
+  if (typeof raw === 'string')
+    return raw.slice(0, PARSE_PREVIEW_LIMIT);
+
+  if (raw === undefined || raw === null)
+    return '';
+
+  return String(raw).slice(0, PARSE_PREVIEW_LIMIT);
+}
+
+// Parse-result variant used by the dispatcher so a malformed payload can be
+// reported (with the parse error and a bounded excerpt) instead of vanishing.
+// `parseRuntimeEvent` below stays the null-on-failure helper for callers that
+// only care about the data. Neither variant throws, even when reading
+// `event.data` or `event.type` throws (a poisoned payload from the stream).
+export function parseRuntimeEventResult(event) {
+  let raw;
+  try {
+    raw = event?.data;
+  } catch (error) {
+    return { ok: false, data: null, error, preview: '<unreadable>' };
+  }
+
+  try {
+    let data = JSON.parse(raw || '{}');
+    if (!data.type && event.type)
+      data.type = event.type;
+    return { ok: true, data, error: null, preview: boundedPreview(raw) };
+  } catch (error) {
+    return { ok: false, data: null, error, preview: boundedPreview(raw) };
+  }
+}
+
+export function parseRuntimeEvent(event) {
+  return parseRuntimeEventResult(event).data;
+}
+
+export function isFrameRuntimeEventType(type) {
+  return FRAME_RUNTIME_EVENT_TYPES.has(type);
+}
+
+export function classifyRuntimeEvent(data) {
+  let type = typeof data?.type === 'string' ? data.type : '';
+
+  if (type === 'connected' || type === 'open')
+    return RUNTIME_EVENT_ROUTE.CONNECTION_READY;
+
+  if (type === 'heartbeat')
+    return RUNTIME_EVENT_ROUTE.HEARTBEAT;
+
+  if (type === 'tokens.updated')
+    return RUNTIME_EVENT_ROUTE.TOKENS;
+
+  if (type === 'plugin.changed')
+    return RUNTIME_EVENT_ROUTE.QUEUE_PLUGIN;
+
+  if (type === 'session.saved')
+    return data?.session?.id ? RUNTIME_EVENT_ROUTE.QUEUE_SESSION : RUNTIME_EVENT_ROUTE.IGNORE;
+
+  if (FRAME_RUNTIME_EVENT_TYPES.has(type))
+    return data?.sessionID && data?.frame?.id ? RUNTIME_EVENT_ROUTE.QUEUE_FRAME : RUNTIME_EVENT_ROUTE.IGNORE;
+
+  if (QUESTION_RUNTIME_EVENT_TYPES.has(type))
+    return RUNTIME_EVENT_ROUTE.QUEUE_QUESTION;
+
+  if (INFORMATIONAL_RUNTIME_EVENT_TYPES.has(type))
+    return RUNTIME_EVENT_ROUTE.RECONCILE;
+
+  return RUNTIME_EVENT_ROUTE.IGNORE;
+}
+
+export function frameRuntimeEventKey(data) {
+  let sessionID = typeof data?.sessionID === 'string' ? data.sessionID : '';
+  if (!sessionID)
+    return '';
+
+  let frameID = '';
+  try {
+    frameID = data?.frame?.id ?? '';
+  } catch {
+    return '';
+  }
+
+  // Include the type: BeginTyping and EndTyping intentionally share the same
+  // frame id (`<response>:typing`). Keying only by id would let a same-batch
+  // EndTyping overwrite BeginTyping and reverse their order, leaving a brain
+  // alive after the turn ends.
+  let frameType = typeof data?.frame?.type === 'string' ? data.frame.type : '';
+  return typeof frameID === 'string' && frameID ? `${sessionID}::${frameType}::${frameID}` : '';
+}
+
 export function isCoalescedRuntimeEventType(type) {
-  return QUESTION_EVENT_TYPES.has(type)
+  return QUESTION_RUNTIME_EVENT_TYPES.has(type)
     || type === 'session.saved'
     || type === 'plugin.changed';
 }
@@ -78,7 +204,7 @@ function coalescedEntries(data) {
   if (!data || typeof data !== 'object')
     return [ { data, key: '' } ];
 
-  if (QUESTION_EVENT_TYPES.has(data.type))
+  if (QUESTION_RUNTIME_EVENT_TYPES.has(data.type))
     return questionEventEntries(data);
 
   if (data.type === 'session.saved') {
@@ -95,8 +221,8 @@ function coalescedEntries(data) {
   return [ { data, key: '' } ];
 }
 
-function coalescedEventKey(data) {
-  if (QUESTION_EVENT_TYPES.has(data?.type)) {
+export function coalescedRuntimeEventKey(data) {
+  if (QUESTION_RUNTIME_EVENT_TYPES.has(data?.type)) {
     let rows = questionRowsFor(data);
     let id = rows.length > 0 ? questionRowID(rows[0]) : questionRowID(data);
     return id ? `question::${id}` : '';
@@ -131,7 +257,7 @@ function questionEventIsTerminal(data) {
 // for the same id inside the same window must never overwrite it. Latest-wins
 // still applies between two terminal payloads and between two open payloads.
 function shouldReplaceCoalescedEntry(existing, incoming) {
-  if (QUESTION_EVENT_TYPES.has(existing?.type) && QUESTION_EVENT_TYPES.has(incoming?.type)) {
+  if (QUESTION_RUNTIME_EVENT_TYPES.has(existing?.type) && QUESTION_RUNTIME_EVENT_TYPES.has(incoming?.type)) {
     if (questionEventIsTerminal(existing) && !questionEventIsTerminal(incoming))
       return false;
   }
@@ -142,7 +268,7 @@ function shouldReplaceCoalescedEntry(existing, incoming) {
 function rebuildCoalescedRuntimeEventKeys(app, queue) {
   let keys = new Map();
   for (let index = 0; index < queue.length; index += 1) {
-    let key = coalescedEventKey(queue[index]);
+    let key = coalescedRuntimeEventKey(queue[index]);
     if (key)
       keys.set(key, index);
   }
@@ -161,7 +287,7 @@ function ensureCoalescedRuntimeEventKeys(app, queue) {
 
 function markOverflowRefresh(app, dropped) {
   for (let data of dropped) {
-    if (QUESTION_EVENT_TYPES.has(data?.type))
+    if (QUESTION_RUNTIME_EVENT_TYPES.has(data?.type))
       app._coalescedRuntimeQuestionsRefresh = true;
     else if (data?.type === 'session.saved')
       app._coalescedRuntimeSessionsRefresh = true;
@@ -184,7 +310,7 @@ function enqueueCoalescedRuntimeEvent(app, queue, data, key) {
   let keys = ensureCoalescedRuntimeEventKeys(app, queue);
   if (key) {
     let index = keys.get(key);
-    if (typeof index === 'number' && index >= 0 && index < queue.length && coalescedEventKey(queue[index]) === key) {
+    if (typeof index === 'number' && index >= 0 && index < queue.length && coalescedRuntimeEventKey(queue[index]) === key) {
       if (!shouldReplaceCoalescedEntry(queue[index], data))
         return;
 
