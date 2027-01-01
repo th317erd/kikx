@@ -299,3 +299,4 @@ Historical, evidence, and superseded plans:
 - [Suite attribution — same-commit dirty vs clean at d838d3dc, 2026-12-31](./reports/suite-attribution-same-commit-2026-12-31.md)
 - [Suite defect A — memory-endpoint disabled-default spec fails at same commit, 2026-12-31](./reports/suite-defect-memory-endpoint-2026-12-31.md)
 - [Suite defect B — plugin-signature playwright 10 s timeout fails at same commit, 2026-12-31](./reports/suite-defect-plugin-signature-timeout-2026-12-31.md)
+- [Client-lane Phase 2 defect report — AEOR rule violations and spec-suite results, 2026-12-31](./reports/client-lane-phase2-defects-2026-12-31.md)
