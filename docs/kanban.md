@@ -51,20 +51,6 @@ investigation.
 
 Analysis complete, durable evidence exists, hand it to an implementation bot.
 
-- **WebWorker P1-B — implement runtime-ingest WebWorker with main fallback.**
-  Build on P1-A: module worker owns SSE EventSource/fetch-stream, JSON parse,
-  classification, keyed frame coalescing (existing 500 cap + newest-wins),
-  question/session/plugin coalescing, reconnect ladder, watchdog and
-  heartbeat-sequence window; posts bounded batches/status to main, which keeps
-  authoritative state, typing deferral, DOM apply, and `syncFrameThread`. Main
-  sends visibility/filter/scope snapshots; preserve existing EventSource
-  injection seams and behavior; worker unavailable/error falls back to main.
-  Add worker protocol tests, burst/typing/visibility browser tests, and full
-  unit lane. *Evidence:* plan §5.3/§6 Phase 2;
-  `docs/reports/sse-frame-webworker-2026-12-30.md` full inventory/constraints.
-  *Gate:* none — owner authorized 2027-01-01 WebWorker performance
-  implementation. Depends on P1-A.
-
 - **The U1 scroll-budget enforcement has zero spec coverage —
   it can be deleted silently.** Live proof it is load-bearing: the ui-perf
   report's own no-query N=1200 gesture now settles at 840 items / 7-of-10 pages
@@ -362,6 +348,28 @@ Owned, active, no proof landed yet.
 ## 4. SHIPPED — VERIFIED
 
 Proof-linked and done. Nothing here needs picking up.
+
+- **WebWorker P1-B — runtime-ingest module worker with main fallback.** Added
+  `runtime-ingest-service.mjs` reusing `runtime-events-connection` inside the
+  worker (EventSource, reconnect ladder, watchdog, heartbeat-sequence window),
+  parsing/classifying through `runtime-event-pipeline`, frame keyed coalescing
+  (500 cap + dropped-session refresh), question/session/plugin coalescing with
+  terminal precedence, latest tokens/informational coalescing, and one bounded
+  `runtime.batch` per 16ms window; status setter proxy posts connection status/
+  resync, parse faults post diagnostics. Added `runtime-ingest-worker.mjs` entry,
+  worker-client `onEvent` support, and `runtime-ingest-client.mjs` facade (config
+  snapshots for visibility/filter/scope/typing, batch apply via exported
+  `dispatchParsedRuntimeEvent`/`applyRuntimeWorkerRefresh`, status/resync, start
+  timeout/error fallback to main connection). Wired `kikx-app` connect/
+  disconnect; added `plugin.changed` to `RUNTIME_EVENT_TYPES` so it is actually
+  subscribed. Added protocol unit specs, facade/fallback specs, and real
+  Chromium Playwright smoke proving main window EventSource count 0 with
+  worker-owned EventSource + coalesced latest frame, plus forced-main fallback.
+  *Evidence:* commit `785277ae`; targeted 58/58 pass;
+  Playwright `runtime-ingest-worker-playwright.mjs` 1/1 in real Chromium;
+  existing connection/SSE/typing/visibility specs green; `npm run test:unit`
+  4861 executed with only the 2 pre-existing foreign docs-gate failures and zero
+  code/client failures. AGIS beginning/end passes recorded in commit `785277ae`.
 
 - **WebWorker P2-B — bash token descriptors + large tool-output JSON worker.**
   Added pure `bash-tokenizer.mjs` returning `{text,className}` descriptors;
