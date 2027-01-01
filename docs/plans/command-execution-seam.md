@@ -9,6 +9,8 @@ created: 2027-01-01
 
 # Command execution seam — review and refactor plan
 
+**Current documentation — Kikx v3 (unreleased).** Status: proposal — authored and reviewed in the owner round of 2027-01-01; implementation has not started.
+
 Owner question (2027-01-01): the claim that a plugin would have to "reimplement
 timeouts, output caps and process groups" in order to run a command as a
 different user "sounds like smell" — that the execution path was not properly
