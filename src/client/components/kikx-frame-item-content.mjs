@@ -7,7 +7,12 @@
 // _contentParent): a verbatim move, no behavior change.
 
 import { elements, cleanupBindings } from '../lib/aeor-ui.mjs';
-import { isMarkdownRawMode, renderMarkdownToElement } from '../lib/markdown-renderer.mjs';
+import { isMarkdownRawMode, renderMarkdownPreparedToElement, renderMarkdownToElement } from '../lib/markdown-renderer.mjs';
+import {
+  isContentPrepWorkerAvailable,
+  requestMarkdownPreparation,
+  shouldUseMarkdownWorker,
+} from '../lib/content-prep-client.mjs';
 import { resolveFrameComponentDescriptor } from './frame-component-registry.mjs';
 import {
   frameContentDescriptor,
@@ -21,6 +26,37 @@ import {
 } from './kikx-frame-item-helpers.mjs';
 
 const { div, p } = elements;
+const markdownWorkerKeys = new WeakMap();
+let nextMarkdownWorkerKey = 1;
+
+function markdownWorkerKeyFor(item, frameID) {
+  let key = markdownWorkerKeys.get(item);
+  if (!key) {
+    key = `markdown:${frameID || 'frame'}:${nextMarkdownWorkerKey++}`;
+    markdownWorkerKeys.set(item, key);
+  }
+  return key;
+}
+
+function markdownBaseClass(element) {
+  return String(element?.className || '').replace(/\s*kikx-markdown--source\b/g, '');
+}
+
+function swapMarkdownChildren(item, target, text, raw, rendered) {
+  cleanupBindings(target);
+  while (target.firstChild)
+    target.removeChild(target.firstChild);
+
+  for (let child of [ ...rendered.childNodes ])
+    target.appendChild(child);
+
+  // Children-only move: mirror the wrapper's classes so the source flag lands
+  // on the persistent element with the mode.
+  target.className = rendered.className;
+  item._lastMarkdownRaw = raw;
+  item._lastMarkdownText = text;
+  item._highlightSearch(target);
+}
 
 export function reconcileFrameContent(item, frame) {
     let descriptor = frameContentDescriptor(frame, item._appState);
@@ -101,24 +137,66 @@ function reconcileMarkdown(item, frame) {
     if (item._lastMarkdownText === text && item._lastMarkdownRaw === raw)
       return;
 
-    let base = String(item._contentElement.className || '').replace(/\s*kikx-markdown--source\b/g, '');
+    let target = item._contentElement;
+    if (!target)
+      return;
+
+    if (
+      item._pendingMarkdownText === text
+      && item._pendingMarkdownRaw === raw
+      && item._pendingMarkdownElement === target
+    )
+      return;
+
+    if (!raw && shouldUseMarkdownWorker(text) && isContentPrepWorkerAvailable()) {
+      requestAsyncMarkdown(item, frame, text, raw, target);
+      return;
+    }
+
+    item._markdownRenderRevision = (item._markdownRenderRevision || 0) + 1;
+    item._pendingMarkdownText = null;
+    item._pendingMarkdownRaw = null;
+    item._pendingMarkdownElement = null;
+
     let rendered = renderMarkdownToElement(document, text, {
-      className: base,
+      className: markdownBaseClass(target),
     });
+    swapMarkdownChildren(item, target, text, raw, rendered);
+  }
 
-    cleanupBindings(item._contentElement);
-    while (item._contentElement.firstChild)
-      item._contentElement.removeChild(item._contentElement.firstChild);
+function requestAsyncMarkdown(item, frame, text, raw, target) {
+    let revision = (item._markdownRenderRevision || 0) + 1;
+    item._markdownRenderRevision = revision;
+    item._pendingMarkdownText = text;
+    item._pendingMarkdownRaw = raw;
+    item._pendingMarkdownElement = target;
 
-    for (let child of [ ...rendered.childNodes ])
-      item._contentElement.appendChild(child);
+    let key = markdownWorkerKeyFor(item, frame?.id);
+    requestMarkdownPreparation(text, { key, revision, priority: 0 }).then((result) => {
+      if (!result || result.stale)
+        return;
+      // A late/stale result must leave the current DOM untouched: the item may
+      // have rebuilt, been discarded, or reconciled to newer text/mode while
+      // the worker was preparing this revision.
+      if (item._markdownRenderRevision !== revision || item._contentElement !== target)
+        return;
+      if (isMarkdownRawMode() !== raw)
+        return;
 
-    // Children-only move: mirror the wrapper's classes so the source flag
-    // lands on the persistent element with the mode.
-    item._contentElement.className = rendered.className;
-    item._lastMarkdownRaw = raw;
-    item._lastMarkdownText = text;
-    item._highlightSearch(item._contentElement);
+      item._pendingMarkdownText = null;
+      item._pendingMarkdownRaw = null;
+      item._pendingMarkdownElement = null;
+      let rendered = renderMarkdownPreparedToElement(document, text, result.html, {
+        className: markdownBaseClass(target),
+      });
+      swapMarkdownChildren(item, target, text, raw, rendered);
+    }).catch(() => {
+      if (item._pendingMarkdownElement === target) {
+        item._pendingMarkdownText = null;
+        item._pendingMarkdownRaw = null;
+        item._pendingMarkdownElement = null;
+      }
+    });
   }
 
 function replaceContentElement(item, frame) {
@@ -161,9 +239,19 @@ export function buildFrameContent(item, frame) {
       return p.class('kikx-frame__thinking')(thinkingText(frame)).build(document);
 
     if (descriptor.kind === 'markdown') {
-      item._lastMarkdownText = markdownText(frame);
-      item._lastMarkdownRaw = isMarkdownRawMode();
-      return renderMarkdownToElement(document, markdownText(frame), {
+      let text = markdownText(frame);
+      let raw = isMarkdownRawMode();
+      if (!raw && shouldUseMarkdownWorker(text) && isContentPrepWorkerAvailable()) {
+        let element = document.createElement('div');
+        element.className = 'kikx-frame__content kikx-markdown';
+        item._lastMarkdownText = null;
+        item._lastMarkdownRaw = null;
+        requestAsyncMarkdown(item, frame, text, raw, element);
+        return element;
+      }
+      item._lastMarkdownText = text;
+      item._lastMarkdownRaw = raw;
+      return renderMarkdownToElement(document, text, {
         className: 'kikx-frame__content kikx-markdown',
       });
     }
