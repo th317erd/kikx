@@ -307,3 +307,4 @@ Historical, evidence, and superseded plans:
 - [Draft-restore regression — afterRender composerValue restore fires unguarded past the 7663d2ae fix, 2027-01-01](./reports/draft-restore-regression-2027-01-01.md)
 - [Extreme UI lag — discriminated suspects: main-thread SSE flush × render-volume amplification, 2027-01-01](./reports/ui-lag-extreme-2027-01-01.md)
 - [Provider empty completion — break-after-phantom emits no terminal so the dangling-placeholder detector fires outside the retry ladder, 2027-01-01](./reports/provider-empty-completion-2027-01-01.md)
+- [ISSUE — Provider empty completion: break-after-phantom emits no terminal, dangling-placeholder detector fires outside the retry ladder, 2027-01-01](./reports/provider-empty-completion-issue-2027-01-01.md)
