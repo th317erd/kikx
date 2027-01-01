@@ -34,12 +34,7 @@ treating a single WebWorker migration as the whole fix.
   coalesce, queue decision, and DOM reconciliation currently runs on the UI
   thread. There is no browser worker, bundler, or worker message protocol in
   the client (`docs/reports/sse-frame-webworker-2026-12-30.md`).
-- **Recommended order:** pair a **P0 measurement + DOM/render budget + scroll
-  scan reduction** workstream with a **P1 latency-sensitive runtime-ingest
-  worker**, then a **P2 content-preparation worker** for markdown/highlight/tool
-  formatting, then a **P3 frame-data/filter worker** if measurements justify the
-  structured-clone cost, and keep a **P4 layout-plan worker** conditional on the
-  existing scrollview projection plan.
+- **Recommended order:** pair a **P0 measurement + immediate relief + DOM/render budget + scroll scan reduction** workstream with a **P1 latency-sensitive runtime-ingest worker**, then a **P2 content-preparation worker** for markdown/highlight/tool formatting, then a **P3 frame-data/filter worker** if measurements justify the structured-clone cost, and keep a **P4 layout-plan worker** conditional on the existing scrollview projection plan. P0's immediate relief items are small compared with worker work and directly target the 2027-01-01 extreme-lag report: coalesce question/session/plugin events (today uncoalesced), memoize repeated markdown preparation, and bound mounted DOM as above.
 - **State boundary is explicit:** `app._state`, ReactiveState, user controllers,
   DOM ownership, and scroll/layout writes stay on main. Workers hold only
   ephemeral protocol/projection/cache state and communicate by messages. No
@@ -60,11 +55,13 @@ The intended result is not "all logic in workers." It is:
 | Document | What it establishes | Status / use here |
 | --- | --- | --- |
 | [`docs/reports/sse-frame-webworker-2026-12-30.md`](../reports/sse-frame-webworker-2026-12-30.md) | Owner request: "I want all SSE frame management inside a WebWorker... we are holding up the UI thread way too much." Complete main-thread path inventory; measured constraints (DOM stays main; `app._state` cannot move; structured clone; connection/liveness split; spec seams; greenfield worker infra). | Investigation complete; implementation not started. Starting point for P1/P2. |
+| [`docs/reports/ui-lag-extreme-2027-01-01.md`](../reports/ui-lag-extreme-2027-01-01.md) | Owner report at 2027-01-01T19:32Z: "the UI for Kikx is EXTREMELY laggy right now" in a 7-party, question-dense, high-frame-rate session. Discriminated suspects: main-thread SSE flush × mounted-render-volume amplification; uncoalesced question/session/plugin events; markdown renderer has zero cache/memo; DOM accumulation (U1); server `GET /` latency; no flush-time budget spec (`longTask|performance.now|entryType` zero hits under `spec/client`). | Newest measured-structure write-up (ms not profiled; explicitly labeled); directly informs P0 quick wins and P1/P2 priorities. |
 | [`docs/plans/scrollview-campaign.md`](./scrollview-campaign.md) §5.7, §5.7a, §20 | Optional pure-math scrollview projection worker with epochs/cancellation, and a deferred "workerized frame/SSE pipeline" scope sketch: SSE parsing, reconnection, heartbeat/dedupe, frame ingestion/projection, frame-store/API fetches/normalization, bounded batches, epochs/priority/cancellation. | §5.7/5.7a is a detailed worker protocol for pure projection math; §20 is deferred owner scope, not an authorized campaign or implementation. |
 | [`docs/reports/2026-12-27-ui-perf-lane-brief.md`](../reports/2026-12-27-ui-perf-lane-brief.md) | Names initial UI suspects and measurement brief (SSE/refresh, frame DOM growth, search, scroll logger). | Brief; several suspects were later cleared or refined by measurements. |
 | [`docs/reports/2026-12-27-ui-perf-measurements.md`](../reports/2026-12-27-ui-perf-measurements.md) | Live Chrome measurements: U1 1,200 mounted items / 43,426 nodes / 214,076 px after scroll-to-top and back, with no steady-state eviction; U2 search observer coverage gap (120/600); U3 non-passive scroll listeners cleared; U4 scroll debug logger zero long tasks but global patches + zero specs; P6 search cleared as a performance item (zero long tasks; per-keystroke 13–24 ms against ~16.7 ms one-rAF floor). | **Measured** baseline; see caveats: fixture server, one fixture/browser, no worker A/B yet. |
 | [`docs/plans/client-targeted-update-layer.md`](./client-targeted-update-layer.md) | Existing targeted-DOM-update architecture: stores, keyed reconcilers, node reuse, no virtual DOM/deep diff; Phase 0/1 and first Phase 3 slice shipped. | Do not duplicate or conflict with this work. Workers must produce data for these targeted updates on main. |
 | [`docs/plans/client-user-state-integrity.md`](./client-user-state-integrity.md) | User-authored state invariants: durable drafts, expansion, focus/selection, no render storm, no stale async writes. | Main-thread controllers remain authoritative; worker responses are stale-checked with revisions/epochs. |
+| [`docs/reports/draft-restore-regression-2027-01-01.md`](../reports/draft-restore-regression-2027-01-01.md) | Unrelated active defect: `afterRender` composer restore fires unguarded (`kikx-frame-scroll.mjs:144-148`), risking wrong-session/stale draft restore; activation path has guards the afterRender path lacks. | Reminder that render/worker changes must preserve user-state boundaries; not part of this worker campaign but relevant to async/render integration tests. |
 | [`docs/reports/client-targeted-update-audit-2026-10-30.md`](../reports/client-targeted-update-audit-2026-10-30.md), [`docs/reports/2026-12-28-client-aeor-audit.md`](../reports/2026-12-28-client-aeor-audit.md), [`docs/reports/client-lane-aeor-audit-2026-12-31.md`](../reports/client-lane-aeor-audit-2026-12-31.md), [`docs/reports/client-lane-phase2-defects-2026-12-31.md`](../reports/client-lane-phase2-defects-2026-12-31.md) | Client architecture constraints, AEOR/DOM rules, render/rebuild findings, existing listener/cleanup issues, spec counts. | Constraints and test inventory; worker work must not regress them. |
 | [`docs/kikx-resource-performance-audit-20261227.md`](../kikx-resource-performance-audit-20261227.md) | Server-side resource audit (DB collation scan, eager frame hydration, RSS, parallel workers). | Context only; server work is not part of this client worker campaign. |
 
@@ -141,15 +138,25 @@ code-path inventory, not a CPU flamegraph.
    `:570`), not on the ordinary scroll path. Every subsequent layout, geometry
    read, focus move, and scroll handler pays that cost. **Workers cannot fix
    this.**
-2. **Search is not currently a measured long-task source (P6), but keystrokes
+2. **Live high-rate session report (2027-01-01) names SSE flush × render-volume
+   amplification and uncoalesced event classes.**
+   `docs/reports/ui-lag-extreme-2027-01-01.md` reports an "EXTREMELY laggy"
+   7-party, question-dense session at HEAD `2a035282`. Its measured-structure
+   findings: question/session/plugin runtime events bypass coalescing (server
+   `DEFAULT_SSE_COALESCE_LIMIT = 200` in `src/server/events.mjs:22`);
+   `markdown-renderer.mjs` has zero cache/memo hits; mounted DOM scales per-flush
+   cost with history (U1); no client spec asserts a flush timing budget; server
+   `:3002 GET /` latency is a separate load/reconnect issue. Timing was **not**
+   profiled; treat as ranked hypotheses plus measured structure, not a flamegraph.
+3. **Search is not currently a measured long-task source (P6), but keystrokes
    sit near the one-frame floor** (13–24 ms per keystroke in the old fixture;
    zero >50 ms long tasks; 120 observers). Search observer coverage has a
    correctness gap (U2: after scrolling, only 120/600 items had observers), not
    a proven CPU bottleneck.
-3. **Scroll debug logger has no measured long-task cost (U4)**, but it patches
+4. **Scroll debug logger has no measured long-task cost (U4)**, but it patches
    `Element.prototype` unconditionally on localhost and has zero specs; keep
    it as a hygiene item, not a worker target.
-4. **The runtime path emits continuous events during streaming**, and every
+5. **The runtime path emits continuous events during streaming**, and every
    event currently traverses browser SSE receive → `JSON.parse` → route/guard
    → keyed coalescing/queue → flush → frame content/markdown reconcile on main
    (code-path inventory; timing per event is **not** yet measured).
@@ -160,13 +167,15 @@ code-path inventory, not a CPU flamegraph.
   routing, coalescing, and connection bookkeeping off main should remove
   per-event work from the renderer during agent streaming. Success needs a
   before/after long-task/INP measurement, not just fewer events crossing a
-  counter.
+  counter; coalescing question/session/plugin classes in P0 gives immediate
+  relief and gives the worker phase a clean baseline.
 - **Markdown preparation is a meaningful share of page-mount and long-message
   time.** `markdownToHTML()` regex parsing plus `<template>` parsing and
   recursive sanitization on main is likely expensive for long markdown frames
-  and page loads; page mounts may create dozens of frames in one task. This is
-  a hypothesis until profiled with representative markdown lengths and page
-  counts.
+  and page loads; the renderer currently has no cache/memoization
+  (`ui-lag-extreme-2027-01-01.md`). This is a hypothesis until profiled with
+  representative markdown lengths and page counts; P0 memoization is both a
+  mitigation and a measurement baseline.
 - **Page-source projection/filter on main matters during search/filter
   changes and long-session page loads.** `loadPage()` fetches two raw pages and
   runs projection/filter/thread-render filtering synchronously on main; search
@@ -321,7 +330,9 @@ All worker messages use one small, versioned envelope:
     window, reconnect ladder (rung schedule), stale handshake/stream watchdog;
   - maintain a bounded frame-event map keyed by `sessionID:frameID` (newest
     supersedes) with existing 500-event overflow eviction; coalesce
-    `question.*` rows by id and session/plugin events only where semantics allow;
+    `question.*` rows by id, `session.saved` by session id, and
+    `plugin.changed` by plugin/action signature instead of flushing each one
+    separately;
   - post at most one batch per ~16 ms flush window (timer; main can request
     immediate flush/visibility drain), plus connection status messages.
 - Main sends config snapshots only when changed: `selectedSessionID`,
@@ -434,19 +445,33 @@ These are main-thread fixes that multiply the benefit of every worker phase:
    `MAX_TOTAL_RENDERED_FRAMES` that scrolls to top and back and asserts the DOM
    bound and position preservation. Without this, worker savings are masked by
    43k mounted nodes.
-2. **Replace per-scroll full DOM scans in `kikx-frame-scroll-lock.mjs` /
+2. **Coalesce the uncoalesced runtime event classes.** Question/session/plugin
+   events currently flush per event; coalesce by id/session/action in the same
+   window as frame events (or first in a main-side batch path, then in the P1
+   worker). Preserve ordering and scope semantics; this is the smallest
+   immediate relief for the question-dense live lag report.
+3. **Memoize markdown preparation.** Add a bounded keyed cache for
+   `(frameID/text revision, raw mode)` in `reconcileMarkdown()`/renderer so
+   unchanged frames and repeated text do not re-parse every flush; ensure cache
+   stays bounded and invalidates on mode/text changes. P2's content worker then
+   reuses the same revision keys.
+4. **Add a flush-time/long-task budget spec.** Add a deterministic client or
+   browser-adjacent timing test around `flushFrameRuntimeEvents` so a future
+   regression cannot silently make the UI "laggy" again (the 2027-01-01 report
+   found zero timing/long-task assertions under `spec/client`).
+5. **Replace per-scroll full DOM scans in `kikx-frame-scroll-lock.mjs` /
    `scroll-focus.mjs`.** Cache item indices/heights or use page-level
    intersection data; avoid `querySelectorAll('kikx-frame-item')` plus
    `getBoundingClientRect()` for every item on each scroll frame. Keep layout
    reads on main; the worker can receive measured heights for pure math later.
-3. **Avoid repeated filter normalization.** Normalize `frameFilters` once per
+6. **Avoid repeated filter normalization.** Normalize `frameFilters` once per
    batch/page and pass a normalized predicate/context into
    `frameMatchesWindowFilters`, rather than re-normalizing per frame; keep
    parity with server/client shared predicate tests.
-4. **Fix scroll debug logger hygiene (U4).** Gate prototype patching behind
+7. **Fix scroll debug logger hygiene (U4).** Gate prototype patching behind
    enabled/debug mode and add specs, or keep it out of this campaign as a small
    independent fix; do not mix it into worker migration.
-5. **Search observer coverage (U2)** is correctness, not worker performance:
+8. **Search observer coverage (U2)** is correctness, not worker performance:
    bind observers for every mounted item on query transition; do not pretend a
    worker fixes missing observers.
 
@@ -461,12 +486,15 @@ These are main-thread fixes that multiply the benefit of every worker phase:
 - Re-run the existing hermetic fixture measurement (1200+ frames, streaming
   burst, typing, scroll-to-top-and-back, search/filter) at current HEAD and
   record main-thread long tasks, INP-ish input latency, DOM node counts, and
-  `postMessage` clone latency for realistic batches.
+  `postMessage` clone latency for realistic batches. Include a question-dense
+  7-party synthetic burst modeled on the 2027-01-01 live report so the
+  uncoalesced question/session/plugin path is measured explicitly.
 - Spike worker serving/import path with a no-op module worker in dev Chrome and
   one Node unit harness using a fake port; verify `/client/workers/*` static
   serving and module imports.
-- Land P0 DOM-budget/eviction + scroll-scan experiments (behind tests) before
-  claiming worker wins; record their separate effect.
+- Land P0 immediate-relief/quick-win experiments (page eviction, coalescing
+  question/session/plugin events, markdown memoization, scroll-scan index,
+  flush budget spec) before claiming worker wins; record their separate effect.
 - **Exit:** baseline numbers recorded; the team can say which of parse,
   projection, markdown, DOM apply, and layout dominates.
 
