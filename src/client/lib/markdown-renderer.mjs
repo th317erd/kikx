@@ -52,6 +52,74 @@ const DANGEROUS_TAGS = new Set([
   'style', 'link', 'meta', 'base',
 ]);
 
+// Page remounts and repeated frame updates re-render the same markdown text.
+// Cache the sanitized detached fragment per ownerDocument and clone it on every
+// use so cached nodes are never attached to the live DOM or shared between
+// frames. Bounded by entry count and total source characters.
+const MARKDOWN_FRAGMENT_CACHE_MAX_ENTRIES = 256;
+const MARKDOWN_FRAGMENT_CACHE_MAX_ENTRY_CHARS = 64 * 1024;
+const MARKDOWN_FRAGMENT_CACHE_MAX_TOTAL_CHARS = 1024 * 1024;
+const markdownFragmentCaches = new WeakMap();
+
+function markdownFragmentCacheFor(ownerDocument) {
+  let key = ownerDocument && typeof ownerDocument === 'object' ? ownerDocument : null;
+  if (!key)
+    return null;
+  let cache = markdownFragmentCaches.get(key);
+  if (!cache) {
+    cache = { entries: new Map(), totalChars: 0 };
+    markdownFragmentCaches.set(key, cache);
+  }
+  return cache;
+}
+
+function getCachedMarkdownFragment(ownerDocument, text) {
+  let cache = markdownFragmentCacheFor(ownerDocument);
+  let entry = cache?.entries.get(text);
+  if (!entry)
+    return null;
+  // Refresh insertion order for LRU eviction.
+  cache.entries.delete(text);
+  cache.entries.set(text, entry);
+  return entry.fragment.cloneNode(true);
+}
+
+function cacheMarkdownFragment(ownerDocument, text, fragment) {
+  if (text.length === 0 || text.length > MARKDOWN_FRAGMENT_CACHE_MAX_ENTRY_CHARS)
+    return;
+  let cache = markdownFragmentCacheFor(ownerDocument);
+  if (!cache)
+    return;
+  let existing = cache.entries.get(text);
+  if (existing) {
+    cache.totalChars -= existing.chars;
+    cache.entries.delete(text);
+  }
+  while (
+    cache.entries.size >= MARKDOWN_FRAGMENT_CACHE_MAX_ENTRIES
+    || cache.totalChars + text.length > MARKDOWN_FRAGMENT_CACHE_MAX_TOTAL_CHARS
+  ) {
+    let oldest = cache.entries.keys().next().value;
+    if (oldest === undefined)
+      break;
+    let removed = cache.entries.get(oldest);
+    cache.entries.delete(oldest);
+    cache.totalChars -= removed.chars;
+  }
+  cache.entries.set(text, { fragment, chars: text.length });
+  cache.totalChars += text.length;
+}
+
+export function clearMarkdownFragmentCache(ownerDocument = globalThis.document) {
+  if (ownerDocument && typeof ownerDocument === 'object')
+    markdownFragmentCaches.delete(ownerDocument);
+}
+
+export function markdownFragmentCacheStats(ownerDocument = globalThis.document) {
+  let cache = markdownFragmentCacheFor(ownerDocument);
+  return cache ? { entries: cache.entries.size, chars: cache.totalChars } : { entries: 0, chars: 0 };
+}
+
 export function markdownToHTML(input) {
   if (typeof input !== 'string' || input.length === 0)
     return '';
@@ -137,7 +205,16 @@ function renderBotContentFragment(ownerDocument, input) {
   // splitting the paragraph and leaving the remaining backticks raw. Markdown
   // handles safe inline HTML itself; the resulting fragment is still sanitized
   // by parseHTMLFragment().
-  return parseHTMLFragment(ownerDocument, markdownToHTML(String(input ?? '')));
+  let text = String(input ?? '');
+  let cached = getCachedMarkdownFragment(ownerDocument, text);
+  if (cached)
+    return cached;
+
+  let fragment = parseHTMLFragment(ownerDocument, markdownToHTML(text));
+  // Keep an independent sanitized template in the cache; the caller receives
+  // `fragment` and may attach/mutate it in the live DOM.
+  cacheMarkdownFragment(ownerDocument, text, fragment.cloneNode(true));
+  return fragment;
 }
 
 function parseHTMLFragment(ownerDocument, html) {

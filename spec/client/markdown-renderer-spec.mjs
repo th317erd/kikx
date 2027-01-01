@@ -5,7 +5,7 @@ import test from 'node:test';
 
 import { installDom } from './support/mini-dom.mjs';
 
-import { markdownToHTML, renderMarkdownToElement } from '../../src/client/lib/markdown-renderer.mjs';
+import { markdownToHTML, renderMarkdownToElement, markdownFragmentCacheStats, clearMarkdownFragmentCache } from '../../src/client/lib/markdown-renderer.mjs';
 
 const { document } = installDom();
 
@@ -112,6 +112,28 @@ test('renderMarkdownToElement keeps html-looking text inside inline code as code
   ]);
   assert.equal(element.textContent.includes('`'), false);
   assert.equal(element.querySelector('strong'), null);
+});
+
+test('renderMarkdownToElement caches parsed fragments per document but returns independent nodes', () => {
+  clearMarkdownFragmentCache(document);
+  let source = '## Cached\n\n**same** `text` <script>alert(1)</script>';
+  let first = renderMarkdownToElement(document, source);
+  let second = renderMarkdownToElement(document, source);
+
+  assert.notEqual(first.firstChild, second.firstChild, 'cached fragments must be cloned, not shared');
+  assert.equal(first.textContent, second.textContent);
+  assert.equal(second.querySelector('script'), null, 'cached copy stays sanitized');
+  assert.equal(first.querySelector('strong')?.textContent, 'same');
+  assert.equal(markdownFragmentCacheStats(document).entries, 1);
+});
+
+test('renderMarkdownToElement bounds the markdown fragment cache', () => {
+  clearMarkdownFragmentCache(document);
+  for (let index = 0; index < 300; index++)
+    renderMarkdownToElement(document, `unique markdown ${index}`);
+  let stats = markdownFragmentCacheStats(document);
+  assert.ok(stats.entries <= 256, `entries ${stats.entries}`);
+  assert.ok(stats.chars <= 1024 * 1024, `chars ${stats.chars}`);
 });
 
 test('user-message markdown renders underscore italics and ordered lists', () => {
