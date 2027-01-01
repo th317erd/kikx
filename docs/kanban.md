@@ -51,20 +51,6 @@ investigation.
 
 Analysis complete, durable evidence exists, hand it to an implementation bot.
 
-- **WebWorker P0-A — coalesce question/session/plugin runtime events.** The
-  2027-01-01 extreme-lag report found question/session/plugin runtime events
-  flush per event while only frame events use the keyed coalescing queue
-  (`src/client/components/kikx-runtime-events.mjs`; server coalesce cap
-  `src/server/events.mjs:22`). *Work required:* add bounded coalescing for
-  `question.*` by id, `session.saved` by session id, and `plugin.changed` by
-  plugin/action signature in the main-thread path (preserving ordering, scope
-  filtering, and question draft/answer semantics); add failing-first specs for
-  burst collapse, latest-wins payload, no lost terminal events, and full unit
-  lane. *Evidence:* `docs/reports/ui-lag-extreme-2027-01-01.md` §Diagnosis and
-  §Suggested fix #2; plan
-  `docs/plans/client-webworker-performance-plan.md` §3.1/§5.7. *Gate:* none —
-  owner authorized 2027-01-01 WebWorker performance implementation.
-
 - **WebWorker P0-C — add flush-time/long-task budget spec and opt-in debug
   instrumentation.** The UI lag report found zero timing/long-task assertions
   under `spec/client`; `flushFrameRuntimeEvents` can regress silently. *Work
@@ -429,6 +415,32 @@ Owned, active, no proof landed yet.
 ## 4. SHIPPED — VERIFIED
 
 Proof-linked and done. Nothing here needs picking up.
+
+- **WebWorker P0-A — coalesce question/session/plugin runtime events.** Added
+  `src/client/components/runtime-events-coalesced-queue.mjs`: a hard-bounded
+  (cap 500) keyed queue for `question.*` by question id (batch rows split per
+  id; terminal status takes precedence over a same-window stale open/dismissed
+  event so a close is never lost), `session.saved` by session id, and
+  `plugin.changed` by plugin/action signature. Latest-wins payload moves the key
+  to the back to preserve final-event order; overflow marks authoritative
+  question/session/plugin refresh flags instead of silently dropping rows.
+  `kikx-runtime-events.mjs` now queues these classes into the same animation-frame
+  window as frame events, applies coalesced entries under per-entry containment
+  boundaries, and batches the question/session shell reconcile in first-change
+  order. Added failing-first `spec/client/runtime-events-coalescing-spec.mjs`
+  covering burst collapse, latest-wins, batch split/sibling retention, terminal
+  preservation, deferred scope filtering, relative class order, and cap/overflow
+  refetch for all three classes; updated session-deletion and error-containment
+  specs to drain the frame window explicitly. *Evidence:* commit `828c0805`;
+  `node --test spec/client/runtime-events-coalescing-spec.mjs` 10 pass / 0 fail;
+  targeted `runtime-events-session-deleted-spec`, `runtime-event-failure-spec`,
+  `streaming-render-bound-spec`, `system-settings-plugins-spec`,
+  `frame-render-containment-spec`, `session-scope-leaks-spec` 71 pass / 0 fail;
+  `npm run test:unit` 4824 executed with only 2 pre-existing foreign docs
+  failures (untracked `docs/plans/command-execution-seam-addendum-duplication.md`
+  not indexed in docs/README and tracked `docs/plans/command-execution-seam.md`
+  missing authority banner); zero code/client failures. AGIS beginning/end passes
+  recorded in commit `828c0805`.
 
 - **WebWorker P0-B — memoize sanitized markdown fragments.** Added a bounded
   per-ownerDocument LRU cache in `src/client/lib/markdown-renderer.mjs` keyed by
