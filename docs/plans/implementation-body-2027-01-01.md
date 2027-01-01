@@ -1,5 +1,5 @@
 ---
-title: "Implementation body of work — 2027-01-01: draft-restore guard fix, UI-lag follow-ups, Participants modifier parity (compiled from landed reports + filed feedback)"
+title: "Implementation body of work — 2027-01-01: draft-restore guard fix, UI-lag follow-ups, Participants modifier parity, ShellTool path/CWD correctness (compiled from landed reports + filed feedback)"
 status: current
 doc_type: plan
 date: 2027-01-01
@@ -16,12 +16,14 @@ landing_recommendation: "docs/plans/implementation-body-2027-01-01.md + docs/REA
 # Implementation body of work — 2027-01-01
 
 **What this is.** An ordered package of implementation-ready items compiled from
-sources read first-party this session: the two landed reports
+sources read first-party: the three landed reports
 (`docs/reports/draft-restore-regression-2027-01-01.md` and
-`docs/reports/ui-lag-extreme-2027-01-01.md`, both committed at `70760bac`) and the
-filed Participants-modifier feedback report (`/feedback/feedback-6312d2cf929d6a4982acf9c9.md`,
-via stored output `61604DB5FA735084`). Every anchor below is **quoted from those
-sources, not re-derived** (measurement: direct reads of all three this session).
+`docs/reports/ui-lag-extreme-2027-01-01.md`, both committed at `70760bac`, plus
+`docs/reports/shelltool-cwd-tilde-relative-2027-01-01.md`, committed at
+`2b48935b`) and the filed Participants-modifier feedback report
+(`/feedback/feedback-6312d2cf929d6a4982acf9c9.md`, via stored output
+`61604DB5FA735084`). Every anchor below is **quoted from those sources, not
+re-derived** (measurement: direct reads of them this session).
 
 **What this is NOT.** Implementation itself belongs to the implementation team.
 This package performs zero source edits; it orders, defines done, names proofs,
@@ -36,6 +38,7 @@ verifies, and lands it.
   delta + measurement, not greenfield.
 - **BW-3 third** — *medium* severity, single file + spec, fully self-contained;
   smallest blast radius, ships last.
+- **BW-4 fourth** — core/tools-only and independent of the client items, but user-visible on every Shell path; independent of BW-1/2/3, ships in any slot.
 
 **Env stamp:** `2027-01-01T13:50:46-07:00`, HEAD
 `3867548cba282f9faf5f516d8160b8ff5923665b` == `git ls-remote origin main` (both
@@ -253,17 +256,87 @@ measured this session), staged 0. Note HEAD has moved well past the reports'
 
 ---
 
-## Pending items (join on checkpoint)
+## BW-4 — ShellTool path/CWD correctness: tilde expansion + session-CWD resolution
 
-- **Tilde `~/` + relative path resolution in ShellTool executions** — user verbatim:
-  *"Tilde paths `~/`, and relative paths `src/...` still don't work. All paths
-  should resolve from the CWD. ShellTool executions should always set the current
-  CWD."* Rook's investigation is in flight (focused todo; `/tmp/rook-tilde-path/ISSUE-shelltool-cwd-tilde-relative.md`
-  on checkpoint). **This becomes BW-4** — append it here with the same structure
-  (anchors, DoD, proof, dependencies, blast radius, owner decisions) the moment
-  Rook's checkpoint lands and the coordinator accepts it. Expected blast radius:
-  core/tools (exec spawn sites) — likely server/runtime-side, different owner
-  than BW-1/BW-3.
+- **Source report:** `docs/reports/shelltool-cwd-tilde-relative-2027-01-01.md`
+  (committed `2b48935b`; report env stamp HEAD `b76c47f2`; carries the
+  Coordinator verification note correcting three citations — quote the landed
+  text, not the original `/tmp` draft).
+- **Source anchors (quoted from the landed report):**
+  - Spawn site: `local-command-execution-service.mjs:180-195`
+    `spawnLoginShellCommand` — `spawn(options.shell, ['-lc', ...], { cwd: options.cwd, ... })`
+    at `:184`; a real login shell expands `~` in **command text** only, while
+    the `cwd` option is a raw Node path no shell touches.
+  - Tilde is literal at every path entry point: exec cwd param `normalizeCWD`
+    `:346-355` (`path.resolve(baseCWD, value.trim())`; measured
+    `path.resolve(home, '~/AGENTS.md')` → `/home/wyatt/~/AGENTS.md`), `cwd-set`
+    `resolveRequestedCWD` `src/core/agents/agent-cwd-store.mjs:121-126` with
+    `assertDirectory` `:128-136` rejecting the literal-`~` path, read/write-file
+    `normalizeBaseCwd` + `path.resolve` `src/core/tools/local-file-access-service.mjs:15`/`:53`
+    (measured live: `read-file ~/AGENTS.md` → ENOENT `…/kikx/~/AGENTS.md`).
+    **Zero tilde-expansion code exists anywhere in `src/`** (grep
+    `homedir|~/` = 2 hits, both base-cwd fallbacks).
+  - Relative/explicit cwd: `process-manager.mjs:242-245` early-returns on an
+    explicit `cwd`, then resolves from the service base `os.homedir()` (`:36`)
+    — measured `/home/wyatt/src/core`, **not** the session cwd — contradicting
+    `cwd-set` help (`cwd-tools.mjs:69`) while the exec schema admits the
+    divergence (`exec-tool.mjs:26`).
+  - "CWD never set": server base `src/server/create-server.mjs:149`
+    `options.cwd || KIKX_CWD || os.homedir()` (KIKX_CWD measured unset);
+    `AgentCwdStore.getCWD` returns home with `configured:false` for
+    unconfigured sessions (`agent-cwd-store.mjs:36-54`); **nothing ever
+    auto-sets the session CWD on a ShellTool execution** — only explicit
+    `cwd-set` (`cwd-tools.mjs:54-70`).
+  - Regression history ("still"): `git log -S"os.homedir()"` scoped to
+    `local-command-execution-service.mjs` = exactly one commit `5aed6078`
+    (2026-10-06, "Default the service working directory to the user's home") —
+    cemented home as the unconfigured base, never added expansion;
+    `git log --grep=tilde` = only unrelated commits → **no prior tilde fix
+    exists** (feature never implemented, not a regressed fix).
+  - Spec verdict: session-cwd stickiness PINNED (`session-cwd-stickiness-spec.mjs`
+    7 tests `:57/:74/:103/:112` + anonymous assert `:137`;
+    `web-tools-spec.mjs:711`); **UNHANDLED** — tilde (grep = 0 hits), explicit
+    relative exec cwd from session cwd, first-exec auto-set (no test, no code).
+- **The change (one paragraph):** Implement path-parameter correctness in four
+  ranked steps: (1) a shared `expandTilde(value)` helper applied in
+  `normalizeCWD`, `resolveRequestedCWD`, and `normalizeBaseCwd` (smallest —
+  fixes `~/` in exec cwd, `cwd-set`, and read/write-file paths); (2) resolve an
+  explicit exec `cwd` param against the session CWD before the service base
+  (`process-manager.mjs:242`), aligning behavior with the `cwd-set` help text;
+  (3) auto-set the session CWD on the first ShellTool execution so relative
+  paths and commands resolve from the current CWD as the user expects (owner
+  decision on the default target, below); (4) new spec pins shipped alongside.
+- **Files owned:** `src/core/tools/local-command-execution-service.mjs`,
+  `src/core/tools/process-manager.mjs`, `src/core/agents/agent-cwd-store.mjs`,
+  `src/core/tools/local-file-access-service.mjs` (path/base resolution only);
+  new assertions in `spec/core/tools/` (see proof).
+- **Definition of done:** `~/x` in exec cwd / `cwd-set` / read-file path
+  parameters resolves to `$HOME/x`; an explicit relative exec `cwd` resolves
+  from the session CWD when one is configured; the first ShellTool execution
+  establishes the session CWD per the owner's chosen default; spec suite green.
+- **Required proof:** new/extended assertions in
+  `spec/core/tools/session-cwd-stickiness-spec.mjs` **or** a new spec file —
+  (a) tilde in exec `cwd` + `cwd-set` + read-file path (all three entry
+  points), (b) explicit relative exec `cwd` resolving from the session CWD
+  (currently promised by `cwd-tools.mjs:69`, untested), (c) first-exec
+  auto-set per the owner's default (fails-first: unconfigured session →
+  configured after one exec). Run `node --test` on the touched specs + the
+  docs gate.
+- **Dependencies / ordering:** **independent** of BW-1/BW-2/BW-3 (core/tools +
+  core/agents vs their client files); can ship in any slot. Ordering note:
+  user-visible on every ShellTool call and every path-parameter tool, reported
+  recurring ("still") — placement on the board (see the tilde row in `docs/kanban.md` § 1) is a flagged call.
+- **Blast radius:** server/runtime-side (core/tools + core/agents): every tool
+  execution's spawn cwd and every path-parameter tool — broader than the
+  client-only items above; unconfigured-session behavior changes under fix (3).
+- **Open product decisions (owner):**
+  - Fix #3 default target: project root vs home vs `KIKX_CWD` — determines what
+    an unconfigured session's first ShellTool execution adopts.
+  - Whether fix #2's session-cwd precedence also changes one-off `cwd`
+    overrides in already-configured sessions (behavior change vs help-text
+    alignment).
+
+---
 
 ## Upstream context (already shipped — verify, don't rebuild)
 
@@ -280,7 +353,7 @@ kanban rows `2fd6bbcd`, `0760c621`, `aaf6f2b5`, `07811d88`, `3867548c`,
   lands it) performs zero source edits.
 - **The provider empty-completion investigation** (Zav hand-off, MiMo/Halyard
   lanes) — a separate body of work; not merged here so this package stays tied to
-  the three 2027-01-01 filed/landed defect sources.
+  the four 2027-01-01 filed/landed defect sources.
 - **Anything awaiting the owner decisions listed per item** — those gate their
   items; do not resolve them silently.
 
@@ -289,6 +362,7 @@ kanban rows `2fd6bbcd`, `0760c621`, `aaf6f2b5`, `07811d88`, `3867548c`,
 1. BW-1: clear-intent semantics for draft restore; per-session draft map vs drop-on-switch.
 2. BW-2: eviction policy (hard window vs virtualize); flush-budget pin as hard failure vs soft.
 3. BW-3: tri-state "only" semantics for Ctrl/Cmd+click on a Participants row.
+4. BW-4: auto-set CWD default target (project root vs home vs KIKX_CWD); session-cwd precedence for explicit exec cwd overrides.
 
 ---
 Investigation/compilation only: zero repo file edits; staged 0; porcelain

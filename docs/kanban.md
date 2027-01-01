@@ -438,6 +438,41 @@ Analysis complete, durable evidence exists, hand it to an implementation bot.
   *Gate:* **[OWNER: approval required]** before any src/spec edit — fixes touch
   the agent loop; restart kills in-flight streaming turns.
 
+- **Tilde `~/` stays literal in every path parameter and the session CWD is
+  never auto-set on ShellTool execution — relative `src/...` resolves from
+  HOME, not the CWD.** The spawn uses a real login shell
+  (`src/core/tools/local-command-execution-service.mjs:184`,
+  `spawn(options.shell, ['-lc', …], { cwd: options.cwd, … })`) so `~` expands
+  in *command text* only; every path entry point is a literal `path.resolve`
+  instead — exec cwd `normalizeCWD` `:346-355` (measured →
+  `/home/wyatt/~/AGENTS.md`), `cwd-set` `resolveRequestedCWD`
+  `src/core/agents/agent-cwd-store.mjs:121-126` + `assertDirectory` `:128-136`
+  (rejects the literal-`~` path), read/write-file `normalizeBaseCwd`
+  `src/core/tools/local-file-access-service.mjs:15/:53` (measured live
+  `read-file ~/AGENTS.md` → ENOENT `…/kikx/~/AGENTS.md`) — grep = zero
+  tilde-expansion code in `src/`. Explicit exec `cwd` early-returns
+  `process-manager.mjs:242-245` and resolves from the service base
+  `os.homedir()` (`:36`; measured `/home/wyatt/src/core`), contradicting
+  `cwd-set` help (`cwd-tools.mjs:69`) while the exec schema admits it
+  (`exec-tool.mjs:26`); the default chain `create-server.mjs:149` =
+  `options.cwd || KIKX_CWD` (unset) `|| homedir`, and nothing ever auto-sets
+  the session CWD (`cwd-tools.mjs:54-70`, explicit only). Regression: the one
+  cementing commit `5aed6078` (2026-10-06) made home the base; no prior tilde
+  fix exists (`git log --grep=tilde` = unrelated only) — the feature was never
+  implemented. Spec gap: session-cwd stickiness pinned
+  (`session-cwd-stickiness-spec.mjs:57,74,103,112` + anonymous `:137`;
+  `web-tools-spec.mjs:711`) while tilde, explicit-cwd-from-session-cwd and
+  first-exec auto-set are UNHANDLED (grep = 0). *Work required:* the report's
+  ranked fixes, proposed NOT applied: (1) shared `expandTilde()` in
+  `normalizeCWD` / `resolveRequestedCWD` / `normalizeBaseCwd`; (2) explicit
+  exec `cwd` resolves against the session CWD before the service base;
+  (3) auto-set session CWD on first ShellTool execution; (4) new spec pins for
+  all three. *Evidence:* `docs/reports/shelltool-cwd-tilde-relative-2027-01-01.md`
+  (commit `2b48935b`, gate 8/8, README index line present); plan item BW-4 in
+  `docs/plans/implementation-body-2027-01-01.md` (same commit as this row). *Gate:* **[OWNER: approval required]** before any src/spec edit —
+  fix #3's default target (project root vs home vs `KIKX_CWD`) is the product
+  call, and all three fixes touch core/tools (every tool execution).
+
 ## 2. BLOCKED — OWNER DECISION (Wyatt)
 
 Nothing in this column moves until Wyatt answers.
