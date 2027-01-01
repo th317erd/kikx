@@ -110,15 +110,15 @@ Analysis complete, durable evidence exists, hand it to an implementation bot.
   sanitize contract) into a content-prep WebWorker returning safe HTML (main
   keeps final sanitization/allowlist in this phase) with per-frame
   revision/latest-wins cancellation, bounded cache, small-text sync/fallback,
-  and no DOM clearing on stale/late results. Also add a bounded main-side
-  `(frameID/text revision, rawMode)` memoization so repeated flushes skip
-  re-parse/rebuild. Preserve exact rendered output, DOM node identity, focus,
-  scroll, and user drafts. Add markdown parity corpus, stale/fallback tests,
-  and long-markdown page-mount measurement. *Evidence:* plan §5.4/§6 Phase 3;
-  `markdown-renderer.mjs` (723 lines, no memoization),
-  `kikx-frame-item-content.mjs:94`, `ui-lag-extreme-2027-01-01.md` suspect #5.
-  *Gate:* none — owner authorized 2027-01-01 WebWorker performance
-  implementation.
+  and no DOM clearing on stale/late results. Main-side sanitized fragment
+  memoization already landed at `ea65b288` (bounded per-document cache); build
+  the worker contract on that cache key and do not duplicate it. Preserve exact
+  rendered output, DOM node identity, focus, scroll, and user drafts. Add
+  markdown parity corpus, stale/fallback tests, and long-markdown page-mount
+  measurement. *Evidence:* plan §5.4/§6 Phase 3;
+  `markdown-renderer.mjs` (now memoized), `kikx-frame-item-content.mjs:94`,
+  `ui-lag-extreme-2027-01-01.md` suspect #5. *Gate:* none — owner authorized
+  2027-01-01 WebWorker performance implementation.
 
 - **WebWorker P2-B — content worker for bash highlight tokens and large tool
   output JSON.** Offload `syntax-highlight.mjs` tokenization to return
@@ -429,6 +429,21 @@ Owned, active, no proof landed yet.
 ## 4. SHIPPED — VERIFIED
 
 Proof-linked and done. Nothing here needs picking up.
+
+- **WebWorker P0-B — memoize sanitized markdown fragments.** Added a bounded
+  per-ownerDocument LRU cache in `src/client/lib/markdown-renderer.mjs` keyed by
+  exact markdown source (`markdownToHTML` + template parse + `sanitizeRenderedNode`
+  output); each render clones the sanitized detached fragment so cached nodes are
+  never attached to live DOM or shared across frames. Cache is bounded by 256
+  entries / 64 KiB per entry / 1 MiB total source chars and exposes
+  `clearMarkdownFragmentCache`/`markdownFragmentCacheStats`. Added reuse,
+  independent-node, sanitization, and bound tests. *Evidence:* commit
+  `ea65b288`; targeted `markdown-renderer-spec` + `raw-markdown-mode-spec` +
+  `frame-item-stability-spec` 34 pass / 0 fail; isolated worktree at `2dd3c886`
+  with only these files copied: `AEOR_WEB_COMPONENTS_DIR=/home/wyatt/Projects/aeor-web-components
+  npm run test:unit` -> 4815 pass / 2 fail (only pre-existing foreign
+  `docs/plans/command-execution-seam*.md` documentation-gate failures) / 34
+  skipped. Worker P2-A builds on this cache contract.
 
 - **Guided compaction `/compact <guide>` — mandate-first prompt pinned, guide persisted and surfaced, queued during in-flight passes (residuals (a)/(b)/(c) + spec pin + duplicate queued-guide row).**
   Owner answer Q1 (2026-12-29) authorized proceeding and superseded the older
