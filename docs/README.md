@@ -157,6 +157,7 @@ roadmap item is shipped.
 - [System Settings shell + Xenocept plugin parity](./plans/system-settings-xenocept-plugins-campaign.md)
 - [Client user-state integrity](./plans/client-user-state-integrity.md)
 - [Client targeted-update layer](./plans/client-targeted-update-layer.md)
+- [Client off-main-thread performance campaign (WebWorkers)](./plans/client-webworker-performance-plan.md)
 - [UserMessage delivery status](./plans/user-message-delivery-status.md)
 - [Agentic scripts campaign](./plans/agentic-scripts-campaign.md)
 - [Agentic scripting — structured todo-list scripts (Vision campaign)](./plans/agentic-scripting-vision-todos.md)
