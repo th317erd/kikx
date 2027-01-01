@@ -82,11 +82,16 @@ test('content-prep module worker returns parity markdown and disabled path falls
 
     let result = await page.evaluate(async () => {
       let { markdownToHTML } = await import('/src/client/lib/markdown-parser.mjs');
+      let { tokenizeBash } = await import('/src/client/lib/bash-tokenizer.mjs');
       let { renderMarkdownPreparedToElement } = await import('/src/client/lib/markdown-renderer.mjs');
       let {
+        clearContentPrepCache,
+        requestBashPreparation,
         requestMarkdownPreparation,
+        requestToolOutputPreparation,
         resetContentPrepClient,
       } = await import('/src/client/lib/content-prep-client.mjs');
+      let { formatToolOutputText } = await import('/src/client/lib/content-prep-service.mjs');
       let { createWorkerClient } = await import('/src/client/lib/worker-client.mjs');
 
       let blocks = [];
@@ -119,17 +124,42 @@ test('content-prep module worker returns parity markdown and disabled path falls
         key: 'content:fallback',
         revision: 1,
       });
+
+      let longBash = 'if true; then echo "$HOME" 42 # note\nfi\n'.repeat(120);
+      let bashStarted = performance.now();
+      let preparedBash = await requestBashPreparation(longBash, { key: 'content:bash-smoke', revision: 1 });
+      let bashMs = performance.now() - bashStarted;
+      let expectedTokens = tokenizeBash(longBash);
+      clearContentPrepCache();
+      let disabledBash = await requestBashPreparation(longBash, { client: disabledClient });
+
+      let longJSON = JSON.stringify({ items: Array.from({ length: 400 }, (_, index) => ({ index, label: `value-${index}` })) });
+      let jsonStarted = performance.now();
+      let preparedJSON = await requestToolOutputPreparation(longJSON, 'json', { key: 'content:json-smoke', revision: 1 });
+      let jsonMs = performance.now() - jsonStarted;
+      clearContentPrepCache();
+      let disabledJSON = await requestToolOutputPreparation(longJSON, 'json', { client: disabledClient });
       disabledClient.terminate();
+      resetContentPrepClient();
 
       return {
         expectedMatches: prepared.html === expected,
         fallbackMatches: fallback.html === expected,
         fallbackFlag: prepared.fallback === true || fallback.fallback === true,
+        bashMatches: preparedBash.tokens.length === expectedTokens.length
+          && preparedBash.tokens.every((token, index) => token.text === expectedTokens[index].text && token.className === expectedTokens[index].className),
+        bashFallbackMatches: disabledBash.fallback === true
+          && disabledBash.tokens.map((token) => token.text).join('') === longBash,
+        jsonMatches: preparedJSON.text === formatToolOutputText(longJSON, 'json'),
+        jsonFallbackMatches: disabledJSON.fallback === true
+          && disabledJSON.text === formatToolOutputText(longJSON, 'json'),
         identityPreserved,
         heading,
         bodyNodeCount: first.querySelectorAll('strong, a').length,
         workerMs,
         mountMs,
+        bashMs,
+        jsonMs,
       };
     });
 
@@ -137,11 +167,17 @@ test('content-prep module worker returns parity markdown and disabled path falls
     assert.equal(result.expectedMatches, true, 'real content-prep worker HTML equals pure markdownToHTML');
     assert.equal(result.fallbackMatches, true, 'disabled worker falls back to main parser output');
     assert.equal(result.fallbackFlag, true);
+    assert.equal(result.bashMatches, true, 'real content-prep worker bash tokens match main tokenizer');
+    assert.equal(result.bashFallbackMatches, true, 'disabled worker bash path falls back to main tokenizer');
+    assert.equal(result.jsonMatches, true, 'real content-prep worker JSON formatting matches main formatter');
+    assert.equal(result.jsonFallbackMatches, true, 'disabled worker JSON path falls back to main formatter');
     assert.equal(result.identityPreserved, true, 'cached fragments clone into independent DOM nodes');
     assert.equal(result.heading, 'Section 0');
     assert.ok(result.bodyNodeCount >= 160);
     assert.ok(result.workerMs < 4000, `browser worker markdown preparation bounded (${result.workerMs.toFixed(1)}ms)`);
     assert.ok(result.mountMs < 4000, `long-markdown mount bounded (${result.mountMs.toFixed(1)}ms)`);
+    assert.ok(result.bashMs < 4000, `browser bash tokenization bounded (${result.bashMs.toFixed(1)}ms)`);
+    assert.ok(result.jsonMs < 4000, `browser JSON formatting bounded (${result.jsonMs.toFixed(1)}ms)`);
   } finally {
     await browser?.close();
     await server.close();

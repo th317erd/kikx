@@ -4,9 +4,18 @@ import { elements, ReactiveState, $, cleanupBindings } from '../../lib/aeor-ui.m
 
 const { div, span, strong, p, pre, code, details, summary } = elements;
 
-import { highlightBashInto } from '../syntax-highlight.mjs';
+import { highlightBashDescriptorsInto, highlightBashInto } from '../syntax-highlight.mjs';
+import {
+  getCachedBashTokens,
+  getCachedToolOutputText,
+  isContentPrepWorkerAvailable,
+  shouldUseBashWorker,
+  shouldUseToolOutputWorker,
+} from '../../lib/content-prep-client.mjs';
 import { readFileRangeLabel } from '../tool-frame-summary.mjs';
 import { realizeNode, replaceInto, placeIfChanged, swapText, sameShape } from './tool-use-patch.mjs';
+import { formatBytes, formatJSON, parseToolOutput } from './tool-output-format.mjs';
+import { prepareBashTokens, prepareToolOutputText } from './tool-content-prep.mjs';
 const DEFAULT_OUTPUT_READ_BYTES = 128 * 1024;
 
 
@@ -319,8 +328,27 @@ export class ToolUse extends HTMLElement {
   }
 
   renderOutput(output) {
+    let rawJSON = String(output?.content ?? '');
+    if (
+      output?.format === 'json'
+      && shouldUseToolOutputWorker(rawJSON)
+      && isContentPrepWorkerAvailable()
+    ) {
+      let cached = getCachedToolOutputText(rawJSON, 'json');
+      if (cached != null)
+        return this.renderPlainOutput(cached, output);
+      let rendered = this.renderPlainOutput(rawJSON, output);
+      let codeNode = rendered.querySelector('.kikx-tool-card__preview code');
+      this._prepareToolOutputText(rawJSON, codeNode);
+      return rendered;
+    }
+
     let content = parseToolOutput(output);
     return this.renderPlainOutput(typeof content === 'string' ? content : formatJSON(content), output);
+  }
+
+  _prepareToolOutputText(rawJSON, codeNode) {
+    prepareToolOutputText(this, rawJSON, codeNode, () => this._patch?.());
   }
 
   renderPlainOutput(text, output) {
@@ -419,14 +447,30 @@ export class ShellToolUse extends ToolUse {
   }
 
   renderCodeSection(label, text) {
+    let raw = String(text ?? '');
     let codeNode = document.createElement('code');
-    highlightBashInto(codeNode, String(text ?? ''));
+    if (shouldUseBashWorker(raw) && isContentPrepWorkerAvailable()) {
+      let cached = getCachedBashTokens(raw);
+      if (cached)
+        highlightBashDescriptorsInto(codeNode, cached);
+      else {
+        // Plain text until the worker returns descriptors; never innerHTML.
+        codeNode.textContent = raw;
+        this._prepareBashTokens(label, raw, codeNode);
+      }
+    } else {
+      highlightBashInto(codeNode, raw);
+    }
     let preNode = pre.class('kikx-tool-card__preview').build(document);
     preNode.appendChild(codeNode);
     return div.class('kikx-tool-output__section')(
       div.class('kikx-tool-output__section-label')(label),
       preNode,
     ).build(document);
+  }
+
+  _prepareBashTokens(label, text, codeNode) {
+    prepareBashTokens(this, label, text, codeNode, () => this._patch?.());
   }
 }
 
@@ -743,46 +787,6 @@ export class ExecReadUse extends ProcessToolUse {}
 export class ExecGrepUse extends ProcessToolUse {}
 
 export class ExecKillUse extends ProcessToolUse {}
-
-function parseToolOutput(output = {}) {
-  if (output.format !== 'json')
-    return output.content || '';
-
-  try {
-    return JSON.parse(output.content || 'null');
-  } catch (_error) {
-    return output.content || '';
-  }
-}
-
-function formatJSON(value) {
-  try {
-    return JSON.stringify(value ?? {}, null, 2);
-  } catch (_error) {
-    return String(value);
-  }
-}
-
-function formatBytes(value) {
-  let bytes = Number(value);
-  if (!Number.isFinite(bytes) || bytes <= 0)
-    return '';
-
-  if (bytes < 1024)
-    return `${Math.trunc(bytes)} B`;
-
-  let units = [ 'KB', 'MB', 'GB' ];
-  let current = bytes;
-  let unit = 'B';
-  for (let candidate of units) {
-    current /= 1024;
-    unit = candidate;
-    if (current < 1024)
-      break;
-  }
-
-  return `${current.toFixed(current < 10 ? 1 : 0)} ${unit}`;
-}
 
 function plainSpan(text) {
   let node = document.createElement('span');
