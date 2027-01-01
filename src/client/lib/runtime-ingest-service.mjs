@@ -119,20 +119,27 @@ export function createRuntimeIngestService(options = {}) {
       },
     });
 
+    let requestResync = () => {
+      // The worker owns the gap flag, but main owns the resync itself. Notify
+      // once per gap (and clear the worker flag) so every later event cannot
+      // re-request the same resync in a loop; if main's resync fails, main's
+      // own noteRuntimeEvent-equivalent retries on the next live batch.
+      if (adapter)
+        adapter._runtimeEventsResyncNeeded = false;
+      postEvent('runtime.status', { status: raw.status, kind: raw.kind, action: 'resync' });
+    };
+
     let next = {
       _state: state,
       isConnected: true,
       _runtimeEventsDispatch: (event) => handleRawEvent(event),
       _onRuntimeEventsOpen: () => {
-        let reopened = next._runtimeEventsOpenedOnce === true;
+        // onRuntimeEventsOpen handles the reopened callback itself; do not
+        // post a second resync for the same open.
         onRuntimeEventsOpen(next);
-        if (reopened)
-          postEvent('runtime.status', { status: raw.status, kind: raw.kind, action: 'resync' });
       },
       _onRuntimeEventsError: (event) => onRuntimeEventsError(next, event),
-      _onRuntimeEventsReconnect: () => {
-        postEvent('runtime.status', { status: raw.status, kind: raw.kind, action: 'resync' });
-      },
+      _onRuntimeEventsReconnect: requestResync,
     };
     return next;
   }

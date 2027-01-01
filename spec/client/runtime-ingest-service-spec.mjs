@@ -230,6 +230,49 @@ test('runtime-ingest service posts parse errors and handles request control enve
   }
 });
 
+test('runtime-ingest service posts one resync per gap, not one per event after the gap', async () => {
+  FakeEventSource.instances = [];
+  globalThis.EventSource = FakeEventSource;
+  let { service, posted, flushScheduled } = makeService();
+  let resyncRequests = () => statuses(posted).filter((entry) => entry.payload.action === 'resync').length;
+  try {
+    service.start({ visible: false });
+    source().emit('open');
+    await settle();
+    assert.equal(resyncRequests(), 0, 'first open is covered by initial loads');
+
+    // A closed stream marks a gap. Every later event must not re-request the
+    // same resync until another reconnect actually happens.
+    source().readyState = FakeEventSource.CLOSED;
+    source().emit('error');
+    for (let index = 0; index < 5; index += 1) {
+      source().emitEvent('frame.updated', {
+        type: 'frame.updated',
+        sessionID: 's1',
+        frame: { id: `gap-${index}`, type: 'AgentMessage', content: { text: `event ${index}` } },
+      });
+    }
+    await settle();
+    assert.equal(resyncRequests(), 1, 'post-gap events share one resync request');
+
+    // Re-opening is one new gap notification, not two (onRuntimeEventsOpen calls
+    // the reconnect hook itself) and subsequent events stay quiet again.
+    source().emit('open');
+    for (let index = 0; index < 5; index += 1) {
+      source().emitEvent('frame.updated', {
+        type: 'frame.updated',
+        sessionID: 's1',
+        frame: { id: `reopen-${index}`, type: 'AgentMessage', content: { text: `reopen ${index}` } },
+      });
+    }
+    await settle();
+    flushScheduled();
+    assert.equal(resyncRequests(), 2, 'one resync on the error gap, one on re-open');
+  } finally {
+    service.stop();
+  }
+});
+
 test('runtime-ingest heartbeat seq window detects a dead subscription behind healthy heartbeats', async () => {
   FakeEventSource.instances = [];
   globalThis.EventSource = FakeEventSource;

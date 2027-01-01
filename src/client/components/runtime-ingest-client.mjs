@@ -92,6 +92,16 @@ function handleWorkerMessage(app, message) {
         dispatchParsedRuntimeEvent(app, data);
       applyRuntimeWorkerRefresh(app, payload.refresh || {});
     }, { eventCount: events.length });
+    // Main owns the resync retry flag for the worker path (just as the main
+    // EventSource path retries on the next live event via noteRuntimeEvent).
+    // Retrying here prevents a failed catch-up from staying stale until the
+    // next manual reconnect without turning every event into a new resync.
+    if (app._runtimeEventsResyncNeeded && !app._runtimeEventsResyncInFlight
+      && typeof app._onRuntimeEventsReconnect === 'function') {
+      guardClientOperation('kikx-runtime-events.workerResyncRetry', () => app._onRuntimeEventsReconnect(), {
+        eventCount: events.length,
+      });
+    }
     return;
   }
 

@@ -201,6 +201,17 @@ test('connectRuntimeEventsViaWorker sends config, applies worker batches, and sy
   assert.equal(app._state.framesBySessionID.s1.length, 1);
   assert.equal(app._state.framesBySessionID.s1[0].content.text, 'worker needle frame');
 
+  // A failed worker-path resync retries on the next live batch, matching the
+  // main connection's noteRuntimeEvent behavior; it must not wait for another
+  // manual reconnect.
+  app._runtimeEventsResyncNeeded = true;
+  fake.client.onEvent(createWorkerEnvelope('event', 'runtime.batch', {
+    events: [],
+    refresh: { questions: false, sessions: false, plugins: false, sessionIDs: [] },
+  }));
+  assert.equal(app.resyncCalls, 2, 'a live worker batch retries a failed resync');
+  app._runtimeEventsResyncNeeded = false;
+
   fake.client.onEvent(createWorkerEnvelope('event', 'runtime.error', {
     eventType: 'message',
     dataPreview: '{bad',
