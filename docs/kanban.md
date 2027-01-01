@@ -65,21 +65,6 @@ Analysis complete, durable evidence exists, hand it to an implementation bot.
   *Gate:* none — owner authorized 2027-01-01 WebWorker performance
   implementation. Depends on P1-A.
 
-- **WebWorker P2-A — markdown preparation worker + bounded memoization.**
-  Move pure markdown parse/prep (`markdown-renderer.mjs:markdownToHTML` and
-  sanitize contract) into a content-prep WebWorker returning safe HTML (main
-  keeps final sanitization/allowlist in this phase) with per-frame
-  revision/latest-wins cancellation, bounded cache, small-text sync/fallback,
-  and no DOM clearing on stale/late results. Main-side sanitized fragment
-  memoization already landed at `ea65b288` (bounded per-document cache); build
-  the worker contract on that cache key and do not duplicate it. Preserve exact
-  rendered output, DOM node identity, focus, scroll, and user drafts. Add
-  markdown parity corpus, stale/fallback tests, and long-markdown page-mount
-  measurement. *Evidence:* plan §5.4/§6 Phase 3;
-  `markdown-renderer.mjs` (now memoized), `kikx-frame-item-content.mjs:94`,
-  `ui-lag-extreme-2027-01-01.md` suspect #5. *Gate:* none — owner authorized
-  2027-01-01 WebWorker performance implementation.
-
 - **WebWorker P2-B — content worker for bash highlight tokens and large tool
   output JSON.** Offload `syntax-highlight.mjs` tokenization to return
   `{text,className}` descriptors (main creates text/span nodes, never HTML),
@@ -389,6 +374,28 @@ Owned, active, no proof landed yet.
 ## 4. SHIPPED — VERIFIED
 
 Proof-linked and done. Nothing here needs picking up.
+
+- **WebWorker P2-A — content-prep markdown worker + revision-safe apply.**
+  Split the pure parser into `markdown-parser.mjs` / `markdown-string-tags.mjs`
+  / `markdown-escape.mjs` (markdown-renderer keeps DOM sanitizer/render/cache,
+  now 234 lines, and re-exports `markdownToHTML` + cache helpers unchanged).
+  Added `content-prep-service.mjs` + `content-prep-worker.mjs` handling
+  `content.markdown` (rendered/raw), and `content-prep-client.mjs` adapter with
+  `MARKDOWN_WORKER_MIN_CHARS=400`, `?workers=off`/feature detection, latest-wins
+  revisions, timeout/error/unavailable fallback to main `markdownToHTML`.
+  Added `renderMarkdownPreparedToElement` reusing the P0-B fragment cache keyed
+  by exact source text and still running main DOM allowlist sanitization.
+  Wired `kikx-frame-item-content` markdown build/reconcile: small/raw/worker-off
+  stay sync; large rendered text requests worker, keeps existing content
+  node/children while pending, ignores stale/closed/mode-changed results, then
+  swaps only children preserving content node identity, focus/scroll, drafts,
+  and search highlight. Added parity corpus, stale/fallback/no-clear item specs,
+  bounded long-markdown mount measurement, and real Chromium content-prep worker
+  smoke/fallback test. *Evidence:* commit `06d1dcef`; targeted 44/44 pass;
+  Playwright content-prep-worker-playwright 1/1 in real Chromium;
+  `npm run test:unit` 4847 executed with only 2 pre-existing foreign docs-gate
+  failures and zero code/client failures. AGIS beginning/end passes recorded in
+  commit `06d1dcef`.
 
 - **WebWorker P1-A — pure runtime pipeline extraction + worker client harness.**
   Added DOM-free `src/client/lib/runtime-event-pipeline.mjs` (parse, single
