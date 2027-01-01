@@ -51,20 +51,6 @@ investigation.
 
 Analysis complete, durable evidence exists, hand it to an implementation bot.
 
-- **WebWorker P1-A — extract pure runtime pipeline and build worker client
-  harness/feature flag.** Extract `parse → route-decision → coalesce → queue`
-  from `kikx-runtime-events.mjs`/`kikx-app-helpers.mjs` into DOM-free pure
-  modules runnable on main and in a module worker; add
-  `src/client/lib/worker-client.mjs` (envelope, request/reply, latest-wins
-  cancellation, bounded queue, feature detection, error fallback,
-  `?workers=off` A/B switch) plus a fake-port unit harness and browser worker
-  smoke/fallback test. Do not move `app._state`; preserve existing main-path
-  behavior and specs. *Evidence:* plan §5.2/§6 Phase 1 and
-  `docs/reports/sse-frame-webworker-2026-12-30.md` worker constraints; existing
-  SSE specs `stream-failure-mid-burst-spec.mjs`,
-  `runtime-events-heartbeat-seq-spec.mjs`. *Gate:* none — owner authorized
-  2027-01-01 WebWorker performance implementation.
-
 - **WebWorker P1-B — implement runtime-ingest WebWorker with main fallback.**
   Build on P1-A: module worker owns SSE EventSource/fetch-stream, JSON parse,
   classification, keyed frame coalescing (existing 500 cap + newest-wins),
@@ -403,6 +389,24 @@ Owned, active, no proof landed yet.
 ## 4. SHIPPED — VERIFIED
 
 Proof-linked and done. Nothing here needs picking up.
+
+- **WebWorker P1-A — pure runtime pipeline extraction + worker client harness.**
+  Added DOM-free `src/client/lib/runtime-event-pipeline.mjs` (parse, single
+  `classifyRuntimeEvent` route decision now used by main dispatch, frame key,
+  bounded keyed coalescing queue moved from the deleted component module);
+  `kikx-app-helpers.mjs` re-exports parse helpers for existing importers. Added
+  `worker-protocol.mjs` (v1 envelope + feature/`?workers=off` detection + error
+  type) and `worker-client.mjs` (lazy worker spawn, request/reply correlation,
+  per-key latest-wins revision cancellation with control cancel, bounded
+  priority-aware pending queue, worker error/error-response/timeout fallback,
+  teardown cleanup). Added `src/client/workers/noop-worker.mjs` echo module
+  worker, fake `MessagePort` harness, pipeline/client unit specs, and real
+  Chromium Playwright smoke/fallback spec. App state stayed on main and existing
+  main-path/SSE specs remain green. *Evidence:* commit `bd354d36`; targeted
+  pipeline/worker-client/runtime/SSE/perf matrix 49/49; Playwright
+  `worker-client-playwright.mjs` 1/1 in real Chromium; `npm run test:unit` 4842
+  executed with only the 2 pre-existing foreign docs-gate failures and zero
+  code/client failures. AGIS beginning/end passes recorded in commit `bd354d36`.
 
 - **WebWorker P0-C — flush-time budget spec + opt-in debug instrumentation.**
   Added `src/client/lib/perf-telemetry.mjs` with `FRAME_FLUSH_BUDGET_MS` (16.7),
