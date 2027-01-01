@@ -65,18 +65,6 @@ Analysis complete, durable evidence exists, hand it to an implementation bot.
   *Gate:* none — owner authorized 2027-01-01 WebWorker performance
   implementation. Depends on P1-A.
 
-- **WebWorker P2-B — content worker for bash highlight tokens and large tool
-  output JSON.** Offload `syntax-highlight.mjs` tokenization to return
-  `{text,className}` descriptors (main creates text/span nodes, never HTML),
-  and large stored-output `JSON.parse`/pretty-format in
-  `tool-renderers/tool-use-base.mjs:291,747-758`; keep truncation/byte-range
-  semantics and sync fallback, request only above measured size thresholds,
-  latest-wins/cancel per tool output, bounded cache. Add token/text parity,
-  large-output tests, fallback tests, and focused browser/unit timing checks.
-  *Evidence:* plan §5.4/§6 Phase 3; `syntax-highlight.mjs:16,69`,
-  `tool-use-base.mjs:291,747,758`. *Gate:* none — owner authorized 2027-01-01
-  WebWorker performance implementation.
-
 - **The U1 scroll-budget enforcement has zero spec coverage —
   it can be deleted silently.** Live proof it is load-bearing: the ui-perf
   report's own no-query N=1200 gesture now settles at 840 items / 7-of-10 pages
@@ -374,6 +362,27 @@ Owned, active, no proof landed yet.
 ## 4. SHIPPED — VERIFIED
 
 Proof-linked and done. Nothing here needs picking up.
+
+- **WebWorker P2-B — bash token descriptors + large tool-output JSON worker.**
+  Added pure `bash-tokenizer.mjs` returning `{text,className}` descriptors;
+  `syntax-highlight.mjs` now builds text/span nodes from descriptors (never
+  HTML) and exposes `highlightBashDescriptorsInto`. Extended content-prep
+  worker/client with `content.bash` and `content.tool-output` requests:
+  `formatToolOutputText` mirrors main JSON parse/pretty-format scalar/null/
+  invalid parity; `BASH_WORKER_MIN_CHARS=512`, `TOOL_OUTPUT_WORKER_MIN_CHARS=4096`,
+  bounded 64-entry/256KiB LRU cache for tokens/formatted output, latest-wins/
+  stale/fallback behavior. `ShellToolUse.renderCodeSection` and
+  `ToolUse.renderOutput(JSON)` offload above threshold, keep plain/raw text
+  while pending, preserve code-node identity when mounted, rebuild from cache
+  after same-shape patches discard a node, and keep truncation notices intact.
+  Extracted `tool-output-format.mjs` + `tool-content-prep.mjs` so tool-use-base
+  stays under the 800-line cap (795). Added parity/stale/fallback/cache/timing
+  spec + real Chromium worker bash/JSON parity/fallback/timing coverage.
+  *Evidence:* commit `ac0e6529`; targeted 68/68 pass; Playwright content-prep
+  worker smoke 1/1 in real Chromium; `npm run test:unit` 4853 executed with only
+  the 2 pre-existing foreign docs-gate failures (first full run additionally hit
+  unrelated flaky process-manager shutdown timing; isolated rerun 7/7 pass).
+  AGIS beginning/end passes recorded in commit `ac0e6529`.
 
 - **WebWorker P2-A — content-prep markdown worker + revision-safe apply.**
   Split the pure parser into `markdown-parser.mjs` / `markdown-string-tags.mjs`
