@@ -19,6 +19,7 @@ export const RUNTIME_EVENT_TYPES = [
   'connected',
   'heartbeat',
   'session.saved',
+  'plugin.changed',
   'frame.added',
   'frame.updated',
   'frame.phantom',

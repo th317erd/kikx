@@ -82,7 +82,15 @@ function dispatchRuntimeEvent(app, event) {
     return;
   }
 
-  let data = parsed.data;
+  dispatchParsedRuntimeEvent(app, parsed.data);
+}
+
+// P1-B: the runtime-ingest worker already parsed (and partially coalesced) the
+// SSE payloads; main applies each parsed data object through the same route
+// decisions/state/DOM path as the main-thread fallback, so behavior matches.
+export function dispatchParsedRuntimeEvent(app, data) {
+  if (!data || typeof data !== 'object')
+    return;
 
   // Every delivered (non-heartbeat) event widens the detector's window that
   // evaluateHeartbeatSeq compares against the server's emitted-event seq.
@@ -417,6 +425,35 @@ function drainCoalescedRuntimeRefresh(app) {
   }
 
   if (flags.plugins)
+    applyRuntimePluginChanged(app, { pluginID: null, action: null });
+}
+
+// P1-B worker batch overflow/refresh fallback: the worker's bounded maps can drop
+// events just like main's; re-fetch the authoritative data per class.
+export function applyRuntimeWorkerRefresh(app, refresh = {}) {
+  let sessionIDs = Array.isArray(refresh?.sessionIDs) ? refresh.sessionIDs : [];
+  for (let sessionID of sessionIDs) {
+    if (!sessionID)
+      continue;
+    guardClientOperation('kikx-runtime-events.workerDroppedSession', () => {
+      app._loadFrames?.(sessionID, { merge: true });
+    }, { sessionID });
+  }
+  if (refresh?.questions) {
+    guardClientOperation('kikx-runtime-events.workerQuestionsRefresh', () => {
+      if (typeof app._loadQuestions === 'function')
+        void app._loadQuestions();
+      else
+        void fetchQuestions(app);
+    });
+  }
+  if (refresh?.sessions) {
+    guardClientOperation('kikx-runtime-events.workerSessionsRefresh', () => {
+      if (typeof app._loadSessions === 'function')
+        void app._loadSessions();
+    });
+  }
+  if (refresh?.plugins)
     applyRuntimePluginChanged(app, { pluginID: null, action: null });
 }
 

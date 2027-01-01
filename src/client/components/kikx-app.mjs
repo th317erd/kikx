@@ -92,6 +92,10 @@ import {
 } from './kikx-data.mjs';
 import { fetchQuestions } from './kikx-runtime-events.mjs';
 import {
+  connectRuntimeEventsViaWorker,
+  disconnectRuntimeIngestWorker,
+} from './runtime-ingest-client.mjs';
+import {
   connectRuntimeEvents,
   disconnectRuntimeEvents,
   flushFrameRuntimeEvents,
@@ -304,8 +308,14 @@ export class KikxApp extends HTMLElement {
     this._buildFrameThread = () => buildFrameThread(this);
     this._createChatViewElement = (frames, mode = 'full') => createChatViewElement(this, frames, mode);
     this._createFrameItemElement = (frame) => createFrameItemElement(this, frame);
-    this._connectRuntimeEvents = () => connectRuntimeEvents(this);
-    this._disconnectRuntimeEvents = () => disconnectRuntimeEvents(this);
+    this._connectRuntimeEvents = () => {
+      if (!connectRuntimeEventsViaWorker(this))
+        connectRuntimeEvents(this);
+    };
+    this._disconnectRuntimeEvents = () => {
+      disconnectRuntimeIngestWorker(this);
+      disconnectRuntimeEvents(this);
+    };
     this._onRuntimeEventsOpen = () => onRuntimeEventsOpen(this);
     this._onRuntimeEventsReconnect = () => resyncAfterRuntimeEventsReconnect(this);
     this._onRuntimeEventsError = (event) => onRuntimeEventsError(this, event);

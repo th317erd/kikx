@@ -55,6 +55,7 @@ export class WorkerClient {
     this.defaultTimeoutMs = nonNegativeNumber(options.timeoutMs, 0);
     this.defaultFallback = typeof options.fallback === 'function' ? options.fallback : null;
     this.onError = typeof options.onError === 'function' ? options.onError : null;
+    this.onEvent = typeof options.onEvent === 'function' ? options.onEvent : null;
     this._scope = scope;
     this._enabled = options.enabled !== false && workersEnabledByQuery(search);
     this._createWorker = typeof options.createWorker === 'function' ? options.createWorker : null;
@@ -322,6 +323,13 @@ export class WorkerClient {
   _handleMessage(message) {
     if (!isWorkerEnvelope(message))
       return false;
+
+    if (message.kind === 'event') {
+      try {
+        this.onEvent?.(message);
+      } catch {}
+      return true;
+    }
 
     if (message.kind !== 'response' && message.kind !== 'error')
       return false;
