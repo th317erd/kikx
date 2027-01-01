@@ -80,6 +80,59 @@ the manager streams to files. Each decision is defensible — but the fact that
 the code needs comments saying *who wins* means the contract is not expressed in
 types or in one place.
 
+## 2a. Shell portability — a confirmed defect, not a smell
+
+Found while reviewing the executor, and recorded separately because it is a bug
+rather than a design question.
+
+**Today the exec tool is Unix-only in practice**, whatever the platform:
+
+- `create-server.mjs` constructs `LocalCommandExecutionService` with **no `shell`
+  option**, so the constructor falls back to `ambient.SHELL || '/bin/bash'`.
+- `spawnLoginShellCommand()` hardcodes `spawn(shell, [ '-lc', command ])`; `-lc`
+  is a bash/sh convention.
+- On Windows, `SHELL` is normally unset, so the tool would try to execute
+  `/bin/bash` (absent) with an invalid flag. The failure is at spawn time, so
+  every command fails, not just unusual ones.
+- `ProcessManager` already branches on `process.platform === 'win32'` for signal
+  handling, so the surrounding code contemplated Windows — the executor simply
+  never followed.
+
+**Consequence for the accounts work:** per-bot identities in a Linux container are
+unaffected (the container always runs bash, including on a Windows host). The
+*host install* is the case that needs a platform-aware shell, because a
+non-container install must use PowerShell or `cmd` on Windows and bash on Unix.
+
+**What it needs**
+
+A shell descriptor resolved from the platform, not a hardcoded flag:
+
+| platform | argv | startup files |
+| --- | --- | --- |
+| Unix | `[shell, '-lc', command]` | login profile (`/etc/profile`, then `~/.profile` / `~/.bash_profile`) |
+| Windows / PowerShell | `[pwsh, '-NoLogo', '-Command', command]` | `$PROFILE` unless `-NoProfile` |
+| Windows / cmd | `[cmd, '/d', '/c', command]` | `AutoRun` from the registry |
+
+Expose it as a small contract — `startup: 'login' | 'none'` — mapped per platform,
+with `login` the default on Unix, and `none` available because a startup file is
+arbitrary code executed before every command.
+
+**Acceptance tests**
+
+1. On Unix, a command runs through a login shell and sees `~/.profile` exports.
+2. `startup: 'none'` runs without loading profile files on the same platform.
+3. On Windows the tool uses the platform shell — no attempt to execute
+   `/bin/bash`, and no `-lc` flag reaches PowerShell or `cmd`.
+4. The configured shell path is reported in the exec result, so a wrong shell is
+   visible rather than guessed.
+5. Container images are unaffected: bash remains the shell inside the image even
+   when the host is Windows.
+
+**Note on layering:** with no host-targeted execution (see the accounts plan), only
+one layer of startup files runs — the container account's. An earlier draft of
+this design had two (container profile, then remote login profile over SSH); that
+subtlety disappears once a bot reaches the host by running `ssh` itself.
+
 ## 3. What not to change
 
 - **Do not** make `ExecTool` polymorphic or plugin-overridable for this. The
