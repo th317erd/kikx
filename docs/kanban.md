@@ -319,8 +319,6 @@ Analysis complete, durable evidence exists, hand it to an implementation bot.
   (see SHIPPED); the index still lists the remaining rows.
 - **Coordination wakes fire but never start a worker turn (`SystemHandoff` → zero agent frames) — the wake→turn conversion path is unpinned.** Six dispatched wake chains + 1 `kick` in session `d222c4ab` produced **0 worker-authored frames for 7 of 8 agents** (authorID search with the coordinator's own ID as negative control, 13–148 hits vs 7×0), all sitting `activeRun:false` ≥46 min after their `SystemHandoff` frames read `scheduledStatus: fired` with `wokeAgentIDs` receipts claiming delivery — while the provider path is healthy (two independent `POST /api/generate` runs exit 0, `{"response":"OK"}`, 273–995 ms; `agent-list` all `enabled:true`; none suspended). No spec pins wake→turn conversion, so five identical re-dispatches failed with every gate green, and the one agent that ever converted hit two explicit `provider finished without producing a response` exits. *Work required:* log each leg of the wake path (handoff persisted → start-turn scheduled → loop entered → first model call), turn every null exit into a named warning (as S9 did for background-tool wakes), and pin wake→turn with a failing-first behavioural spec (wake → bounded agent-authored frame, negative control: no wake → no frame); read the empty-completion row and the dispatch-outage row first — same silent-end family. *Evidence:* `docs/reports/2026-12-31-agent-wake-turn-conversion-failure.md` (full repro + hypothesis table + recommended instrumentation); /feedback `77f26b9ada6bc3143c61d84d`, `f321eb65ebc0c0d9db6c22f7`, `adfcc48a364a5c9c864b612b`; session `d222c4ab` transcript (all fired handoffs, wake receipts, zero-frame searches, both generation tests). *Gate:* **[OWNER: approval required]** before any src/spec edit — root cause not yet pinned to `file:line` by design; step 1 of the report's investigation plan names the first decisive experiment.
 
-## ROW 1 (BW-1)
-
 - **The second draft-restore path runs inside `afterRender` and restores composer
   text with NONE of the guards the activation path has — sent or wrong-session
   text re-enters the composer.** The unguarded path
@@ -349,8 +347,6 @@ Analysis complete, durable evidence exists, hand it to an implementation bot.
   `06588361`). *Gate:* **[OWNER: approval required]** — two product decisions:
   clear-intent semantics (rebuild wipe vs deliberate clear vs send-cleanup), and
   per-session draft map vs drop-on-switch.
-
-## ROW 2 (BW-2)
 
 - **Extreme UI lag has five measured suspects and ZERO timing pins — the
   WebWorker series moved compute off-thread but mounted DOM still accumulates
@@ -385,8 +381,6 @@ Analysis complete, durable evidence exists, hand it to an implementation bot.
   **[OWNER: approval required]** — eviction policy (hard window vs virtualize)
   and flush-budget pin (hard spec failure vs soft, P0-C is opt-in today).
 
-## ROW 3 (BW-3)
-
 - **The Participants popup ignores every key modifier the Filter menu honors —
   Ctrl/Cmd "only" and Shift set-toggle never fire on participant rows.** Filter
   contract: `src/client/components/kikx-frame-filter-popup.mjs:413-424`
@@ -410,8 +404,6 @@ Analysis complete, durable evidence exists, hand it to an implementation bot.
   plan item BW-3 (commit `06588361`). *Gate:* **[OWNER: approval required]** —
   tri-state "only" semantics (does Ctrl/Cmd+click pin a specific state?) is a
   product call the filed report explicitly flags.
-
-## ROW 4 (BW-5 — provider empty-completion)
 
 - **A provider turn that yields only phantom previews then `stop` emits NO
   terminal, so "Agent provider finished without producing a response" fires
