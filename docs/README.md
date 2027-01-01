@@ -308,3 +308,4 @@ Historical, evidence, and superseded plans:
 - [Extreme UI lag — discriminated suspects: main-thread SSE flush × render-volume amplification, 2027-01-01](./reports/ui-lag-extreme-2027-01-01.md)
 - [Provider empty completion — break-after-phantom emits no terminal so the dangling-placeholder detector fires outside the retry ladder, 2027-01-01](./reports/provider-empty-completion-2027-01-01.md)
 - [ISSUE — Provider empty completion: break-after-phantom emits no terminal, dangling-placeholder detector fires outside the retry ladder, 2027-01-01](./reports/provider-empty-completion-issue-2027-01-01.md)
+- [Tilde ~/ and relative src/... paths fail in tool path parameters — no expansion anywhere, session CWD never auto-set for ShellTool, 2027-01-01](./reports/shelltool-cwd-tilde-relative-2027-01-01.md)
