@@ -51,18 +51,6 @@ investigation.
 
 Analysis complete, durable evidence exists, hand it to an implementation bot.
 
-- **WebWorker P0-C — add flush-time/long-task budget spec and opt-in debug
-  instrumentation.** The UI lag report found zero timing/long-task assertions
-  under `spec/client`; `flushFrameRuntimeEvents` can regress silently. *Work
-  required:* add deterministic timing-budget coverage around
-  `flushFrameRuntimeEvents`/runtime batch apply (using injected clock/scheduler
-  seams where needed), plus opt-in debug marks/counters for runtime dispatch,
-  page projection, markdown render, and DOM apply without production overhead;
-  keep specs bounded and cleanup-safe. *Evidence:*
-  `docs/reports/ui-lag-extreme-2027-01-01.md` §Spec coverage verdict and
-  §Suggested fix #5; plan §6 Phase 0/§7. *Gate:* none — owner authorized
-  2027-01-01 WebWorker performance implementation.
-
 - **WebWorker P1-A — extract pure runtime pipeline and build worker client
   harness/feature flag.** Extract `parse → route-decision → coalesce → queue`
   from `kikx-runtime-events.mjs`/`kikx-app-helpers.mjs` into DOM-free pure
@@ -415,6 +403,27 @@ Owned, active, no proof landed yet.
 ## 4. SHIPPED — VERIFIED
 
 Proof-linked and done. Nothing here needs picking up.
+
+- **WebWorker P0-C — flush-time budget spec + opt-in debug instrumentation.**
+  Added `src/client/lib/perf-telemetry.mjs` with `FRAME_FLUSH_BUDGET_MS` (16.7),
+  bounded per-phase counters (`count/totalMs/maxMs/lastMs/overBudget`) for
+  `runtime.dispatch`, `runtime.flush`, `page.projection`, `markdown.render`, and
+  `dom.apply`, optional `performance.mark/measure` while enabled, an injected
+  clock seam for deterministic specs, and `globalThis.kikxPerf` installed only
+  while enabled. Debug Mode (`readDebugMode`/`setDebugMode`) toggles it; when off,
+  the span fast path performs no clock/performance work (pinned by spec).
+  Instrumented `onRuntimeEvent`, `flushFrameRuntimeEvents` (budget-checked batch
+  apply), `projectFrameMessages` in `kikx-thread-page-source.mjs`,
+  `renderMarkdownToElement`, and `KikxChatView.syncFrames`. Extracted the
+  P0-B markdown fragment cache to `markdown-fragment-cache.mjs` (re-exported) so
+  `markdown-renderer.mjs` stayed under the 800-line hard cap (800 -> 739).
+  Added bounded/cleanup-safe `spec/client/perf-instrumentation-spec.mjs`
+  covering disabled fast path, injected-clock dispatch/flush timings, flush
+  budget overrun, per-phase counters, Debug Mode toggle, and cleanup. *Evidence:*
+  commit `731eeae7`; `node --test spec/client/perf-instrumentation-spec.mjs` 5/5;
+  targeted 9-spec matrix 69/69; `npm run test:unit` 4830 executed with only the 2
+  pre-existing foreign docs-gate failures and zero code/client failures. AGIS
+  beginning/end passes recorded in commit `731eeae7`.
 
 - **WebWorker P0-A — coalesce question/session/plugin runtime events.** Added
   `src/client/components/runtime-events-coalesced-queue.mjs`: a hard-bounded
