@@ -14,6 +14,15 @@ import { refreshSubSessionCards } from './kikx-sub-session-frame.mjs';
 import { pruneMissingSessionsFromStack } from './kikx-navigation.mjs';
 import { CONNECTED_STATUS, evaluateHeartbeatSeq, setConnectionStatus } from './runtime-events-connection.mjs';
 import { frameMatchesWindowFilters } from '../../shared/frame-window-filters.mjs';
+import {
+  hasPendingCoalescedRuntimeEvents,
+  isCoalescedRuntimeEventType,
+  queueCoalescedRuntimeEvent,
+  takeCoalescedRuntimeRefreshFlags,
+  takePendingCoalescedRuntimeEvents,
+} from './runtime-events-coalesced-queue.mjs';
+
+export { MAX_PENDING_COALESCED_RUNTIME_EVENTS } from './runtime-events-coalesced-queue.mjs';
 
 export {
   CONNECTED_STATUS,
@@ -108,36 +117,14 @@ function dispatchRuntimeEvent(app, event) {
   // next visit. Own actions fetch twice (self-refresh + this event) — bounded,
   // harmless, and the S2 visibility fallback stays untouched.
   if (data.type === 'plugin.changed') {
-    guardClientOperation('kikx-runtime-events.pluginChanged', () => {
-      void refreshPluginsData(app);
-    }, { pluginID: data.pluginID ?? null, action: data.action ?? null });
+    queueCoalescedRuntimeEvent(app, data);
+    scheduleFrameRuntimeFlush(app);
     return;
   }
 
   if (data.type === 'session.saved' && data.session?.id) {
-    let wasListed = (app._state.sessionIDs || []).includes(data.session.id);
-    upsertSession(data.session, app._state);
-    // A soft delete performed in another tab arrives as session.saved with a
-    // deletedAt stamp. upsertSession removes the id; the navigation stack (and
-    // the address bar) still point at it, so prune before rendering or this tab
-    // would show a thread for a card that no longer exists.
-    if (isDeletedSession(data.session)) {
-      // Keep the "show deleted" bucket current so the eye reveals the card.
-      recordDeletedSession(data.session, app._state);
-      if (wasListed)
-        pruneMissingSessionsFromStack(app);
-    } else {
-      // A live save proves the session is not deleted (e.g. a restore in another
-      // tab); drop any stale deleted-bucket entry.
-      forgetDeletedSession(data.session.id, app._state);
-    }
-
-    guardClientOperation('kikx-runtime-events.subSessionSession', () => {
-      refreshSubSessionCards(app, app._state, data.session.id);
-    }, { sessionID: data.session.id });
-
-    if (!app._syncSessionShell())
-      app._requestRender();
+    queueCoalescedRuntimeEvent(app, data);
+    scheduleFrameRuntimeFlush(app);
     return;
   }
 
@@ -149,9 +136,12 @@ function dispatchRuntimeEvent(app, event) {
   // Ask-user questions (plan §6.7). These arrive live when the event stream was
   // already connected; the Inbox still fetches on connect because the server
   // keeps no replay buffer (plan §6.6). Routing them through the questions model
-  // keeps the badge and the list consistent with one another.
+  // keeps the badge and the list consistent with one another. P0-A: question
+  // events now share the frame coalescing window so a burst updates each id
+  // once instead of invoking the shell reconcile per event.
   if (data.type === 'question.asked' || data.type === 'question.answered' || data.type === 'question.updated') {
-    applyRuntimeQuestionEvent(app, data);
+    queueCoalescedRuntimeEvent(app, data);
+    scheduleFrameRuntimeFlush(app);
     return;
   }
 
@@ -166,6 +156,40 @@ function dispatchRuntimeEvent(app, event) {
   // Unknown event types are intentionally ignored. Re-rendering the whole app for
   // an event we do not understand is never correct, and it is exactly the kind of
   // blanket rebuild that can freeze the UI.
+}
+
+function applyRuntimePluginChanged(app, data) {
+  guardClientOperation('kikx-runtime-events.pluginChanged', () => {
+    void refreshPluginsData(app);
+  }, { pluginID: data?.pluginID ?? null, action: data?.action ?? null });
+}
+
+function applyRuntimeSessionSavedState(app, data) {
+  if (!data?.session?.id)
+    return false;
+
+  let wasListed = (app._state.sessionIDs || []).includes(data.session.id);
+  upsertSession(data.session, app._state);
+  // A soft delete performed in another tab arrives as session.saved with a
+  // deletedAt stamp. upsertSession removes the id; the navigation stack (and
+  // the address bar) still point at it, so prune before rendering or this tab
+  // would show a thread for a card that no longer exists.
+  if (isDeletedSession(data.session)) {
+    // Keep the "show deleted" bucket current so the eye reveals the card.
+    recordDeletedSession(data.session, app._state);
+    if (wasListed)
+      pruneMissingSessionsFromStack(app);
+  } else {
+    // A live save proves the session is not deleted (e.g. a restore in another
+    // tab); drop any stale deleted-bucket entry.
+    forgetDeletedSession(data.session.id, app._state);
+  }
+
+  guardClientOperation('kikx-runtime-events.subSessionSession', () => {
+    refreshSubSessionCards(app, app._state, data.session.id);
+  }, { sessionID: data.session.id });
+
+  return true;
 }
 
 // Reading `event.type` can itself throw on a poisoned payload; the diagnostic
@@ -255,7 +279,10 @@ function scheduleFrameRuntimeFlush(app) {
     return;
 
   app._frameRuntimeFlushScheduled = true;
-  scheduleAnimationFrame(app._flushFrameRuntimeEvents);
+  let flush = typeof app._flushFrameRuntimeEvents === 'function'
+    ? app._flushFrameRuntimeEvents
+    : () => flushFrameRuntimeEvents(app);
+  scheduleAnimationFrame(flush);
 }
 
 function markSessionForRefresh(app, sessionID) {
@@ -359,11 +386,79 @@ export function flushFrameRuntimeEvents(app) {
     guardClientOperation('kikx-runtime-events.flush', () => {
       processFrameRuntimeEvents(app);
     });
+    processCoalescedRuntimeEvents(app);
     drainFrameRuntimeRefresh(app);
+    drainCoalescedRuntimeRefresh(app);
   } finally {
-    if (app._pendingFrameRuntimeEvents?.length > 0 && !app._frameRuntimeFlushScheduled)
+    let framesPending = Array.isArray(app._pendingFrameRuntimeEvents) && app._pendingFrameRuntimeEvents.length > 0;
+    if ((framesPending || hasPendingCoalescedRuntimeEvents(app)) && !app._frameRuntimeFlushScheduled)
       scheduleFrameRuntimeFlush(app);
   }
+}
+
+function processCoalescedRuntimeEvents(app) {
+  let events = takePendingCoalescedRuntimeEvents(app);
+  if (events.length === 0)
+    return;
+
+  let sessionChanged = false;
+  let questionChanged = false;
+  let shellSyncOrder = [];
+  for (let data of events) {
+    guardClientOperation('kikx-runtime-events.dispatch', () => {
+      if (isCoalescedRuntimeEventType(data?.type)) {
+        if (data.type === 'plugin.changed') {
+          applyRuntimePluginChanged(app, data);
+        } else if (data.type === 'session.saved') {
+          if (applyRuntimeSessionSavedState(app, data)) {
+            if (!sessionChanged)
+              shellSyncOrder.push('session');
+            sessionChanged = true;
+          }
+        } else if (applyRuntimeQuestionEventState(app, data)) {
+          if (!questionChanged)
+            shellSyncOrder.push('question');
+          questionChanged = true;
+        }
+      }
+    }, { eventType: data?.type ?? null });
+  }
+
+  for (let kind of shellSyncOrder) {
+    guardClientOperation('kikx-runtime-events.dispatch', () => {
+      if (kind === 'session') {
+        if (!app._syncSessionShell())
+          app._requestRender();
+      } else if (!app._syncQuestionShell()) {
+        app._requestRender();
+      }
+    }, { eventType: kind === 'session' ? 'session.saved' : 'question' });
+  }
+}
+
+// Overflow fallbacks: if the bounded queue ever had to drop events, re-fetch the
+// authoritative data for that class so nothing silently disappears.
+function drainCoalescedRuntimeRefresh(app) {
+  let flags = takeCoalescedRuntimeRefreshFlags(app);
+
+  if (flags.questions) {
+    guardClientOperation('kikx-runtime-events.questionsRefresh', () => {
+      if (typeof app._loadQuestions === 'function')
+        void app._loadQuestions();
+      else
+        void fetchQuestions(app);
+    });
+  }
+
+  if (flags.sessions) {
+    guardClientOperation('kikx-runtime-events.sessionsRefresh', () => {
+      if (typeof app._loadSessions === 'function')
+        void app._loadSessions();
+    });
+  }
+
+  if (flags.plugins)
+    applyRuntimePluginChanged(app, { pluginID: null, action: null });
 }
 
 // W8: when the tab comes back to the foreground, flush whatever is still queued
@@ -401,7 +496,9 @@ export function uninstallFrameRuntimeVisibilityDrain(app) {
 }
 
 function processFrameRuntimeEvents(app) {
-  let events = app._pendingFrameRuntimeEvents.splice(0);
+  let events = Array.isArray(app._pendingFrameRuntimeEvents)
+    ? app._pendingFrameRuntimeEvents.splice(0)
+    : [];
   app._pendingFrameRuntimeEventKeys = new Map();
   if (events.length === 0)
     return;
@@ -496,9 +593,20 @@ function processFrameRuntimeEvents(app) {
 // row this tab shows must land); an unknown owner drops, like a scoped fetch
 // would never have returned it (see session-scope.mjs for both rules).
 export function applyRuntimeQuestionEvent(app, data) {
+  if (applyRuntimeQuestionEventState(app, data)) {
+    // A terminal event used to clear the answer draft right here — which threw
+    // away text the user was still typing the moment an agent revoked or another
+    // user answered (owner rule 3, rework #3). Drafts now die with RETIREMENT:
+    // `retireExpiredQuestionRows` clears them once the grace window runs out.
+    if (!app._syncQuestionShell())
+      app._requestRender();
+  }
+}
+
+function applyRuntimeQuestionEventState(app, data) {
   let state = app._state;
   if (!state?.questionsState)
-    return;
+    return false;
 
   let payload = data;
   let scope = getScopeSessionID(state);
@@ -523,7 +631,7 @@ export function applyRuntimeQuestionEvent(app, data) {
     ));
 
     if (allowed.length === 0)
-      return;
+      return false;
 
     payload = Array.isArray(data.questions)
       ? { ...data, questions: allowed }
@@ -531,14 +639,7 @@ export function applyRuntimeQuestionEvent(app, data) {
   }
 
   applyQuestionEvent(state.questionsState, { type: data.type, payload });
-
-  // A terminal event used to clear the answer draft right here — which threw
-  // away text the user was still typing the moment an agent revoked or another
-  // user answered (owner rule 3, rework #3). Drafts now die with RETIREMENT:
-  // `retireExpiredQuestionRows` clears them once the grace window runs out.
-
-  if (!app._syncQuestionShell())
-    app._requestRender();
+  return true;
 }
 
 /**

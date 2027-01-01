@@ -14,7 +14,7 @@ register(new URL('./support/frame-item-loader.mjs', import.meta.url).href, impor
 
 installDom();
 
-const { onRuntimeEvent } = await import('../../src/client/components/kikx-runtime-events.mjs');
+const { flushFrameRuntimeEvents, onRuntimeEvent } = await import('../../src/client/components/kikx-runtime-events.mjs');
 const { parseRuntimeEvent } = await import('../../src/client/components/kikx-app-helpers.mjs');
 const { createSessionStateSnapshot } = await import('../../src/client/state/session-state-utils.mjs');
 const { clearRecentErrors, listRecentErrors } = await import('../../src/client/lib/error-boundary.mjs');
@@ -136,6 +136,7 @@ test('a throwing session shell sync is reported and does not stop the batch', ()
       type: 'session.saved',
       data: JSON.stringify({ type: 'session.saved', session: { id: 's2', title: 'Two' } }),
     });
+    flushFrameRuntimeEvents(app);
   }));
 
   assert.ok(

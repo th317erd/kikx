@@ -18,7 +18,7 @@ register(new URL('./support/frame-item-loader.mjs', import.meta.url).href, impor
 const { document } = installDom();
 globalThis.document = document;
 
-const { onRuntimeEvent } = await import('../../src/client/components/kikx-runtime-events.mjs');
+const { flushFrameRuntimeEvents, onRuntimeEvent } = await import('../../src/client/components/kikx-runtime-events.mjs');
 const { createSessionStateSnapshot, mergeSessions, upsertSessionState } = await import('../../src/client/state/session-state-utils.mjs');
 
 function createApp(state) {
@@ -61,6 +61,7 @@ test('session.saved with deletedAt removes the card from state', () => {
   let app = createApp(state);
 
   onRuntimeEvent(app, sessionEvent({ ...session, deletedAt: '2026-10-06T00:00:00.000Z' }));
+  flushFrameRuntimeEvents(app);
 
   assert.deepEqual(state.sessionIDs, []);
   assert.equal(state.sessionDetailsByID.s1, undefined);
@@ -75,6 +76,7 @@ test('session.saved with deletedAt prunes the deleted session from the stack', (
   let app = createApp(state);
 
   onRuntimeEvent(app, sessionEvent({ ...session, deletedAt: '2026-10-06T00:00:00.000Z' }));
+  flushFrameRuntimeEvents(app);
 
   assert.deepEqual(state.navigationStack, [ { sessionID: null, collapsed: true } ]);
   assert.equal(state.selectedSessionID, '');
@@ -91,6 +93,7 @@ test('a normal session.saved for a live session does not prune the stack', () =>
   let app = createApp(state);
 
   onRuntimeEvent(app, sessionEvent({ id: 's2', title: 'Two renamed' }));
+  flushFrameRuntimeEvents(app);
 
   assert.deepEqual(state.sessionIDs, [ 's1', 's2' ]);
   assert.deepEqual(state.navigationStack, [
@@ -107,6 +110,7 @@ test('a deleted session that was never listed is a no-op', () => {
   let app = createApp(state);
 
   onRuntimeEvent(app, sessionEvent({ id: 'ghost', deletedAt: '2026-10-06T00:00:00.000Z' }));
+  flushFrameRuntimeEvents(app);
 
   assert.deepEqual(state.sessionIDs, [ 's1' ]);
   assert.deepEqual(state.navigationStack, [
