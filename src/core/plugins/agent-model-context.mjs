@@ -22,6 +22,7 @@ import {
   buildStartBrief,
 } from './agent-script-template.mjs';
 import { COMMUNICATION_CONTRACT_LINES, SYSTEM_INVARIANT_LINES } from './agent-precepts.mjs';
+import { stripLegacyToolCallMarkup } from '../../shared/legacy-tool-call-markup.mjs';
 
 export { isCompactionFrame } from '../frames/frame-types/frame-type-helpers.mjs';
 
@@ -56,6 +57,14 @@ export function frameToModelTurn(frame, options = {}) {
   let turn = typed.toAgentMessage(options);
   if (!turn || typeof turn.content !== 'string')
     return turn;
+
+  if (turn.role === 'assistant' && turn.content.trim() !== '') {
+    let cleaned = stripLegacyToolCallMarkup(turn.content);
+    if (cleaned.trim() === '')
+      return null;
+    if (cleaned !== turn.content)
+      turn = { ...turn, content: cleaned };
+  }
 
   // A frame may carry an audit tail alongside its text - an edited message keeps the
   // original and appends what changed. The type owns the base rendering, and the tail is

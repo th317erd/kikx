@@ -51,6 +51,19 @@ test('frameToModelTurn maps an own AgentMessage to assistant and another agent t
   assert.match(other.content, /<agent-message source="agent_2" display-name="Mr\. Bennett">theirs<\/agent-message>/);
 });
 
+test('frameToModelTurn strips legacy XML tool-call markup from own assistant turns', () => {
+  let raw = '<tool_call><function=end-turn><parameter=reason>blocked</parameter><parameter=summary>Blocked.</end-turn>\n\n<details>Evidence.</details>';
+  let turn = frameToModelTurn(
+    { id: 'f1', type: 'AgentMessage', authorID: 'agent_1', content: { text: raw } },
+    { currentAgentID: 'agent_1' },
+  );
+  assert.equal(turn.role, 'assistant');
+  assert.match(turn.content, /Blocked\./);
+  assert.match(turn.content, /Evidence\./);
+  for (let tag of [ '<tool_call>', '<function=', '<parameter', '</end-turn>' ])
+    assert.ok(!turn.content.includes(tag), `history must not replay ${tag}`);
+});
+
 test('frameToModelTurn maps a CommandResult to a user turn', () => {
   let turn = frameToModelTurn({ id: 'f1', type: 'CommandResult', content: { text: 'ok' } });
   assert.deepEqual(turn, { role: 'user', content: '[System command result]\nok' });
