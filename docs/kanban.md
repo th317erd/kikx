@@ -51,6 +51,87 @@ investigation.
 
 Analysis complete, durable evidence exists, hand it to an implementation bot.
 
+- **WebWorker P0-A — coalesce question/session/plugin runtime events.** The
+  2027-01-01 extreme-lag report found question/session/plugin runtime events
+  flush per event while only frame events use the keyed coalescing queue
+  (`src/client/components/kikx-runtime-events.mjs`; server coalesce cap
+  `src/server/events.mjs:22`). *Work required:* add bounded coalescing for
+  `question.*` by id, `session.saved` by session id, and `plugin.changed` by
+  plugin/action signature in the main-thread path (preserving ordering, scope
+  filtering, and question draft/answer semantics); add failing-first specs for
+  burst collapse, latest-wins payload, no lost terminal events, and full unit
+  lane. *Evidence:* `docs/reports/ui-lag-extreme-2027-01-01.md` §Diagnosis and
+  §Suggested fix #2; plan
+  `docs/plans/client-webworker-performance-plan.md` §3.1/§5.7. *Gate:* none —
+  owner authorized 2027-01-01 WebWorker performance implementation.
+
+- **WebWorker P0-C — add flush-time/long-task budget spec and opt-in debug
+  instrumentation.** The UI lag report found zero timing/long-task assertions
+  under `spec/client`; `flushFrameRuntimeEvents` can regress silently. *Work
+  required:* add deterministic timing-budget coverage around
+  `flushFrameRuntimeEvents`/runtime batch apply (using injected clock/scheduler
+  seams where needed), plus opt-in debug marks/counters for runtime dispatch,
+  page projection, markdown render, and DOM apply without production overhead;
+  keep specs bounded and cleanup-safe. *Evidence:*
+  `docs/reports/ui-lag-extreme-2027-01-01.md` §Spec coverage verdict and
+  §Suggested fix #5; plan §6 Phase 0/§7. *Gate:* none — owner authorized
+  2027-01-01 WebWorker performance implementation.
+
+- **WebWorker P1-A — extract pure runtime pipeline and build worker client
+  harness/feature flag.** Extract `parse → route-decision → coalesce → queue`
+  from `kikx-runtime-events.mjs`/`kikx-app-helpers.mjs` into DOM-free pure
+  modules runnable on main and in a module worker; add
+  `src/client/lib/worker-client.mjs` (envelope, request/reply, latest-wins
+  cancellation, bounded queue, feature detection, error fallback,
+  `?workers=off` A/B switch) plus a fake-port unit harness and browser worker
+  smoke/fallback test. Do not move `app._state`; preserve existing main-path
+  behavior and specs. *Evidence:* plan §5.2/§6 Phase 1 and
+  `docs/reports/sse-frame-webworker-2026-12-30.md` worker constraints; existing
+  SSE specs `stream-failure-mid-burst-spec.mjs`,
+  `runtime-events-heartbeat-seq-spec.mjs`. *Gate:* none — owner authorized
+  2027-01-01 WebWorker performance implementation.
+
+- **WebWorker P1-B — implement runtime-ingest WebWorker with main fallback.**
+  Build on P1-A: module worker owns SSE EventSource/fetch-stream, JSON parse,
+  classification, keyed frame coalescing (existing 500 cap + newest-wins),
+  question/session/plugin coalescing, reconnect ladder, watchdog and
+  heartbeat-sequence window; posts bounded batches/status to main, which keeps
+  authoritative state, typing deferral, DOM apply, and `syncFrameThread`. Main
+  sends visibility/filter/scope snapshots; preserve existing EventSource
+  injection seams and behavior; worker unavailable/error falls back to main.
+  Add worker protocol tests, burst/typing/visibility browser tests, and full
+  unit lane. *Evidence:* plan §5.3/§6 Phase 2;
+  `docs/reports/sse-frame-webworker-2026-12-30.md` full inventory/constraints.
+  *Gate:* none — owner authorized 2027-01-01 WebWorker performance
+  implementation. Depends on P1-A.
+
+- **WebWorker P2-A — markdown preparation worker + bounded memoization.**
+  Move pure markdown parse/prep (`markdown-renderer.mjs:markdownToHTML` and
+  sanitize contract) into a content-prep WebWorker returning safe HTML (main
+  keeps final sanitization/allowlist in this phase) with per-frame
+  revision/latest-wins cancellation, bounded cache, small-text sync/fallback,
+  and no DOM clearing on stale/late results. Also add a bounded main-side
+  `(frameID/text revision, rawMode)` memoization so repeated flushes skip
+  re-parse/rebuild. Preserve exact rendered output, DOM node identity, focus,
+  scroll, and user drafts. Add markdown parity corpus, stale/fallback tests,
+  and long-markdown page-mount measurement. *Evidence:* plan §5.4/§6 Phase 3;
+  `markdown-renderer.mjs` (723 lines, no memoization),
+  `kikx-frame-item-content.mjs:94`, `ui-lag-extreme-2027-01-01.md` suspect #5.
+  *Gate:* none — owner authorized 2027-01-01 WebWorker performance
+  implementation.
+
+- **WebWorker P2-B — content worker for bash highlight tokens and large tool
+  output JSON.** Offload `syntax-highlight.mjs` tokenization to return
+  `{text,className}` descriptors (main creates text/span nodes, never HTML),
+  and large stored-output `JSON.parse`/pretty-format in
+  `tool-renderers/tool-use-base.mjs:291,747-758`; keep truncation/byte-range
+  semantics and sync fallback, request only above measured size thresholds,
+  latest-wins/cancel per tool output, bounded cache. Add token/text parity,
+  large-output tests, fallback tests, and focused browser/unit timing checks.
+  *Evidence:* plan §5.4/§6 Phase 3; `syntax-highlight.mjs:16,69`,
+  `tool-use-base.mjs:291,747,758`. *Gate:* none — owner authorized 2027-01-01
+  WebWorker performance implementation.
+
 - **The U1 scroll-budget enforcement has zero spec coverage —
   it can be deleted silently.** Live proof it is load-bearing: the ui-perf
   report's own no-query N=1200 gesture now settles at 840 items / 7-of-10 pages

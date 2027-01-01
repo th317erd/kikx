@@ -23,13 +23,17 @@ keywords: [plan, client, performance, webworker, off-main-thread, sse, markdown,
 The UI performance problem is real, but the evidence does **not** support
 treating a single WebWorker migration as the whole fix.
 
-- **Measured dominant symptom:** on a 1,200-frame session the mounted DOM grew
-  from 480 items / 17,495 nodes / 52,909 px at boot to **1,200 items / 43,426
-  nodes / 214,076 px** after one scroll to the top and back, and never came
-  down (`docs/reports/2026-12-27-ui-perf-measurements.md`, U1). Page eviction is
-  implemented but only called at pin-to-latest moments, not on the scroll path.
-  A worker cannot remove DOM nodes, layout, paint, or the main-thread `querySelector`
-  / `getBoundingClientRect` scans over that mounted set.
+- **Measured/implemented history (U1):** the 2026-12-27 measurement reached
+  **1,200 items / 43,426 nodes / 214,076 px** after one scroll to the top and
+  back. The current tree now has a passive, rAF-throttled scroll budget listener
+  (`src/client/components/scroll-view-performance.mjs:11`) calling
+  `_enforceLoadedPageBudget(center)` on center-page changes; the kanban record
+  reports a subsequent N=1200 live gesture settling at 840 items / 7-of-10 pages
+  with 21 real evictions. **Its behavioural spec coverage is still missing**
+  (`spec/` grep for `_enforceLoadedPageBudget` = 0, kanban READY row), so the
+  baseline must verify the enforcement and a failing-first spec must pin it. A
+  worker still cannot remove DOM/layout/paint or the main-thread
+  `querySelector` / `getBoundingClientRect` scans over mounted items.
 - **Measured code-path inventory:** every SSE event, JSON parse, route,
   coalesce, queue decision, and DOM reconciliation currently runs on the UI
   thread. There is no browser worker, bundler, or worker message protocol in
@@ -130,14 +134,18 @@ code-path inventory, not a CPU flamegraph.
 
 ### 3.1 Measured bottlenecks (from existing reports)
 
-1. **Mounted DOM growth / page eviction gap (U1) — highest immediate
-   priority.** After one scroll to the top of a 1,200-frame fixture and back to
-   bottom, 1,200 `<kikx-frame-item>` elements and 43,426 DOM nodes remain
-   mounted (versus 480 / 17,495 at boot). Eviction exists but runs only at
-   pin-to-latest moments (`kikx-chat-scrollview.mjs` calls at `:237`, `:441`,
-   `:570`), not on the ordinary scroll path. Every subsequent layout, geometry
-   read, focus move, and scroll handler pays that cost. **Workers cannot fix
-   this.**
+1. **Mounted DOM growth / page eviction (U1) — historical high-cost symptom,
+   current enforcement needs spec pinning.** The 2026-12-27 measurement reached
+   1,200 `<kikx-frame-item>` elements and 43,426 DOM nodes (versus 480 / 17,495
+   at boot); every subsequent layout, geometry read, focus move, and scroll
+   handler paid that cost. Current code adds
+   `installScrollBudgetListener()` (`scroll-view-performance.mjs:11`, called
+   from `kikx-chat-scrollview.mjs:_applyClasses`) which calls
+   `_enforceLoadedPageBudget(center)` on scroll rAF; the kanban's 2026-12-30
+   live record reports 840 mounted items / 7-of-10 pages. Do not reimplement
+   this blindly: verify/measure current behavior and add the missing
+   behavioural spec (kanban READY row) so it cannot be removed silently.
+   **Workers cannot fix DOM/layout cost.**
 2. **Live high-rate session report (2027-01-01) names SSE flush × render-volume
    amplification and uncoalesced event classes.**
    `docs/reports/ui-lag-extreme-2027-01-01.md` reports an "EXTREMELY laggy"
@@ -439,12 +447,14 @@ latency responsiveness) plus browser identity/scroll specs.
 
 These are main-thread fixes that multiply the benefit of every worker phase:
 
-1. **Page budget enforcement on the scroll path (U1).** Call
-   `_enforceLoadedPageBudget()` when the center page changes, not only at
-   pin-to-latest moments; add a puppeteer test with a fixture above
-   `MAX_TOTAL_RENDERED_FRAMES` that scrolls to top and back and asserts the DOM
-   bound and position preservation. Without this, worker savings are masked by
-   43k mounted nodes.
+1. **Verify and pin existing page budget enforcement on the scroll path (U1).**
+   `installScrollBudgetListener()` already calls `_enforceLoadedPageBudget(center)`
+   on scroll rAF, and the kanban has a READY row for the missing behavioural spec
+   (`_enforceLoadedPageBudget` has zero spec hits). Add the failing-first spec
+   (scroll, page-jump, clear; idle negative control) and re-measure the current
+   ≤7-page bound with a >800-frame fixture; only fix enforcement if the spec
+   exposes a gap. Without a bounded DOM, worker savings are masked by layout and
+   DOM scans.
 2. **Coalesce the uncoalesced runtime event classes.** Question/session/plugin
    events currently flush per event; coalesce by id/session/action in the same
    window as frame events (or first in a main-side batch path, then in the P1
@@ -471,9 +481,10 @@ These are main-thread fixes that multiply the benefit of every worker phase:
 7. **Fix scroll debug logger hygiene (U4).** Gate prototype patching behind
    enabled/debug mode and add specs, or keep it out of this campaign as a small
    independent fix; do not mix it into worker migration.
-8. **Search observer coverage (U2)** is correctness, not worker performance:
-   bind observers for every mounted item on query transition; do not pretend a
-   worker fixes missing observers.
+8. **Search observer coverage (U2)** is already wired through
+   `bindScrollViewSearchObservers()` in `scroll-view-performance.mjs` and pinned
+   by `frame-search-observer-puppeteer.mjs` per the kanban; keep it green and do
+   not re-implement it.
 
 ## 6. Delivery phases and gates
 
@@ -492,9 +503,10 @@ These are main-thread fixes that multiply the benefit of every worker phase:
 - Spike worker serving/import path with a no-op module worker in dev Chrome and
   one Node unit harness using a fake port; verify `/client/workers/*` static
   serving and module imports.
-- Land P0 immediate-relief/quick-win experiments (page eviction, coalescing
-  question/session/plugin events, markdown memoization, scroll-scan index,
-  flush budget spec) before claiming worker wins; record their separate effect.
+- Land P0 immediate-relief/quick-win experiments (verify/pin existing U1 budget
+  enforcement + add its missing spec, coalescing question/session/plugin events,
+  markdown memoization, scroll-scan index, flush budget spec) before claiming
+  worker wins; record their separate effect.
 - **Exit:** baseline numbers recorded; the team can say which of parse,
   projection, markdown, DOM apply, and layout dominates.
 
