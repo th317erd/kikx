@@ -319,6 +319,133 @@ Analysis complete, durable evidence exists, hand it to an implementation bot.
   (see SHIPPED); the index still lists the remaining rows.
 - **Coordination wakes fire but never start a worker turn (`SystemHandoff` → zero agent frames) — the wake→turn conversion path is unpinned.** Six dispatched wake chains + 1 `kick` in session `d222c4ab` produced **0 worker-authored frames for 7 of 8 agents** (authorID search with the coordinator's own ID as negative control, 13–148 hits vs 7×0), all sitting `activeRun:false` ≥46 min after their `SystemHandoff` frames read `scheduledStatus: fired` with `wokeAgentIDs` receipts claiming delivery — while the provider path is healthy (two independent `POST /api/generate` runs exit 0, `{"response":"OK"}`, 273–995 ms; `agent-list` all `enabled:true`; none suspended). No spec pins wake→turn conversion, so five identical re-dispatches failed with every gate green, and the one agent that ever converted hit two explicit `provider finished without producing a response` exits. *Work required:* log each leg of the wake path (handoff persisted → start-turn scheduled → loop entered → first model call), turn every null exit into a named warning (as S9 did for background-tool wakes), and pin wake→turn with a failing-first behavioural spec (wake → bounded agent-authored frame, negative control: no wake → no frame); read the empty-completion row and the dispatch-outage row first — same silent-end family. *Evidence:* `docs/reports/2026-12-31-agent-wake-turn-conversion-failure.md` (full repro + hypothesis table + recommended instrumentation); /feedback `77f26b9ada6bc3143c61d84d`, `f321eb65ebc0c0d9db6c22f7`, `adfcc48a364a5c9c864b612b`; session `d222c4ab` transcript (all fired handoffs, wake receipts, zero-frame searches, both generation tests). *Gate:* **[OWNER: approval required]** before any src/spec edit — root cause not yet pinned to `file:line` by design; step 1 of the report's investigation plan names the first decisive experiment.
 
+## ROW 1 (BW-1)
+
+- **The second draft-restore path runs inside `afterRender` and restores composer
+  text with NONE of the guards the activation path has — sent or wrong-session
+  text re-enters the composer.** The unguarded path
+  `src/client/components/kikx-frame-scroll.mjs:144-148` re-enters
+  `snapshot.composerValue` (`if (!app._state.draft && snapshot.composerValue) { app._state.draft = snapshot.composerValue; syncComposerDraft(…) }`
+  plus an unconditional paint at `:147-148`; capture `:91`), while the guarded
+  reference path `composer-drafts.mjs:154-281` (`activateComposerDraftSession`,
+  called from `kikx-shell-builders.mjs:186`) carries a session-identity guard
+  `:162`, the sent-tombstone `draftMatchesSent` `:71-79` consulted at `:176`/`:214`,
+  and timestamp reconcile `:229-246`; `selectSession`
+  (`src/client/components/kikx-editors.mjs:322-343`) sets `selectedSessionID`
+  `:324`, re-renders `:335`, and never clears `_state.draft` (grep = zero writes)
+  → cross-session reachability. Regression history: `7d1421af` (2026-10-30)
+  introduced the restore (`git log -S snapshot.composerValue` = this commit only)
+  and the prior fix `7663d2ae` (2026-12-23, 10 files) does not touch
+  `kikx-frame-scroll.mjs` at all (`git show --stat`) — exactly why the user's
+  "still isn't fixed" is true. *Work required:* port all three guards to
+  `:144` (require `!sessionChanged` + `app._activeComposerDraftSessionID === sessionID`;
+  export a read-only `composerDraftWasSent` wrapper over the tombstone store;
+  restore only on verified loss), clear/rebind `_state.draft` in `selectSession`,
+  and pin it failing-first — `grep -rn "composerValue\|shell rebuild" spec/client spec/ui`
+  = 0 hits today, while the activation path is pinned
+  (`composer-drafts-spec.mjs:160,172,202,250,273`). *Evidence:*
+  `docs/reports/draft-restore-regression-2027-01-01.md` (commit `70760bac`);
+  plan item BW-1 in `docs/plans/implementation-body-2027-01-01.md` (commit
+  `06588361`). *Gate:* **[OWNER: approval required]** — two product decisions:
+  clear-intent semantics (rebuild wipe vs deliberate clear vs send-cleanup), and
+  per-session draft map vs drop-on-switch.
+
+## ROW 2 (BW-2)
+
+- **Extreme UI lag has five measured suspects and ZERO timing pins — the
+  WebWorker series moved compute off-thread but mounted DOM still accumulates
+  (43,426 nodes) and no spec can notice a slow flush.** Suspects (file:line):
+  main-thread flush `src/client/components/kikx-runtime-events.mjs:51-54`
+  (`onRuntimeEvent`) → `:56` parse → `flushFrameRuntimeEvents` `:336-371`
+  (network refetches inside `drainFrameRuntimeRefresh`, visibility drain
+  `:375-380+`); render volume `DEFAULT_FRAME_WINDOW_LIMIT = 120`
+  `src/client/components/kikx-data.mjs:257` with no eviction path (measured
+  1200 frames → 43,426 DOM nodes, "does not come back down",
+  `docs/reports/2026-12-27-ui-perf-measurements.md`); server coalesce cap
+  `DEFAULT_SSE_COALESCE_LIMIT = 200` `src/server/events.mjs:22` (question/session/plugin
+  events still flush per-event per
+  `docs/reports/sse-frame-webworker-2026-12-30.md:38`, commit `973e1c3d`);
+  uncached markdown — `markdown-renderer.mjs` 723 lines, `grep -c "cache\|memo"`
+  = 0, called per frame `kikx-frame-item.mjs:13`. Spec gap: flush path
+  functionally pinned (`stream-failure-mid-burst-spec.mjs:24,178`,
+  `typing-frame-deferral-spec.mjs:11,22`, `frame-render-containment-spec.mjs:31,148,178`)
+  but timing/budget UNHANDLED — `grep -rn "longTask\|performance.now\|entryType" spec/client`
+  = 0 hits. **Upstream, do not duplicate:** the WebWorker P0–P2 series is already
+  at HEAD (`828c0805` coalescing, `731eeae7` perf marks/budget, `bd354d36`
+  pipeline+client, `06d1dcef` markdown worker, `785277ae` runtime-ingest worker,
+  `ac0e6529` bash/JSON worker; kanban §4 rows `2fd6bbcd`, `0760c621`, `aaf6f2b5`,
+  `07811d88`, `3867548c`, `e5f19115`) — work is the *delta*: verify P1-B drains
+  the flush walk off-thread (quantify with P0-C marks), bound mounted-DOM
+  eviction, settle the markdown-memo residual, convert the flush budget into a
+  spec assertion, re-probe `:3002` GET `/` vs /health. *Work required:* exactly
+  those five deltas with before/after numbers, failing-first. *Evidence:*
+  `docs/reports/ui-lag-extreme-2027-01-01.md` (commit `70760bac`); plan item BW-2
+  (commit `06588361`); `docs/reports/2026-12-27-ui-perf-measurements.md`;
+  `docs/reports/sse-frame-webworker-2026-12-30.md` (`973e1c3d`). *Gate:*
+  **[OWNER: approval required]** — eviction policy (hard window vs virtualize)
+  and flush-budget pin (hard spec failure vs soft, P0-C is opt-in today).
+
+## ROW 3 (BW-3)
+
+- **The Participants popup ignores every key modifier the Filter menu honors —
+  Ctrl/Cmd "only" and Shift set-toggle never fire on participant rows.** Filter
+  contract: `src/client/components/kikx-frame-filter-popup.mjs:413-424`
+  `_handleRowClick` — `:417` `event.ctrlKey === true || event.metaKey === true`
+  → `onlyFilter`, `:419` `else if (event.shiftKey === true)` → `allFilters`
+  set-toggle, `:423` else → `toggleFilter`. Participants actual:
+  `src/client/components/kikx-participants-popup.mjs:421-427` row click does
+  `event.preventDefault(); popup._cycleParticipant(key);` — event modifier state
+  never read, call site `:426` drops `event`, `_cycleParticipant(key)` `:227`
+  always advances the tri-state; file-wide grep `altKey|metaKey|shiftKey|ctrlKey`
+  = 0 hits (button parity already equal: both `:102-105` and Filter `:118` ignore
+  modifiers — only row handlers diverge). Spec gap: Filter modifiers pinned
+  (`frame-filter-popup-spec.mjs:66-68` synthetic ctrlKey/metaKey/shiftKey;
+  `:207`, `:219` ctrlKey isolation) while all 8 participant-spec files grep 0 hits
+  for `ctrlKey|metaKey|shiftKey`. *Work required:* pass `event` from `:421-427`
+  and branch exactly like `_handleRowClick:417-419` (Ctrl/Cmd → isolate, Shift →
+  set-toggle, plain → existing tri-state unchanged); extend
+  `spec/client/participant-filter-popup-spec.mjs` with three synthetic-event
+  assertions copied from the Filter pattern. *Evidence:*
+  `/feedback/feedback-6312d2cf929d6a4982acf9c9.md` (severity medium, 2027-01-01);
+  plan item BW-3 (commit `06588361`). *Gate:* **[OWNER: approval required]** —
+  tri-state "only" semantics (does Ctrl/Cmd+click pin a specific state?) is a
+  product call the filed report explicitly flags.
+
+## ROW 4 (BW-5 — provider empty-completion)
+
+- **A provider turn that yields only phantom previews then `stop` emits NO
+  terminal, so "Agent provider finished without producing a response" fires
+  outside the retry ladder — an empty completion structurally cannot be
+  retried today.** Detector: `src/core/agents/agent-route-frame-plugin.mjs:501`
+  raises when the hidden placeholder still dangles (`:260-271`) after the provider
+  `for await` (`:436-477`). Mechanism: `executeAskStep`
+  (`src/core/plugins/agent-interface.mjs:356`) sets `yieldedOutput = true` for
+  *phantom* outputs too, disabling the only break-terminal guard
+  `if (!yieldedOutput && state.break)` (`:364-369`), so `runAgentLoop` falls off
+  the end with no `Done`; `ollama-agent` always opens with a `BeginTyping` phantom
+  (plugin `index.mjs:257-268`), so any scripted `stop` in that ask step takes the
+  path. Retry cannot absorb it: `src/core/agents/provider-retry.mjs` engages only
+  in `catch` (`:101-115`) — a normal return (`:97-100`) has no error object, so
+  `isRetryable` is never called; yet `isSubstantiveProviderOutput` (`:31-49`)
+  already excludes phantoms — that disagreement IS the bug. Ladder exists and
+  works for thrown errors: `DEFAULT_PROVIDER_RETRY_DELAYS_MS = [1000,2000,3000,4000]`
+  `:9`, wired `agent-route-frame-plugin.mjs:430-436`; journal shows all 6 same-day
+  Ollama stalls (5×600000ms + 1×300000ms) absorbed via `retry 2/5`. Repro +
+  controls measured: phantom-then-break → dangling, both controls clean;
+  route spec 3/3 but covers silent/mid-stream/500 only —
+  `grep yieldedOutput spec/` = 0 hits. *Work required:* the report's ranked fixes,
+  proposed NOT applied: (1) make `yieldedOutput` phantom-blind (reuse
+  `provider-retry.mjs:31-49`); (2) normal return with zero substantive output →
+  throw retryable `EMPTY_COMPLETION` into the existing 5-attempt ladder; (3)
+  detector → scheduled continuation instead of an error turn. Note: the agent loop
+  is in-process, so (1)/(2) need a dev-server restart to take effect. *Evidence:*
+  `docs/reports/provider-empty-completion-2027-01-01.md` (commit `692feb9f`, gate
+  8/8, README index line present); root-caused from `/feedback 99061061` (the
+  existing §1 row "Empty completions from `mimo-v2.6-flash` kill coordinator
+  turns" — same class; merging/annotating that row is a coordinator call).
+  *Gate:* **[OWNER: approval required]** before any src/spec edit — fixes touch
+  the agent loop; restart kills in-flight streaming turns.
+
 ## 2. BLOCKED — OWNER DECISION (Wyatt)
 
 Nothing in this column moves until Wyatt answers.
